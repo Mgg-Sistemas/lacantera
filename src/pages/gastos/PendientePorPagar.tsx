@@ -17,7 +17,11 @@ import { useMiPerfil, useUsuarios } from '@/lib/api/usuarios'
 import { useMisRoles } from '@/lib/api/catalogo'
 import { empresaDelPapel, useEmpresa } from '@/lib/api/empresa'
 import type { ArchivoArmado } from '@/lib/ficha/armado'
-import { armarPorPagarPdf } from '@/lib/ficha/porPagarPdf'
+import {
+  armarCuentaPorPagarIndividualPdf,
+  armarPorPagarPdf,
+  armarPorPagarUsdtPdf,
+} from '@/lib/ficha/porPagarPdf'
 import {
   enAmbas,
   equivalente,
@@ -393,11 +397,13 @@ export function PendientePorPagar() {
   const { data: empresa } = useEmpresa()
   const { data: yo } = useMiPerfil()
   const [pidiendoPdf, setPidiendoPdf] = useState(false)
+  const [modoPdf, setModoPdf] = useState<'estandar' | 'usdt'>('estandar')
   const [conLogo, setConLogo] = useState(true)
   const [conPagadas, setConPagadas] = useState(false)
   const [armando, setArmando] = useState(false)
   const [fallaPdf, setFallaPdf] = useState<unknown>(null)
   const [archivo, setArchivo] = useState<ArchivoArmado | null>(null)
+  const [tituloVisor, setTituloVisor] = useState('Cuentas por pagar')
 
   const filtrosEnPalabras = [
     buscado.trim() ? `búsqueda «${buscado.trim()}»` : '',
@@ -424,28 +430,54 @@ export function PendientePorPagar() {
         )
       })
       if (paraPapel.length === 0) throw new Error('No hay cuentas para poner en el papel con esos filtros.')
+      if (modoPdf === 'usdt' && !tasasDisponibles.USDT_BINANCE) {
+        throw new Error('No hay tasa USDT Binance disponible en este momento para generar el informe global.')
+      }
       // En el papel, la más vieja primero, como se llevaba la hoja.
       paraPapel.sort((a, b) => a.fecha.localeCompare(b.fecha) || a.id - b.id)
-      setArchivo(
-        await armarPorPagarPdf({
-          cuentas: paraPapel,
-          abonos: abonos.data ?? [],
-          tasa: tasaHoy.data
-            ? { tasa: Number(tasaHoy.data.tasa), fecha: tasaHoy.data.fecha, arrastrada: tasaHoy.data.arrastrada }
-            : null,
-          tasas: tasasDisponibles,
-          conLogo,
-          conPagadas,
-          filtros: filtrosEnPalabras,
-          empresa: empresaDelPapel(empresa),
-          emitidoPor: yo?.nombre ?? '',
-          momento: new Date(),
-          nombreArchivo: `cuentas-por-pagar-${HOY}${conLogo ? '' : '-sin-logo'}.pdf`,
-        }),
-      )
+      const paramsPdf = {
+        cuentas: paraPapel,
+        abonos: abonos.data ?? [],
+        tasa: tasaHoy.data
+          ? { tasa: Number(tasaHoy.data.tasa), fecha: tasaHoy.data.fecha, arrastrada: tasaHoy.data.arrastrada }
+          : null,
+        tasas: tasasDisponibles,
+        conLogo,
+        conPagadas,
+        filtros: filtrosEnPalabras,
+        empresa: empresaDelPapel(empresa),
+        emitidoPor: yo?.nombre ?? '',
+        momento: new Date(),
+        nombreArchivo:
+          modoPdf === 'usdt'
+            ? `cuentas-por-pagar-usdt-${HOY}${conLogo ? '' : '-sin-logo'}.pdf`
+            : `cuentas-por-pagar-${HOY}${conLogo ? '' : '-sin-logo'}.pdf`,
+      }
+      setTituloVisor(modoPdf === 'usdt' ? 'Cuentas por pagar · Global USDT Binance' : 'Cuentas por pagar')
+      setArchivo(modoPdf === 'usdt' ? await armarPorPagarUsdtPdf(paramsPdf) : await armarPorPagarPdf(paramsPdf))
       setPidiendoPdf(false)
     } catch (e) {
       setFallaPdf(e)
+    } finally {
+      setArmando(false)
+    }
+  }
+
+  const armarPdfIndividual = async (c: CuentaPorPagar) => {
+    setArmando(true)
+    try {
+      setTituloVisor(`Estado de cuenta · ${c.numero}`)
+      setArchivo(
+        await armarCuentaPorPagarIndividualPdf({
+          cuenta: c,
+          abonos: abonos.data ?? [],
+          tasas: tasasDisponibles,
+          conLogo: true,
+          empresa: empresaDelPapel(empresa),
+          emitidoPor: yo?.nombre ?? '',
+          momento: new Date(),
+        }),
+      )
     } finally {
       setArmando(false)
     }
@@ -477,11 +509,24 @@ export function PendientePorPagar() {
               icon={<FileText />}
               disabled={(cuentas.data ?? []).length === 0}
               onClick={() => {
+                setModoPdf('estandar')
                 setFallaPdf(null)
                 setPidiendoPdf(true)
               }}
             >
               PDF
+            </Button>
+            <Button
+              variant="outline"
+              icon={<FileText />}
+              disabled={(cuentas.data ?? []).length === 0}
+              onClick={() => {
+                setModoPdf('usdt')
+                setFallaPdf(null)
+                setPidiendoPdf(true)
+              }}
+            >
+              PDF USDT
             </Button>
             {puedeEscribir ? (
               <Button icon={<Plus />} onClick={abrirNueva}>
@@ -834,6 +879,14 @@ export function PendientePorPagar() {
           descripcion={detalleVivo.descripcion}
           acciones={
             <>
+              <Button
+                variant="outline"
+                icon={<FileText />}
+                disabled={armando}
+                onClick={() => void armarPdfIndividual(detalleVivo)}
+              >
+                {armando ? 'Armando…' : 'PDF'}
+              </Button>
               {puedeEscribir && detalleVivo.estado !== 'ANULADA' && detalleVivo.abonos === 0 ? (
                 <>
                   <Button
@@ -1399,15 +1452,19 @@ export function PendientePorPagar() {
       <Modal
         abierto={pidiendoPdf}
         onCerrar={() => setPidiendoPdf(false)}
-        titulo="PDF de las cuentas por pagar"
-        descripcion="Hoja horizontal como la de Excel: ítem, factura o concepto, descripción, monto en Bs y en $, y el total."
+        titulo={modoPdf === 'usdt' ? 'PDF globalizado en USDT Binance' : 'PDF de las cuentas por pagar'}
+        descripcion={
+          modoPdf === 'usdt'
+            ? 'Consolida todas las cuentas pendientes convirtiendo cada obligación a USDT reales según la tasa Binance vigente con fecha y hora de emisión.'
+            : 'Relación ejecutiva horizontal con forma de pago, estado, abonado y saldos en Bs y $ según la tasa de cada cuenta.'
+        }
         acciones={
           <>
             <Button variant="ghost" onClick={() => setPidiendoPdf(false)}>
               Cancelar
             </Button>
             <Button icon={<FileText />} disabled={armando} onClick={() => void armarPdf()}>
-              {armando ? 'Armando…' : 'Generar PDF'}
+              {armando ? 'Armando…' : modoPdf === 'usdt' ? 'Generar PDF USDT' : 'Generar PDF'}
             </Button>
           </>
         }
@@ -1417,13 +1474,14 @@ export function PendientePorPagar() {
             encendido={conPagadas}
             onCambio={setConPagadas}
             etiqueta="Incluir las pagadas"
-            detalle="Salen en verde, como en la hoja, y no suman al total."
+            detalle="Salen en verde y no suman al total pendiente."
           />
           <Interruptor encendido={conLogo} onCambio={setConLogo} etiqueta="Incluir logo institucional" />
         </div>
         <p className="text-ink/50 mt-4 text-xs">
-          Respeta la búsqueda y «solo sin factura» de la pantalla. Los montos se llevan a la otra moneda con la tasa BCV
-          de hoy, que se dice al pie. Las anuladas no salen.
+          {modoPdf === 'usdt'
+            ? `Respeta la búsqueda de la pantalla. Cada cuenta se valora en bolívares a su tasa asignada y se divide entre la tasa USDT Binance (${tasasDisponibles.USDT_BINANCE ? `Bs ${formatoTasa(tasasDisponibles.USDT_BINANCE)}` : 'sin tasa'}). Las anuladas no salen.`
+            : 'Respeta la búsqueda de la pantalla. Cada cuenta se calcula según su forma de pago ($ BCV, Euro BCV, USDT Binance o manual). Las anuladas no salen.'}
         </p>
         {fallaPdf ? <ErrorDeCarga error={fallaPdf} className="mt-4" /> : null}
       </Modal>
@@ -1433,7 +1491,7 @@ export function PendientePorPagar() {
         onCerrar={() => setArchivo(null)}
         blob={archivo?.blob ?? null}
         nombreArchivo={archivo?.nombre ?? ''}
-        titulo="Cuentas por pagar"
+        titulo={tituloVisor}
       />
     </>
   )
