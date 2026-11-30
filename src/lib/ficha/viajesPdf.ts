@@ -27,10 +27,12 @@
   los otros dos, filtrada por fecha.
 */
 import { logoComoImagen } from '@/lib/ficha/logo'
-import { ABAJO, ARRIBA, PIE } from '@/lib/ficha/hoja'
+import { ABAJO, ARRIBA, PIE, ajustar } from '@/lib/ficha/hoja'
 import type { ArchivoArmado } from '@/lib/ficha/armado'
 import {
   FILA_ALTERNA,
+  GRIS,
+  HAIRLINE,
   MARCA,
   ROTULO,
   TINTA,
@@ -330,6 +332,8 @@ export async function armarRegistroDeViajes(d: DatosRegistroDiario): Promise<Arc
   return { blob: doc.output('blob'), nombre: `viajes-${d.dia}-${sufijo}.pdf` }
 }
 
+type Doc = import('jspdf').jsPDF
+
 export interface LineaDePago {
   transportista: string
   fecha: string
@@ -337,6 +341,20 @@ export interface LineaDePago {
   m3: string | null
   monto_usd: string | null
   acumulado_usd: string | null
+}
+
+/** Detalle diario por camión y ruta (proviene de `v_acarreos_dia`) para enriquecer el formato ejecutivo. */
+export interface DetalleDiaPagoPdf {
+  fecha: string
+  transportista: string
+  placa: string | null
+  vehiculo: string | null
+  chofer: string | null
+  ruta: string | null
+  viajes: number
+  por_aprobar: number
+  m3: string | null
+  monto_usd: string | null
 }
 
 export interface DatosRegistroDePago {
@@ -347,101 +365,13 @@ export interface DatosRegistroDePago {
   empresa: string | null
   /** El acumulado de cada línea tiene que venir calculado dentro del período. */
   lineas: LineaDePago[]
+  /** Desglose opcional por camión/chofer/ruta del período (`v_acarreos_dia`). */
+  detallesDia?: DetalleDiaPagoPdf[]
+  /** Tasa BCV referencial vigente (Bs/$) para mostrar equivalencia en bolívares. */
+  tasaBcv?: number | null
   empresa_papel: EmpresaPapel
   emitidoPor: string
   momento: Date
-}
-
-const COLUMNAS_PAGO: Columna[] = [
-  { titulo: 'Empresa', ancho: 52 },
-  { titulo: 'Día', ancho: 22 },
-  { titulo: 'Viajes', ancho: 18, alDerecha: true },
-  { titulo: 'm³', ancho: 20, alDerecha: true },
-  { titulo: 'Monto', ancho: 20, alDerecha: true },
-  { titulo: 'Acumulado', ancho: 18, alDerecha: true },
-]
-
-/** «01/09/2026 al 11/09/2026», o una sola fecha si el período es de un día. */
-const periodoDice = (desde: string, hasta: string): string => {
-  const f = (iso: string) => `${iso.slice(8, 10)}/${iso.slice(5, 7)}/${iso.slice(0, 4)}`
-  return desde === hasta ? f(desde) : `${f(desde)} al ${f(hasta)}`
-}
-
-/** El registro de pago de un período, empresa por empresa y día por día. */
-export async function armarRegistroDePago(d: DatosRegistroDePago): Promise<ArchivoArmado> {
-  const { jsPDF } = await import('jspdf')
-  const logo = await logoComoImagen()
-  const doc = new jsPDF({ unit: 'mm', format: 'a4', compress: true })
-
-  const hayDinero = d.lineas.some((l) => l.monto_usd !== null)
-  const total = d.lineas.reduce((s, l) => s + Number(l.monto_usd ?? 0), 0)
-  const empresas = [...new Set(d.lineas.map((l) => l.transportista))].sort()
-
-  let y = membrete(doc, logo, {
-    empresa: d.empresa_papel,
-    datos: [
-      ['Período', periodoDice(d.desde, d.hasta)],
-      ['Generado', fechaLarga(d.momento)],
-    ],
-  })
-
-  y = tituloDocumento(doc, y, 'Registro de pago de viajes')
-  y = lineaEmpresa(
-    doc,
-    y,
-    `${d.empresa_papel.razonSocial} · RIF ${d.empresa_papel.rif} · Transporte interno`,
-  )
-
-  y = seccion(doc, y, 'Resumen del período')
-  y = etiquetaValor(doc, y, [
-    ['Empresa', d.empresa ?? 'Todas'],
-    ['Transportistas', String(empresas.length)],
-    ['Viajes', cantidad(d.lineas.reduce((s, l) => s + l.viajes, 0))],
-    ...(hayDinero
-      ? ([['Total del período', `$ ${numero(total)}`]] as Array<[string, string]>)
-      : ([['Montos', 'No se muestran: hace falta la casilla de ver el pago']] as Array<
-          [string, string]
-        >)),
-  ])
-
-  // Una sección por empresa, para que cada una se pueda arrancar y mandar.
-  for (const empresa of empresas) {
-    const suyas = d.lineas.filter((l) => l.transportista === empresa)
-    const suTotal = suyas.reduce((s, l) => s + Number(l.monto_usd ?? 0), 0)
-
-    if (y + 30 > ABAJO - 30) {
-      doc.addPage()
-      y = ARRIBA
-    }
-
-    y = seccion(doc, y, empresa)
-    y = tabla(
-      doc,
-      y,
-      COLUMNAS_PAGO,
-      suyas.map((l) => [
-        l.transportista,
-        fechaCorta(l.fecha),
-        cantidad(l.viajes),
-        oNada(l.m3),
-        oNada(l.monto_usd, true),
-        oNada(l.acumulado_usd, true),
-      ]),
-      hayDinero
-        ? `${empresa} · ${cantidad(suyas.reduce((s, l) => s + l.viajes, 0))} viajes   $ ${numero(suTotal)}`
-        : `${empresa} · ${cantidad(suyas.reduce((s, l) => s + l.viajes, 0))} viajes`,
-    )
-  }
-
-  const periodo = periodoDice(d.desde, d.hasta)
-  pieDePagina(doc, `Registro de pago de viajes · ${periodo} · emitido por ${d.emitidoPor}`)
-  doc.setProperties({ title: `Registro de pago de viajes — ${periodo}` })
-
-  const sufijo = d.empresa ? `-${d.empresa.toLowerCase().replace(/[^a-z0-9]+/g, '-')}` : ''
-  return {
-    blob: doc.output('blob'),
-    nombre: `pago-viajes-${d.desde}_a_${d.hasta}${sufijo}.pdf`,
-  }
 }
 
 export interface LineaDelDia {
@@ -456,95 +386,1331 @@ export interface DatosPagoDelDia {
   /** Cuando se filtró por una empresa, su nombre. Nulo si salen todas. */
   empresa: string | null
   lineas: LineaDelDia[]
+  /** Desglose opcional por camión/chofer/ruta del día (`v_acarreos_dia`). */
+  detallesDia?: DetalleDiaPagoPdf[]
+  /** Tasa BCV referencial vigente (Bs/$) para mostrar equivalencia en bolívares. */
+  tasaBcv?: number | null
   empresa_papel: EmpresaPapel
   emitidoPor: string
   momento: Date
 }
 
-/* Los anchos suman los 150 mm útiles. Cuatro columnas y ninguna más: es un
-   papel que se lee de un vistazo, no una hoja de cálculo. */
-const COLUMNAS_DIA: Columna[] = [
-  { titulo: 'Empresa', ancho: 74 },
-  { titulo: 'Viajes', ancho: 22, alDerecha: true },
-  { titulo: 'm³', ancho: 24, alDerecha: true },
-  { titulo: 'Monto a pagar', ancho: 30, alDerecha: true },
-]
+/* ───────────────────── Geometría y utilidades ejecutivas A4 (178 mm útiles) */
 
-/** «3 empresas», «1 empresa». El plural de mentira se nota. */
-const empresasDice = (n: number): string => (n === 1 ? '1 empresa' : `${cantidad(n)} empresas`)
+const EJ_IZQ = 16
+const EJ_DER = 194
+const EJ_ANCHO = EJ_DER - EJ_IZQ // 178 mm
+const EJ_ARRIBA = 15
+const EJ_ABAJO = 277
+const EJ_PIE = 284
 
-/**
- * Lo que se le debe a cada transportista por un solo día.
- *
- * Es el papel que se le entrega al transportista. Con `empresa` puesta sale
- * solo la suya, que es como se entrega.
- */
-export async function armarPagoDelDia(d: DatosPagoDelDia): Promise<ArchivoArmado> {
+const DIAS_SEM_CORTO = ['Dom', 'Lun', 'Mar', 'Mié', 'Jue', 'Vie', 'Sáb']
+const MESES_CORTO = ['ene.', 'feb.', 'mar.', 'abr.', 'may.', 'jun.', 'jul.', 'ago.', 'sep.', 'oct.', 'nov.', 'dic.']
+
+/** «Lun 02 nov. 2026» sin depender de la zona horaria del navegador. */
+function fechaConDiaSemana(iso: string): string {
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(iso)) return fechaCorta(iso)
+  const d = new Date(`${iso}T12:00:00Z`)
+  const sem = DIAS_SEM_CORTO[d.getUTCDay()] ?? ''
+  const dia = iso.slice(8, 10)
+  const mes = MESES_CORTO[Number(iso.slice(5, 7)) - 1] ?? iso.slice(5, 7)
+  const anio = iso.slice(0, 4)
+  return `${sem} ${dia} ${mes} ${anio}`
+}
+
+/** «01/09/2026 al 11/09/2026», o una sola fecha si el período es de un día. */
+const periodoDice = (desde: string, hasta: string): string => {
+  const f = (iso: string) => `${iso.slice(8, 10)}/${iso.slice(5, 7)}/${iso.slice(0, 4)}`
+  return desde === hasta ? f(desde) : `${f(desde)} al ${f(hasta)}`
+}
+
+const limpiarFlechaRuta = (s: string): string => s.replace(/\s*(→|->)\s*/g, ' a ').trim()
+
+const fmtUsd = (v: number): string => `$ ${numero(v)}`
+const fmtBs = (v: number): string => `Bs ${numero(v)}`
+const fmtPct = (parte: number, total: number): string =>
+  total > 0 ? `${decimal2.format((parte / total) * 100)} %` : '0,00 %'
+
+function textoUnaLineaEj(
+  doc: Doc,
+  texto: string,
+  x: number,
+  y: number,
+  anchoMax: number,
+  tallaBase: number,
+  estilo: 'bold' | 'normal' = 'normal',
+  align: 'left' | 'right' | 'center' = 'left',
+  tallaMin = 5.6,
+) {
+  doc.setFont('helvetica', estilo)
+  let talla = tallaBase
+  while (talla > tallaMin) {
+    doc.setFontSize(talla)
+    if (doc.getTextWidth(texto) <= anchoMax) break
+    talla -= 0.25
+  }
+  doc.setFontSize(talla)
+  const impreso = doc.getTextWidth(texto) <= anchoMax ? texto : ajustar(doc, texto, anchoMax)
+  doc.text(impreso, x, y, { align })
+}
+
+function pintarPastillaEj(
+  doc: Doc,
+  texto: string,
+  xDerecha: number,
+  yBase: number,
+  anchoMax: number,
+  estilo: { fondo: string; texto: string; borde?: string },
+  tallaBase = 6.4,
+): number {
+  doc.setFont('helvetica', 'bold')
+  const pad = 3.2
+  let talla = tallaBase
+  while (talla > 4.8) {
+    doc.setFontSize(talla)
+    if (doc.getTextWidth(texto) + pad <= anchoMax) break
+    talla -= 0.2
+  }
+  doc.setFontSize(talla)
+  const ajustado = doc.getTextWidth(texto) + pad <= anchoMax ? texto : ajustar(doc, texto, anchoMax - pad)
+  const w = Math.min(anchoMax, Math.max(doc.getTextWidth(ajustado) + pad, 14))
+  const h = 4.6
+  const x = xDerecha - w
+  const yCaja = yBase - 3.3
+
+  doc.setFillColor(estilo.fondo)
+  if (estilo.borde) {
+    doc.setDrawColor(estilo.borde).setLineWidth(0.22)
+    doc.roundedRect(x, yCaja, w, h, 1.0, 1.0, 'FD')
+  } else {
+    doc.roundedRect(x, yCaja, w, h, 1.0, 1.0, 'F')
+  }
+  doc.setTextColor(estilo.texto)
+  doc.text(ajustado, x + w / 2, yBase, { align: 'center' })
+  return w
+}
+
+function cabeceraEjecutivaAcarreos(
+  doc: Doc,
+  logo: string,
+  d: {
+    tituloCaja: string
+    empresa: EmpresaPapel
+    filasControl: Array<{ etiqueta: string; valor: string; destacado?: boolean }>
+  },
+): number {
+  const y = EJ_ARRIBA
+  const ANCHO_CAJA = 72
+  const xCaja = EJ_DER - ANCHO_CAJA
+
+  const LADO_LOGO = 22
+  if (logo) {
+    try {
+      doc.addImage(logo, 'PNG', EJ_IZQ, y - 0.5, LADO_LOGO, LADO_LOGO)
+    } catch {
+      /* continúa sin logo */
+    }
+  }
+
+  const xTexto = logo ? EJ_IZQ + LADO_LOGO + 4.2 : EJ_IZQ
+  const anchoNombre = xCaja - xTexto - 4
+
+  const nombre = (d.empresa.razonSocial || 'MINERÍA INTERNACIONAL TS, C.A.').toUpperCase()
+  doc.setTextColor(MARCA)
+  textoUnaLineaEj(doc, nombre, xTexto, y + 5, anchoNombre, 14.2, 'bold', 'left', 9.5)
+
+  let bajoIzq = y + 5
+  const subtitulo = (d.empresa.actividad || 'PRODUCCIÓN DE AGREGADOS').toUpperCase()
+  doc.setFont('helvetica', 'bold').setFontSize(7.6).setTextColor(ROTULO)
+  doc.text(ajustar(doc, `${subtitulo} · ACARREOS INTERNOS`, anchoNombre), xTexto, y + 9.8)
+  bajoIzq = y + 9.8
+
+  const rifTxt = `RIF: ${d.empresa.rif || 'J-50209170-0'}`
+  doc.setFont('helvetica', 'bold').setFontSize(7.8).setTextColor(TINTA)
+  doc.text(rifTxt, xTexto, bajoIzq + 4.4)
+  bajoIzq += 4.4
+
+  if (d.empresa.domicilio) {
+    doc.setFont('helvetica', 'normal').setFontSize(7.0).setTextColor(GRIS)
+    const lineasDom = (doc.splitTextToSize(d.empresa.domicilio.toUpperCase(), anchoNombre) as string[]).slice(0, 2)
+    doc.text(lineasDom, xTexto, bajoIzq + 3.8, { lineHeightFactor: 1.25 })
+    bajoIzq = bajoIzq + 3.8 + (lineasDom.length - 1) * 2.8
+  }
+  if (d.empresa.contacto) {
+    doc.setTextColor(GRIS)
+    textoUnaLineaEj(doc, d.empresa.contacto, xTexto, bajoIzq + 3.6, anchoNombre, 6.8, 'normal', 'left', 5.4)
+    bajoIzq += 3.6
+  }
+  bajoIzq = Math.max(bajoIzq, y + LADO_LOGO - 1)
+
+  const ALTO_CAB = 6.6
+  const ALTO_FILA = 5.0
+  const altoCaja = ALTO_CAB + d.filasControl.length * ALTO_FILA + 2.2
+  const yCaja = y - 0.5
+
+  doc.setFillColor('#faf8f6')
+  doc.setDrawColor('#d6d3d1').setLineWidth(0.3)
+  doc.roundedRect(xCaja, yCaja, ANCHO_CAJA, altoCaja, 1.4, 1.4, 'FD')
+
+  doc.setFillColor(MARCA)
+  doc.rect(xCaja, yCaja, ANCHO_CAJA, ALTO_CAB, 'F')
+  doc.setFont('helvetica', 'bold').setFontSize(7.8).setTextColor('#FFFFFF')
+  doc.text(d.tituloCaja.toUpperCase(), xCaja + ANCHO_CAJA / 2, yCaja + 4.5, { align: 'center' })
+
+  let yFila = yCaja + ALTO_CAB + 3.9
+  d.filasControl.forEach((f, idx) => {
+    if (idx > 0) {
+      doc.setDrawColor(HAIRLINE).setLineWidth(0.2)
+      doc.line(xCaja + 3, yFila - 3.4, EJ_DER - 3, yFila - 3.4)
+    }
+    doc.setFont('helvetica', 'bold').setFontSize(6.5).setTextColor(GRIS)
+    doc.text(`${f.etiqueta}:`, xCaja + 3, yFila)
+
+    doc.setTextColor(f.destacado ? MARCA : TINTA)
+    textoUnaLineaEj(
+      doc,
+      f.valor,
+      EJ_DER - 3,
+      yFila,
+      ANCHO_CAJA - 26,
+      f.destacado ? 7.5 : 7.1,
+      'bold',
+      'right',
+      5.6,
+    )
+    yFila += ALTO_FILA
+  })
+
+  const yRegla = Math.max(bajoIzq + 3.2, yCaja + altoCaja + 2.8)
+  doc.setDrawColor(MARCA).setLineWidth(0.7)
+  doc.line(EJ_IZQ, yRegla, EJ_DER, yRegla)
+
+  return yRegla + 4.5
+}
+
+function cabeceraContinuacionAcarreos(
+  doc: Doc,
+  logo: string,
+  titulo: string,
+  razonSocial: string,
+  periodoTexto: string,
+): number {
+  const LADO = 11.5
+  if (logo) {
+    try {
+      doc.addImage(logo, 'PNG', EJ_IZQ, EJ_ARRIBA - 1, LADO, LADO)
+    } catch {
+      /* continúa sin logo */
+    }
+  }
+  const xTxt = logo ? EJ_IZQ + LADO + 3.2 : EJ_IZQ
+
+  doc.setTextColor(MARCA).setFont('helvetica', 'bold').setFontSize(9.2)
+  doc.text(titulo.toUpperCase(), xTxt, EJ_ARRIBA + 4.0)
+
+  doc.setFont('helvetica', 'bold').setFontSize(7.2).setTextColor(ROTULO)
+  doc.text(
+    ajustar(doc, (razonSocial || 'MINERÍA INTERNACIONAL TS, C.A.').toUpperCase(), 95),
+    xTxt,
+    EJ_ARRIBA + 8.2,
+  )
+
+  doc.setFont('helvetica', 'bold').setFontSize(7.3).setTextColor(TINTA)
+  doc.text(`Período: ${periodoTexto}`, EJ_DER, EJ_ARRIBA + 6.2, { align: 'right' })
+
+  const yRegla = EJ_ARRIBA + 11.8
+  doc.setDrawColor(MARCA).setLineWidth(0.55)
+  doc.line(EJ_IZQ, yRegla, EJ_DER, yRegla)
+
+  return yRegla + 4.8
+}
+
+function pintarTarjetasKpiAcarreos(
+  doc: Doc,
+  y: number,
+  tarjetas: Array<{
+    acento: string
+    titulo: string
+    valor: string
+    linea1: string
+    linea2: string
+    colorLinea2?: string
+  }>,
+): number {
+  const GAP = 4
+  const ancho = (EJ_ANCHO - GAP * 2) / 3
+  const alto = 22
+
+  tarjetas.forEach((t, i) => {
+    const x = EJ_IZQ + i * (ancho + GAP)
+    doc.setFillColor('#ffffff')
+    doc.setDrawColor('#d6d3d1').setLineWidth(0.28)
+    doc.roundedRect(x, y, ancho, alto, 1.3, 1.3, 'FD')
+
+    doc.setFillColor(t.acento)
+    doc.rect(x, y, 2.1, alto, 'F')
+
+    const xTexto = x + 4.6
+    const anchoTexto = ancho - 6.8
+
+    doc.setFont('helvetica', 'bold').setFontSize(6.6).setTextColor(t.acento)
+    doc.text(t.titulo.toUpperCase(), xTexto, y + 4.7)
+
+    doc.setTextColor('#1c1917')
+    textoUnaLineaEj(doc, t.valor, xTexto, y + 11.0, anchoTexto, 11.0, 'bold', 'left', 7.8)
+
+    doc.setFont('helvetica', 'bold').setFontSize(6.8).setTextColor(TINTA)
+    doc.text(ajustar(doc, t.linea1, anchoTexto), xTexto, y + 15.9)
+
+    const col2 = t.colorLinea2 ?? GRIS
+    doc.setFont('helvetica', col2 !== GRIS ? 'bold' : 'normal').setFontSize(6.4).setTextColor(col2)
+    doc.text(ajustar(doc, t.linea2, anchoTexto), xTexto, y + 19.7)
+  })
+
+  return y + alto + 5.5
+}
+
+function tituloSeccionAcarreos(
+  doc: Doc,
+  y: number,
+  titulo: string,
+  subtitulo?: string,
+  colorBarra = MARCA,
+): number {
+  doc.setFillColor(colorBarra)
+  doc.rect(EJ_IZQ, y, 2.2, 5.0, 'F')
+  doc.setFont('helvetica', 'bold').setFontSize(9.2).setTextColor(ROTULO)
+  const mayus = titulo.toUpperCase()
+  doc.text(mayus, EJ_IZQ + 4.4, y + 3.9)
+
+  if (subtitulo) {
+    const xSub = EJ_IZQ + 4.4 + doc.getTextWidth(mayus) + 3
+    if (xSub < EJ_DER - 15) {
+      doc.setFont('helvetica', 'normal').setFontSize(7.2).setTextColor(GRIS)
+      doc.text(ajustar(doc, subtitulo, EJ_DER - xSub), xSub, y + 3.9)
+    }
+  }
+
+  return y + 6.8
+}
+
+interface ColTablaEjecutiva {
+  titulo: string
+  ancho: number
+  align?: 'left' | 'right' | 'center'
+  negrita?: boolean
+  unaLinea?: boolean
+}
+
+interface FilaTablaEjecutiva {
+  celdas: string[]
+  subtituloCol0?: string | null
+  destacada?: boolean
+}
+
+function pintarTablaEjecutivaAcarreos(
+  doc: Doc,
+  y0: number,
+  columnas: ColTablaEjecutiva[],
+  filas: FilaTablaEjecutiva[],
+  pieTotales: { celdas: string[]; notaIzquierda?: string } | null,
+  nuevaPagina: () => number,
+  colorCabecera = MARCA,
+): number {
+  const PAD_X = 2.2
+  const ALTO_CAB = 7.4
+  let y = y0
+  let yInicioTramo = y
+
+  const xs: number[] = []
+  let cursor = EJ_IZQ
+  for (const c of columnas) {
+    xs.push(cursor)
+    cursor += c.ancho
+  }
+
+  const cerrarMarcoTramo = (yFin: number) => {
+    doc.setDrawColor('#d6d3d1').setLineWidth(0.28)
+    doc.line(EJ_IZQ, yInicioTramo, EJ_IZQ, yFin)
+    doc.line(EJ_DER, yInicioTramo, EJ_DER, yFin)
+    doc.setDrawColor(colorCabecera).setLineWidth(0.45)
+    doc.line(EJ_IZQ, yFin, EJ_DER, yFin)
+  }
+
+  const pintarCabecera = () => {
+    doc.setFillColor(colorCabecera)
+    doc.rect(EJ_IZQ, y, EJ_ANCHO, ALTO_CAB, 'F')
+
+    doc.setDrawColor('#b86354').setLineWidth(0.2)
+    for (let i = 1; i < xs.length; i++) {
+      doc.line(xs[i], y + 1.3, xs[i], y + ALTO_CAB - 1.3)
+    }
+
+    doc.setFont('helvetica', 'bold').setFontSize(6.7).setTextColor('#FFFFFF')
+    columnas.forEach((col, i) => {
+      const x =
+        col.align === 'right'
+          ? xs[i] + col.ancho - PAD_X
+          : col.align === 'center'
+            ? xs[i] + col.ancho / 2
+            : xs[i] + PAD_X
+      textoUnaLineaEj(
+        doc,
+        col.titulo.toUpperCase(),
+        x,
+        y + 4.9,
+        col.ancho - PAD_X * 2,
+        6.7,
+        'bold',
+        col.align ?? 'left',
+        5.5,
+      )
+    })
+    y += ALTO_CAB
+  }
+
+  if (y + ALTO_CAB + 10 > EJ_ABAJO) {
+    y = nuevaPagina()
+    yInicioTramo = y
+  }
+  pintarCabecera()
+
+  filas.forEach((fila, idx) => {
+    const lineasPorCol = columnas.map((col, cIdx) => {
+      const txt = (fila.celdas[cIdx] ?? '').trim()
+      if (!txt) return ['—']
+      if (col.unaLinea || col.align === 'right') return [txt]
+      doc.setFont('helvetica', col.negrita || cIdx === 0 ? 'bold' : 'normal').setFontSize(7.3)
+      return (doc.splitTextToSize(txt, Math.max(8, col.ancho - PAD_X * 2)) as string[]).slice(0, 3)
+    })
+
+    const sub0 = fila.subtituloCol0?.trim() || ''
+    const lineasSub0 = sub0
+      ? (() => {
+          doc.setFont('helvetica', 'normal').setFontSize(6.3)
+          return (doc.splitTextToSize(sub0, Math.max(8, columnas[0].ancho - PAD_X * 2)) as string[]).slice(0, 2)
+        })()
+      : []
+
+    const renglonesCol0 = lineasPorCol[0].length + lineasSub0.length
+    const maxRenglones = Math.max(renglonesCol0, ...lineasPorCol.slice(1).map((l) => l.length))
+    const altoFila = Math.max(6.6, 4.0 + maxRenglones * 3.0 + (lineasSub0.length > 0 ? 0.6 : 0))
+
+    if (y + altoFila > EJ_ABAJO - (idx === filas.length - 1 && pieTotales ? 9 : 0)) {
+      cerrarMarcoTramo(y)
+      y = nuevaPagina()
+      yInicioTramo = y
+      pintarCabecera()
+    }
+
+    if (fila.destacada) {
+      doc.setFillColor('#fefaf6')
+      doc.rect(EJ_IZQ, y, EJ_ANCHO, altoFila, 'F')
+    } else if (idx % 2 === 1) {
+      doc.setFillColor(FILA_ALTERNA)
+      doc.rect(EJ_IZQ, y, EJ_ANCHO, altoFila, 'F')
+    }
+
+    doc.setDrawColor(HAIRLINE).setLineWidth(0.2)
+    doc.line(EJ_IZQ, y + altoFila, EJ_DER, y + altoFila)
+
+    columnas.forEach((col, cIdx) => {
+      const estilo: 'bold' | 'normal' = col.negrita || (cIdx === 0 && Boolean(sub0)) ? 'bold' : 'normal'
+      const colorTxt = cIdx === 0 || col.negrita ? TINTA : '#374151'
+      doc.setTextColor(colorTxt)
+
+      if (col.unaLinea || col.align === 'right' || col.align === 'center') {
+        const x =
+          col.align === 'right'
+            ? xs[cIdx] + col.ancho - PAD_X
+            : col.align === 'center'
+              ? xs[cIdx] + col.ancho / 2
+              : xs[cIdx] + PAD_X
+        textoUnaLineaEj(
+          doc,
+          lineasPorCol[cIdx][0],
+          x,
+          y + 4.5,
+          col.ancho - PAD_X * 2,
+          7.3,
+          estilo,
+          col.align ?? 'left',
+          5.6,
+        )
+      } else {
+        doc.setFont('helvetica', estilo).setFontSize(7.3)
+        doc.text(lineasPorCol[cIdx], xs[cIdx] + PAD_X, y + 4.4, { lineHeightFactor: 1.24 })
+        if (cIdx === 0 && lineasSub0.length > 0) {
+          const ySub = y + 4.4 + lineasPorCol[0].length * 3.0
+          doc.setFont('helvetica', 'normal').setFontSize(6.2).setTextColor(GRIS)
+          doc.text(lineasSub0, xs[0] + PAD_X, ySub, { lineHeightFactor: 1.2 })
+        }
+      }
+    })
+
+    y += altoFila
+  })
+
+  if (pieTotales) {
+    const altoTot = 7.4
+    if (y + altoTot > EJ_ABAJO) {
+      cerrarMarcoTramo(y)
+      y = nuevaPagina()
+      yInicioTramo = y
+      pintarCabecera()
+    }
+
+    doc.setFillColor('#f5efe9')
+    doc.rect(EJ_IZQ, y, EJ_ANCHO, altoTot, 'F')
+    doc.setDrawColor(MARCA).setLineWidth(0.35)
+    doc.line(EJ_IZQ, y, EJ_DER, y)
+
+    columnas.forEach((col, cIdx) => {
+      const val = (pieTotales.celdas[cIdx] ?? '').trim()
+      if (!val) return
+      const x =
+        col.align === 'right'
+          ? xs[cIdx] + col.ancho - PAD_X
+          : col.align === 'center'
+            ? xs[cIdx] + col.ancho / 2
+            : xs[cIdx] + PAD_X
+      doc.setTextColor(cIdx === 0 || col.negrita ? MARCA : TINTA)
+      textoUnaLineaEj(
+        doc,
+        val,
+        x,
+        y + 5.0,
+        col.ancho - PAD_X * 2,
+        7.5,
+        'bold',
+        col.align ?? 'left',
+        5.8,
+      )
+    })
+
+    y += altoTot
+  }
+
+  cerrarMarcoTramo(y)
+  return y + 5.5
+}
+
+function pintarBloqueFirmasConformidad(
+  doc: Doc,
+  y0: number,
+  emitidoPor: string,
+  nuevaPagina: () => number,
+  terceraCasilla = { cargo: 'AUTORIZADO PARA PAGO', area: 'Administración / Gerencia General' },
+): number {
+  const ALTO_BLOQUE = 30
+  let y = y0 + 2
+  if (y + ALTO_BLOQUE > EJ_ABAJO) {
+    y = nuevaPagina() + 2
+  }
+
+  y = tituloSeccionAcarreos(
+    doc,
+    y,
+    'Control, revisión y conformidad de liquidación',
+    'Respaldo administrativo de viajes verificados y aprobados en sistema',
+    ROTULO,
+  )
+
+  const GAP = 4.5
+  const ancho = (EJ_ANCHO - GAP * 2) / 3
+  const altoCaja = 21
+  const casillas = [
+    {
+      rotulo: 'ELABORADO Y VERIFICADO POR',
+      nombre: (emitidoPor || 'Control de Operaciones').toUpperCase(),
+      sub: 'Control de Acarreos / Romana',
+    },
+    {
+      rotulo: 'CONFORMADO POR',
+      nombre: 'SUPERVISIÓN DE OPERACIONES',
+      sub: 'Explotación y Planta',
+    },
+    {
+      rotulo: terceraCasilla.cargo,
+      nombre: terceraCasilla.area.toUpperCase(),
+      sub: 'Firma y sello de conformidad',
+    },
+  ]
+
+  casillas.forEach((c, idx) => {
+    const x = EJ_IZQ + idx * (ancho + GAP)
+    doc.setFillColor('#fafaf9')
+    doc.setDrawColor('#d6d3d1').setLineWidth(0.26)
+    doc.roundedRect(x, y, ancho, altoCaja, 1.2, 1.2, 'FD')
+
+    doc.setFont('helvetica', 'bold').setFontSize(6.2).setTextColor(GRIS)
+    doc.text(c.rotulo, x + ancho / 2, y + 4.2, { align: 'center' })
+
+    const yLinea = y + 13.8
+    doc.setDrawColor('#a8a29e').setLineWidth(0.3)
+    doc.line(x + 6, yLinea, x + ancho - 6, yLinea)
+
+    doc.setTextColor(TINTA)
+    textoUnaLineaEj(doc, c.nombre, x + ancho / 2, yLinea + 3.6, ancho - 6, 7.0, 'bold', 'center', 5.6)
+
+    doc.setFont('helvetica', 'normal').setFontSize(6.1).setTextColor(GRIS)
+    doc.text(ajustar(doc, c.sub, ancho - 6), x + ancho / 2, yLinea + 6.4, { align: 'center' })
+  })
+
+  return y + altoCaja + 4
+}
+
+function pintarPiesEjecutivosAcarreos(doc: Doc, textoIzquierda: string) {
+  const paginas = doc.getNumberOfPages()
+  for (let i = 1; i <= paginas; i++) {
+    doc.setPage(i)
+    doc.setDrawColor(HAIRLINE).setLineWidth(0.25)
+    doc.line(EJ_IZQ, EJ_PIE - 3.6, EJ_DER, EJ_PIE - 3.6)
+
+    doc.setFont('helvetica', 'normal').setFontSize(6.8).setTextColor(GRIS)
+    doc.text(ajustar(doc, textoIzquierda, EJ_ANCHO - 26), EJ_IZQ, EJ_PIE)
+
+    doc.setFont('helvetica', 'bold').setFontSize(7.0).setTextColor(ROTULO)
+    doc.text(`Página ${i} de ${paginas}`, EJ_DER, EJ_PIE, { align: 'right' })
+  }
+}
+
+/** El registro de pago de un período, con resumen ejecutivo consolidado, rutas y desglose diario por empresa. */
+export async function armarRegistroDePago(d: DatosRegistroDePago): Promise<ArchivoArmado> {
   const { jsPDF } = await import('jspdf')
-  const logo = await logoComoImagen()
+  const logo = await logoComoImagen(600, false)
   const doc = new jsPDF({ unit: 'mm', format: 'a4', compress: true })
 
+  const periodo = periodoDice(d.desde, d.hasta)
+  const razonSocial = d.empresa_papel.razonSocial || 'MINERÍA INTERNACIONAL TS, C.A.'
+  const tasa = Number(d.tasaBcv ?? 0) > 0 ? Number(d.tasaBcv) : 0
   const hayDinero = d.lineas.some((l) => l.monto_usd !== null)
-  const total = d.lineas.reduce((s, l) => s + Number(l.monto_usd ?? 0), 0)
-  const viajes = d.lineas.reduce((s, l) => s + l.viajes, 0)
 
-  // Los metros cúbicos solo se suman de quien los sabe, y si no los sabe
-  // nadie la línea dice un guion en vez de un cero.
-  const conM3 = d.lineas.filter((l) => l.m3 !== null)
-  const m3 = conM3.reduce((s, l) => s + Number(l.m3), 0)
+  const detallesFiltrados = (d.detallesDia ?? []).filter(
+    (x) => !d.empresa || x.transportista === d.empresa,
+  )
+  const detallesConViajes = detallesFiltrados.filter((x) => x.viajes > 0)
+  const porAprobarTotal = detallesFiltrados.reduce((s, x) => s + Number(x.por_aprobar ?? 0), 0)
 
-  let y = membrete(doc, logo, {
+  const totalViajes = d.lineas.reduce((s, l) => s + l.viajes, 0)
+  const totalUsd = d.lineas.reduce((s, l) => s + Number(l.monto_usd ?? 0), 0)
+  const totalBs = tasa > 0 ? totalUsd * tasa : 0
+  const lineasConM3 = d.lineas.filter((l) => l.m3 !== null && Number(l.m3) > 0)
+  const totalM3 = lineasConM3.reduce((s, l) => s + Number(l.m3 ?? 0), 0)
+  const diasUnicos = [...new Set(d.lineas.map((l) => l.fecha))].sort()
+  const empresas = [...new Set(d.lineas.map((l) => l.transportista))].sort((a, b) => {
+    const montoA = d.lineas
+      .filter((l) => l.transportista === a)
+      .reduce((s, l) => s + Number(l.monto_usd ?? 0), 0)
+    const montoB = d.lineas
+      .filter((l) => l.transportista === b)
+      .reduce((s, l) => s + Number(l.monto_usd ?? 0), 0)
+    return hayDinero && montoB !== montoA ? montoB - montoA : a.localeCompare(b, 'es')
+  })
+
+  const placasGlobales = new Set(
+    detallesConViajes.map((x) => x.placa?.trim()).filter((p): p is string => Boolean(p)),
+  )
+  const rutasGlobales = new Set(
+    detallesConViajes
+      .map((x) => (x.ruta ? limpiarFlechaRuta(x.ruta) : ''))
+      .filter((r) => Boolean(r)),
+  )
+
+  const nuevaPagina = () => {
+    doc.addPage()
+    return cabeceraContinuacionAcarreos(
+      doc,
+      logo,
+      'Relación ejecutiva de pago de acarreos',
+      razonSocial,
+      periodo,
+    )
+  }
+
+  let y = cabeceraEjecutivaAcarreos(doc, logo, {
+    tituloCaja: 'Relación de pago de acarreos',
     empresa: d.empresa_papel,
-    datos: [
-      ['Día', fechaCorta(d.dia)],
-      ['Generado', fechaLarga(d.momento)],
+    filasControl: [
+      { etiqueta: 'PERÍODO', valor: periodo, destacado: true },
+      { etiqueta: 'EMITIDO', valor: fechaLarga(d.momento) },
+      { etiqueta: 'EMITIDO POR', valor: d.emitidoPor || 'Sistema' },
+      {
+        etiqueta: 'ALCANCE',
+        valor: d.empresa
+          ? d.empresa
+          : `Todas (${empresas.length} ${empresas.length === 1 ? 'compañía' : 'compañías'})`,
+      },
+      ...(hayDinero && tasa > 0
+        ? [{ etiqueta: 'TASA REF. BCV', valor: `Bs ${decimal2.format(tasa)} / $` }]
+        : []),
     ],
   })
 
-  y = tituloDocumento(doc, y, 'Pago de viajes del día')
-  y = lineaEmpresa(
-    doc,
-    y,
-    `${d.empresa_papel.razonSocial} · RIF ${d.empresa_papel.rif} · Transporte interno`,
-  )
-
-  y = seccion(doc, y, 'Resumen del día')
-  y = etiquetaValor(doc, y, [
-    ['Empresa', d.empresa ?? 'Todas'],
-    ['Transportistas', String(d.lineas.length)],
-    ['Viajes', cantidad(viajes)],
-    [
-      'Metros cúbicos',
-      conM3.length === 0
-        ? '—'
-        : conM3.length < d.lineas.length
-          ? `${cantidad(m3)} (parcial)`
-          : cantidad(m3),
-    ],
-    ...(hayDinero
-      ? ([['Total a pagar', `$ ${numero(total)}`]] as Array<[string, string]>)
-      : ([['Montos', 'No se muestran: hace falta la casilla de ver el pago']] as Array<
-          [string, string]
-        >)),
+  const tarifaPromGlobal = totalViajes > 0 ? totalUsd / totalViajes : 0
+  y = pintarTarjetasKpiAcarreos(doc, y, [
+    {
+      acento: ROTULO,
+      titulo: 'Actividad del período',
+      valor: `${cantidad(totalViajes)} ${totalViajes === 1 ? 'viaje aprobado' : 'viajes aprobados'}`,
+      linea1: `${empresas.length} ${empresas.length === 1 ? 'compañía' : 'compañías'} · ${diasUnicos.length} ${diasUnicos.length === 1 ? 'día operado' : 'días operados'}${placasGlobales.size > 0 ? ` · ${placasGlobales.size} equipos` : ''}`,
+      linea2:
+        porAprobarTotal > 0
+          ? `${cantidad(porAprobarTotal)} ${porAprobarTotal === 1 ? 'viaje pendiente' : 'viajes pendientes'} por aprobar (excluidos)`
+          : 'Solo incluye viajes verificados y aprobados',
+      colorLinea2: porAprobarTotal > 0 ? '#92400e' : GRIS,
+    },
+    {
+      acento: MARCA,
+      titulo: 'Monto total a liquidar',
+      valor: hayDinero ? fmtUsd(totalUsd) : 'Monto reservado',
+      linea1:
+        !hayDinero
+          ? 'Requiere permiso «Ver el pago de los viajes»'
+          : tasa > 0
+            ? `Ref. BCV: ${fmtBs(totalBs)}`
+            : 'Liquidación expresada en divisas ($)',
+      linea2: hayDinero
+        ? `Promedio: ${fmtUsd(tarifaPromGlobal)} por viaje ejecutado`
+        : 'Control operativo de viajes sin valoración',
+    },
+    {
+      acento: '#0f766e',
+      titulo: 'Volumen y rutas internas',
+      valor: totalM3 > 0 ? `${cantidad(totalM3)} m³` : 'Liquidación por viaje',
+      linea1:
+        rutasGlobales.size > 0
+          ? `${rutasGlobales.size} ${rutasGlobales.size === 1 ? 'ruta interna operada' : 'rutas internas operadas'}`
+          : `${diasUnicos.length} ${diasUnicos.length === 1 ? 'jornada registrada' : 'jornadas registradas'}`,
+      linea2:
+        totalM3 > 0
+          ? lineasConM3.length < d.lineas.length
+            ? 'Volumen parcial (algunos equipos operan por tarifa de viaje)'
+            : 'Suma de carga útil medida en los viajes del período'
+          : 'Tarifas pactadas por viaje según tramo operativo',
+    },
   ])
 
-  y = seccion(doc, y, 'Lo que se le debe a cada empresa')
-  tabla(
+  // ───────────────────────────────────────────────────────────────────────────
+  // 1. RESUMEN CONSOLIDADO POR COMPAÑÍA TRANSPORTISTA
+  // ───────────────────────────────────────────────────────────────────────────
+  y = tituloSeccionAcarreos(
     doc,
     y,
-    COLUMNAS_DIA,
-    d.lineas.map((l) => [
-      l.transportista,
-      cantidad(l.viajes),
-      oNada(l.m3),
-      oNada(l.monto_usd, true),
-    ]),
-    hayDinero
-      ? `${empresasDice(d.lineas.length)} · ${cantidad(viajes)} viajes   $ ${numero(total)}`
-      : `${empresasDice(d.lineas.length)} · ${cantidad(viajes)} viajes`,
+    'Resumen consolidado por compañía transportista',
+    hayDinero && tasa > 0
+      ? `Divisas ($) y referencia BCV (${fmtBs(tasa)}/$)`
+      : 'Consolidado general del período',
   )
 
-  pieDePagina(doc, `Pago de acarreos · ${fechaCorta(d.dia)} · emitido por ${d.emitidoPor}`)
+  const mostrarColBs = hayDinero && tasa > 0
+  const colsConsolidado: ColTablaEjecutiva[] = mostrarColBs
+    ? [
+        { titulo: 'Compañía / Flota activa', ancho: 44 },
+        { titulo: 'Días', ancho: 12, align: 'right', unaLinea: true },
+        { titulo: 'Viajes', ancho: 15, align: 'right', unaLinea: true },
+        { titulo: 'Volumen m³', ancho: 19, align: 'right', unaLinea: true },
+        { titulo: 'Prom./Viaje', ancho: 19, align: 'right', unaLinea: true },
+        { titulo: 'Total ($)', ancho: 23, align: 'right', negrita: true, unaLinea: true },
+        { titulo: 'Ref. en Bs', ancho: 32, align: 'right', unaLinea: true },
+        { titulo: '% $', ancho: 14, align: 'right', unaLinea: true },
+      ]
+    : [
+        { titulo: 'Compañía / Flota activa', ancho: 58 },
+        { titulo: 'Días', ancho: 16, align: 'right', unaLinea: true },
+        { titulo: 'Viajes', ancho: 20, align: 'right', unaLinea: true },
+        { titulo: 'Volumen m³', ancho: 24, align: 'right', unaLinea: true },
+        { titulo: 'Prom./Viaje', ancho: 22, align: 'right', unaLinea: true },
+        { titulo: 'Total ($)', ancho: 24, align: 'right', negrita: true, unaLinea: true },
+        { titulo: '%', ancho: 14, align: 'right', unaLinea: true },
+      ]
+
+  const filasConsolidado: FilaTablaEjecutiva[] = empresas.map((emp) => {
+    const suyas = d.lineas.filter((l) => l.transportista === emp)
+    const detEmp = detallesConViajes.filter((x) => x.transportista === emp)
+    const placasEmp = [...new Set(detEmp.map((x) => x.placa?.trim()).filter((p): p is string => Boolean(p)))]
+    const rutasEmp = [
+      ...new Set(detEmp.map((x) => (x.ruta ? limpiarFlechaRuta(x.ruta) : '')).filter(Boolean)),
+    ]
+    const subViajes = suyas.reduce((s, l) => s + l.viajes, 0)
+    const subConM3 = suyas.some((l) => l.m3 !== null && Number(l.m3) > 0)
+    const subM3 = suyas.reduce((s, l) => s + Number(l.m3 ?? 0), 0)
+    const subUsd = suyas.reduce((s, l) => s + Number(l.monto_usd ?? 0), 0)
+    const prom = subViajes > 0 ? subUsd / subViajes : 0
+
+    const partesSub: string[] = []
+    if (placasEmp.length > 0) {
+      const muestra = placasEmp.slice(0, 4).join(', ') + (placasEmp.length > 4 ? ` (+${placasEmp.length - 4})` : '')
+      partesSub.push(`${placasEmp.length} ${placasEmp.length === 1 ? 'camión' : 'camiones'}: ${muestra}`)
+    }
+    if (rutasEmp.length === 1) {
+      partesSub.push(rutasEmp[0])
+    } else if (rutasEmp.length > 1) {
+      partesSub.push(`${rutasEmp.length} rutas operadas`)
+    }
+
+    const base = [
+      emp,
+      String(suyas.length),
+      cantidad(subViajes),
+      subConM3 ? `${cantidad(subM3)} m³` : '—',
+      hayDinero ? fmtUsd(prom) : '—',
+      hayDinero ? fmtUsd(subUsd) : '—',
+    ]
+
+    return {
+      celdas: mostrarColBs
+        ? [...base, fmtBs(subUsd * tasa), fmtPct(subUsd, totalUsd)]
+        : [...base, hayDinero ? fmtPct(subUsd, totalUsd) : fmtPct(subViajes, totalViajes)],
+      subtituloCol0: partesSub.join('  |  ') || null,
+    }
+  })
+
+  y = pintarTablaEjecutivaAcarreos(
+    doc,
+    y,
+    colsConsolidado,
+    filasConsolidado,
+    {
+      celdas: mostrarColBs
+        ? [
+            `TOTAL GENERAL (${empresas.length} ${empresas.length === 1 ? 'COMPAÑÍA' : 'COMPAÑÍAS'})`,
+            String(diasUnicos.length),
+            cantidad(totalViajes),
+            totalM3 > 0 ? `${cantidad(totalM3)} m³` : '—',
+            hayDinero ? fmtUsd(tarifaPromGlobal) : '—',
+            hayDinero ? fmtUsd(totalUsd) : '—',
+            fmtBs(totalBs),
+            '100,00 %',
+          ]
+        : [
+            `TOTAL GENERAL (${empresas.length} ${empresas.length === 1 ? 'COMPAÑÍA' : 'COMPAÑÍAS'})`,
+            String(diasUnicos.length),
+            cantidad(totalViajes),
+            totalM3 > 0 ? `${cantidad(totalM3)} m³` : '—',
+            hayDinero ? fmtUsd(tarifaPromGlobal) : '—',
+            hayDinero ? fmtUsd(totalUsd) : '—',
+            '100,00 %',
+          ],
+    },
+    nuevaPagina,
+  )
+
+  // ───────────────────────────────────────────────────────────────────────────
+  // 2. DESGLOSE OPERATIVO POR RUTA DE ACARREO (si hay detalle de rutas)
+  // ───────────────────────────────────────────────────────────────────────────
+  if (detallesConViajes.length > 0) {
+    const mapaRutas = new Map<
+      string,
+      {
+        ruta: string
+        companias: Set<string>
+        placas: Set<string>
+        viajes: number
+        m3: number
+        conM3: boolean
+        usd: number
+      }
+    >()
+
+    for (const item of detallesConViajes) {
+      const claveRuta = item.ruta ? limpiarFlechaRuta(item.ruta) : 'Tramo interno general'
+      const actual = mapaRutas.get(claveRuta) ?? {
+        ruta: claveRuta,
+        companias: new Set<string>(),
+        placas: new Set<string>(),
+        viajes: 0,
+        m3: 0,
+        conM3: false,
+        usd: 0,
+      }
+      actual.companias.add(item.transportista)
+      if (item.placa?.trim()) actual.placas.add(item.placa.trim())
+      actual.viajes += item.viajes
+      if (item.m3 !== null && Number(item.m3) > 0) {
+        actual.m3 += Number(item.m3)
+        actual.conM3 = true
+      }
+      actual.usd += Number(item.monto_usd ?? 0)
+      mapaRutas.set(claveRuta, actual)
+    }
+
+    const listaRutas = [...mapaRutas.values()].sort((a, b) =>
+      hayDinero && b.usd !== a.usd ? b.usd - a.usd : b.viajes - a.viajes,
+    )
+
+    if (listaRutas.length > 0) {
+      if (y + 26 > EJ_ABAJO) y = nuevaPagina()
+
+      y = tituloSeccionAcarreos(
+        doc,
+        y,
+        'Desglose operativo por ruta de acarreo',
+        'Distribución por tramo de origen y destino en cantera',
+        '#b45309',
+      )
+
+      const colsRutas: ColTablaEjecutiva[] = mostrarColBs
+        ? [
+            { titulo: 'Ruta (Origen a Destino)', ancho: 52 },
+            { titulo: 'Equipos', ancho: 14, align: 'right', unaLinea: true },
+            { titulo: 'Viajes', ancho: 16, align: 'right', unaLinea: true },
+            { titulo: 'Volumen m³', ancho: 18, align: 'right', unaLinea: true },
+            { titulo: 'Tarifa prom.', ancho: 19, align: 'right', unaLinea: true },
+            { titulo: 'Subtotal ($)', ancho: 21, align: 'right', negrita: true, unaLinea: true },
+            { titulo: 'Ref. en Bs', ancho: 26, align: 'right', unaLinea: true },
+            { titulo: '%', ancho: 12, align: 'right', unaLinea: true },
+          ]
+        : [
+            { titulo: 'Ruta (Origen a Destino)', ancho: 68 },
+            { titulo: 'Equipos', ancho: 16, align: 'right', unaLinea: true },
+            { titulo: 'Viajes', ancho: 20, align: 'right', unaLinea: true },
+            { titulo: 'Volumen m³', ancho: 22, align: 'right', unaLinea: true },
+            { titulo: 'Tarifa prom.', ancho: 20, align: 'right', unaLinea: true },
+            { titulo: 'Subtotal ($)', ancho: 20, align: 'right', negrita: true, unaLinea: true },
+            { titulo: '%', ancho: 12, align: 'right', unaLinea: true },
+          ]
+
+      y = pintarTablaEjecutivaAcarreos(
+        doc,
+        y,
+        colsRutas,
+        listaRutas.map((r) => {
+          const prom = r.viajes > 0 ? r.usd / r.viajes : 0
+          const subComp = [...r.companias].join(', ')
+          const base = [
+            r.ruta,
+            r.placas.size > 0 ? String(r.placas.size) : String(r.companias.size),
+            cantidad(r.viajes),
+            r.conM3 ? `${cantidad(r.m3)} m³` : '—',
+            hayDinero ? fmtUsd(prom) : '—',
+            hayDinero ? fmtUsd(r.usd) : '—',
+          ]
+          return {
+            celdas: mostrarColBs
+              ? [...base, fmtBs(r.usd * tasa), fmtPct(r.usd, totalUsd)]
+              : [...base, hayDinero ? fmtPct(r.usd, totalUsd) : fmtPct(r.viajes, totalViajes)],
+            subtituloCol0: `Compañías: ${subComp}`,
+          }
+        }),
+        null,
+        nuevaPagina,
+        ROTULO,
+      )
+    }
+  }
+
+  // ───────────────────────────────────────────────────────────────────────────
+  // 3. RELACIÓN DETALLADA DÍA POR DÍA POR COMPAÑÍA TRANSPORTISTA
+  // ───────────────────────────────────────────────────────────────────────────
+  if (y + 32 > EJ_ABAJO) y = nuevaPagina()
+
+  y = tituloSeccionAcarreos(
+    doc,
+    y,
+    'Relación detallada por compañía y jornada diaria',
+    'Cronológico con equipos, rutas y acumulado',
+  )
+
+  const tieneDetalleEquipos = detallesConViajes.length > 0
+  const colsEmpresa: ColTablaEjecutiva[] = tieneDetalleEquipos
+    ? [
+        { titulo: 'Fecha', ancho: 25, unaLinea: true, negrita: true },
+        { titulo: 'Equipos y choferes', ancho: 41 },
+        { titulo: 'Rutas operadas', ancho: 37 },
+        { titulo: 'Viajes', ancho: 13, align: 'right', unaLinea: true },
+        { titulo: 'm³', ancho: 14, align: 'right', unaLinea: true },
+        { titulo: 'Tarifa', ancho: 15, align: 'right', unaLinea: true },
+        { titulo: 'Monto ($)', ancho: 16, align: 'right', negrita: true, unaLinea: true },
+        { titulo: 'Acumulado', ancho: 17, align: 'right', unaLinea: true },
+      ]
+    : [
+        { titulo: 'Fecha de operación', ancho: 42, unaLinea: true, negrita: true },
+        { titulo: 'Condición', ancho: 40, unaLinea: true },
+        { titulo: 'Viajes aprobados', ancho: 22, align: 'right', unaLinea: true },
+        { titulo: 'Volumen (m³)', ancho: 22, align: 'right', unaLinea: true },
+        { titulo: 'Tarifa prom.', ancho: 18, align: 'right', unaLinea: true },
+        { titulo: 'Monto día ($)', ancho: 17, align: 'right', negrita: true, unaLinea: true },
+        { titulo: 'Acumulado ($)', ancho: 17, align: 'right', unaLinea: true },
+      ]
+
+  empresas.forEach((emp, idxEmp) => {
+    const suyas = d.lineas
+      .filter((l) => l.transportista === emp)
+      .sort((a, b) => a.fecha.localeCompare(b.fecha))
+    const detEmp = detallesConViajes.filter((x) => x.transportista === emp)
+    const placasEmp = [...new Set(detEmp.map((x) => x.placa?.trim()).filter((p): p is string => Boolean(p)))]
+    const subViajes = suyas.reduce((s, l) => s + l.viajes, 0)
+    const subConM3 = suyas.some((l) => l.m3 !== null && Number(l.m3) > 0)
+    const subM3 = suyas.reduce((s, l) => s + Number(l.m3 ?? 0), 0)
+    const subUsd = suyas.reduce((s, l) => s + Number(l.monto_usd ?? 0), 0)
+    const subProm = subViajes > 0 ? subUsd / subViajes : 0
+
+    // Evitar que la banda de la empresa quede huérfana al final de la hoja
+    if (y + 28 > EJ_ABAJO) {
+      y = nuevaPagina()
+    }
+
+    // Banda ejecutiva de cabecera de la compañía
+    const altoBanda = 10.5
+    doc.setFillColor('#f7f3ef')
+    doc.setDrawColor('#d6cfc9').setLineWidth(0.26)
+    doc.roundedRect(EJ_IZQ, y, EJ_ANCHO, altoBanda, 1.1, 1.1, 'FD')
+    doc.setFillColor(MARCA)
+    doc.rect(EJ_IZQ, y, 2.2, altoBanda, 'F')
+
+    doc.setFont('helvetica', 'bold').setFontSize(8.8).setTextColor(TINTA)
+    doc.text(ajustar(doc, `${idxEmp + 1}. ${emp.toUpperCase()}`, 102), EJ_IZQ + 4.5, y + 4.4)
+
+    const metaIzq = [
+      `${suyas.length} ${suyas.length === 1 ? 'jornada activa' : 'jornadas activas'}`,
+      placasEmp.length > 0
+        ? `${placasEmp.length} ${placasEmp.length === 1 ? 'equipo' : 'equipos'} (${placasEmp.slice(0, 5).join(', ')}${placasEmp.length > 5 ? '…' : ''})`
+        : null,
+      hayDinero && tasa > 0 ? `Ref. BCV: ${fmtBs(subUsd * tasa)}` : null,
+    ]
+      .filter(Boolean)
+      .join('  ·  ')
+    doc.setFont('helvetica', 'normal').setFontSize(6.5).setTextColor(GRIS)
+    doc.text(ajustar(doc, metaIzq, 118), EJ_IZQ + 4.5, y + 8.3)
+
+    const textoPastilla = hayDinero
+      ? `${cantidad(subViajes)} viajes · ${fmtUsd(subUsd)}`
+      : `${cantidad(subViajes)} viajes aprobados`
+    pintarPastillaEj(doc, textoPastilla, EJ_DER - 3, y + 6.3, 62, {
+      fondo: '#ffffff',
+      texto: MARCA,
+      borde: '#dfc2ba',
+    })
+
+    y += altoBanda + 1.8
+
+    let corridoEmpresa = 0
+    const filasEmpresa: FilaTablaEjecutiva[] = suyas.map((l) => {
+      const montoDia = Number(l.monto_usd ?? 0)
+      corridoEmpresa += montoDia
+      const promDia = l.viajes > 0 ? montoDia / l.viajes : 0
+
+      if (!tieneDetalleEquipos) {
+        return {
+          celdas: [
+            fechaConDiaSemana(l.fecha),
+            'Viajes verificados y aprobados',
+            cantidad(l.viajes),
+            l.m3 !== null && Number(l.m3) > 0 ? cantidad(l.m3) : '—',
+            hayDinero ? fmtUsd(promDia) : '—',
+            l.monto_usd !== null ? fmtUsd(montoDia) : '—',
+            l.monto_usd !== null ? fmtUsd(corridoEmpresa) : '—',
+          ],
+        }
+      }
+
+      const detDia = detEmp.filter((x) => x.fecha === l.fecha)
+      const equiposDia = [
+        ...new Map(
+          detDia.map((x) => {
+            const p = x.placa?.trim() || x.vehiculo?.trim() || 'Unidad'
+            const ch = x.chofer?.trim()
+            const primerNombre = ch ? ch.split(/\s+/).slice(0, 2).join(' ') : null
+            return [p, primerNombre ? `${p} (${primerNombre})` : p]
+          }),
+        ).values(),
+      ]
+
+      const porRutaDia = new Map<string, number>()
+      for (const x of detDia) {
+        const nr = x.ruta ? limpiarFlechaRuta(x.ruta) : 'Ruta interna'
+        porRutaDia.set(nr, (porRutaDia.get(nr) ?? 0) + x.viajes)
+      }
+      const rutasDiaTexto = [...porRutaDia.entries()]
+        .map(([rNom, cant]) => (porRutaDia.size > 1 ? `${rNom} (${cant})` : rNom))
+        .join(' · ')
+
+      return {
+        celdas: [
+          fechaConDiaSemana(l.fecha),
+          equiposDia.join(', ') || 'Flota asignada',
+          rutasDiaTexto || 'Tramo interno aprobado',
+          cantidad(l.viajes),
+          l.m3 !== null && Number(l.m3) > 0 ? cantidad(l.m3) : '—',
+          hayDinero ? fmtUsd(promDia) : '—',
+          l.monto_usd !== null ? fmtUsd(montoDia) : '—',
+          l.monto_usd !== null ? fmtUsd(corridoEmpresa) : '—',
+        ],
+      }
+    })
+
+    y = pintarTablaEjecutivaAcarreos(
+      doc,
+      y,
+      colsEmpresa,
+      filasEmpresa,
+      tieneDetalleEquipos
+        ? {
+            celdas: [
+              'SUBTOTAL',
+              tasa > 0 && hayDinero ? `Equiv. BCV: ${fmtBs(subUsd * tasa)}` : `${suyas.length} días trabajados`,
+              hayDinero ? `Participación: ${fmtPct(subUsd, totalUsd)}` : '',
+              cantidad(subViajes),
+              subConM3 ? cantidad(subM3) : '—',
+              hayDinero ? fmtUsd(subProm) : '—',
+              hayDinero ? fmtUsd(subUsd) : '—',
+              hayDinero ? fmtUsd(subUsd) : '—',
+            ],
+          }
+        : {
+            celdas: [
+              `SUBTOTAL (${suyas.length} ${suyas.length === 1 ? 'DÍA' : 'DÍAS'})`,
+              tasa > 0 && hayDinero ? `Equiv. BCV: ${fmtBs(subUsd * tasa)}` : `Participación: ${fmtPct(subViajes, totalViajes)}`,
+              cantidad(subViajes),
+              subConM3 ? cantidad(subM3) : '—',
+              hayDinero ? fmtUsd(subProm) : '—',
+              hayDinero ? fmtUsd(subUsd) : '—',
+              hayDinero ? fmtUsd(subUsd) : '—',
+            ],
+          },
+      nuevaPagina,
+    )
+  })
+
+  // ───────────────────────────────────────────────────────────────────────────
+  // 4. BLOQUE EJECUTIVO DE FIRMAS Y PIE DE PÁGINA NUMERADO
+  // ───────────────────────────────────────────────────────────────────────────
+  pintarBloqueFirmasConformidad(doc, y, d.emitidoPor, nuevaPagina)
+
+  pintarPiesEjecutivosAcarreos(
+    doc,
+    `Relación de Pago de Acarreos (${periodo}) · Emitido por ${d.emitidoPor || 'Sistema'} · ${fechaLarga(d.momento)}`,
+  )
+  doc.setProperties({ title: `Registro de pago de viajes — ${periodo}` })
+
+  const sufijo = d.empresa ? `-${d.empresa.toLowerCase().replace(/[^a-z0-9]+/g, '-')}` : ''
+  return {
+    blob: doc.output('blob'),
+    nombre: `pago-viajes-${d.desde}_a_${d.hasta}${sufijo}.pdf`,
+  }
+}
+
+/**
+ * Liquidación ejecutiva de acarreos de un solo día (por todas las compañías o una en específico).
+ */
+export async function armarPagoDelDia(d: DatosPagoDelDia): Promise<ArchivoArmado> {
+  const { jsPDF } = await import('jspdf')
+  const logo = await logoComoImagen(600, false)
+  const doc = new jsPDF({ unit: 'mm', format: 'a4', compress: true })
+
+  const diaTexto = fechaCorta(d.dia)
+  const razonSocial = d.empresa_papel.razonSocial || 'MINERÍA INTERNACIONAL TS, C.A.'
+  const tasa = Number(d.tasaBcv ?? 0) > 0 ? Number(d.tasaBcv) : 0
+  const hayDinero = d.lineas.some((l) => l.monto_usd !== null)
+  const totalUsd = d.lineas.reduce((s, l) => s + Number(l.monto_usd ?? 0), 0)
+  const totalBs = tasa > 0 ? totalUsd * tasa : 0
+  const totalViajes = d.lineas.reduce((s, l) => s + l.viajes, 0)
+  const conM3 = d.lineas.filter((l) => l.m3 !== null && Number(l.m3) > 0)
+  const totalM3 = conM3.reduce((s, l) => s + Number(l.m3 ?? 0), 0)
+
+  const detallesFiltrados = (d.detallesDia ?? []).filter(
+    (x) => x.fecha === d.dia && (!d.empresa || x.transportista === d.empresa),
+  )
+  const detallesConViajes = detallesFiltrados.filter((x) => x.viajes > 0)
+  const porAprobar = detallesFiltrados.reduce((s, x) => s + Number(x.por_aprobar ?? 0), 0)
+  const placasActivas = new Set(
+    detallesConViajes.map((x) => x.placa?.trim()).filter((p): p is string => Boolean(p)),
+  )
+
+  const nuevaPagina = () => {
+    doc.addPage()
+    return cabeceraContinuacionAcarreos(
+      doc,
+      logo,
+      'Liquidación diaria de acarreos internos',
+      razonSocial,
+      diaTexto,
+    )
+  }
+
+  let y = cabeceraEjecutivaAcarreos(doc, logo, {
+    tituloCaja: 'Liquidación diaria de acarreos',
+    empresa: d.empresa_papel,
+    filasControl: [
+      { etiqueta: 'FECHA', valor: fechaConDiaSemana(d.dia), destacado: true },
+      { etiqueta: 'EMITIDO', valor: fechaLarga(d.momento) },
+      { etiqueta: 'EMITIDO POR', valor: d.emitidoPor || 'Sistema' },
+      {
+        etiqueta: 'COMPAÑÍA',
+        valor: d.empresa ?? `Todas (${d.lineas.length})`,
+      },
+      ...(hayDinero && tasa > 0
+        ? [{ etiqueta: 'TASA REF. BCV', valor: `Bs ${decimal2.format(tasa)} / $` }]
+        : []),
+    ],
+  })
+
+  const promViaje = totalViajes > 0 ? totalUsd / totalViajes : 0
+  y = pintarTarjetasKpiAcarreos(doc, y, [
+    {
+      acento: ROTULO,
+      titulo: 'Operación de la jornada',
+      valor: `${cantidad(totalViajes)} ${totalViajes === 1 ? 'viaje aprobado' : 'viajes aprobados'}`,
+      linea1: `${d.lineas.length} ${d.lineas.length === 1 ? 'compañía activa' : 'compañías activas'}${placasActivas.size > 0 ? ` · ${placasActivas.size} camiones` : ''}`,
+      linea2:
+        porAprobar > 0
+          ? `${cantidad(porAprobar)} ${porAprobar === 1 ? 'viaje pendiente' : 'viajes pendientes'} por aprobar`
+          : 'Jornada conciliada con viajes aprobados',
+      colorLinea2: porAprobar > 0 ? '#92400e' : GRIS,
+    },
+    {
+      acento: MARCA,
+      titulo: 'Total del día a pagar',
+      valor: hayDinero ? fmtUsd(totalUsd) : 'Monto reservado',
+      linea1:
+        !hayDinero
+          ? 'Requiere permiso «Ver el pago de los viajes»'
+          : tasa > 0
+            ? `Ref. BCV: ${fmtBs(totalBs)}`
+            : 'Monto neto expresado en divisas ($)',
+      linea2: hayDinero ? `Tarifa promedio: ${fmtUsd(promViaje)} / viaje` : 'Solo conteo físico de viajes',
+    },
+    {
+      acento: '#0f766e',
+      titulo: 'Volumen acarreado',
+      valor: totalM3 > 0 ? `${cantidad(totalM3)} m³` : 'Liquidación por viaje',
+      linea1: fechaConDiaSemana(d.dia),
+      linea2:
+        totalM3 > 0
+          ? conM3.length < d.lineas.length
+            ? 'Volumen parcial según camiones con carga útil'
+            : 'Suma total de metros cúbicos movilizados'
+          : 'Unidades liquidadas por tarifa fija de ruta',
+    },
+  ])
+
+  y = tituloSeccionAcarreos(
+    doc,
+    y,
+    'Relación de pago por compañía transportista',
+    'Montos devengados por los viajes aprobados en la fecha seleccionada',
+  )
+
+  const mostrarColBs = hayDinero && tasa > 0
+  const lineasOrdenadas = [...d.lineas].sort(
+    (a, b) => Number(b.monto_usd ?? 0) - Number(a.monto_usd ?? 0) || a.transportista.localeCompare(b.transportista, 'es'),
+  )
+
+  const colsDia: ColTablaEjecutiva[] = mostrarColBs
+    ? [
+        { titulo: 'Compañía transportista', ancho: 54 },
+        { titulo: 'Equipos', ancho: 16, align: 'right', unaLinea: true },
+        { titulo: 'Viajes', ancho: 18, align: 'right', unaLinea: true },
+        { titulo: 'Volumen m³', ancho: 20, align: 'right', unaLinea: true },
+        { titulo: 'Prom./Viaje', ancho: 20, align: 'right', unaLinea: true },
+        { titulo: 'Monto ($)', ancho: 22, align: 'right', negrita: true, unaLinea: true },
+        { titulo: 'Ref. en Bs', ancho: 28, align: 'right', unaLinea: true },
+      ]
+    : [
+        { titulo: 'Compañía transportista', ancho: 74 },
+        { titulo: 'Equipos', ancho: 20, align: 'right', unaLinea: true },
+        { titulo: 'Viajes', ancho: 22, align: 'right', unaLinea: true },
+        { titulo: 'Volumen m³', ancho: 22, align: 'right', unaLinea: true },
+        { titulo: 'Prom./Viaje', ancho: 20, align: 'right', unaLinea: true },
+        { titulo: 'Monto ($)', ancho: 20, align: 'right', negrita: true, unaLinea: true },
+      ]
+
+  y = pintarTablaEjecutivaAcarreos(
+    doc,
+    y,
+    colsDia,
+    lineasOrdenadas.map((l) => {
+      const detEmp = detallesConViajes.filter((x) => x.transportista === l.transportista)
+      const placas = [...new Set(detEmp.map((x) => x.placa?.trim()).filter((p): p is string => Boolean(p)))]
+      const rutas = [...new Set(detEmp.map((x) => (x.ruta ? limpiarFlechaRuta(x.ruta) : '')).filter(Boolean))]
+      const monto = Number(l.monto_usd ?? 0)
+      const prom = l.viajes > 0 ? monto / l.viajes : 0
+      const base = [
+        l.transportista,
+        placas.length > 0 ? String(placas.length) : '—',
+        cantidad(l.viajes),
+        l.m3 !== null && Number(l.m3) > 0 ? `${cantidad(l.m3)} m³` : '—',
+        hayDinero ? fmtUsd(prom) : '—',
+        l.monto_usd !== null ? fmtUsd(monto) : '—',
+      ]
+      return {
+        celdas: mostrarColBs ? [...base, fmtBs(monto * tasa)] : base,
+        subtituloCol0: [placas.join(', '), rutas.join(' · ')].filter(Boolean).join('  |  ') || null,
+      }
+    }),
+    {
+      celdas: mostrarColBs
+        ? [
+            `TOTAL DEL DÍA (${d.lineas.length} ${d.lineas.length === 1 ? 'COMPAÑÍA' : 'COMPAÑÍAS'})`,
+            placasActivas.size > 0 ? String(placasActivas.size) : '—',
+            cantidad(totalViajes),
+            totalM3 > 0 ? `${cantidad(totalM3)} m³` : '—',
+            hayDinero ? fmtUsd(promViaje) : '—',
+            hayDinero ? fmtUsd(totalUsd) : '—',
+            fmtBs(totalBs),
+          ]
+        : [
+            `TOTAL DEL DÍA (${d.lineas.length} ${d.lineas.length === 1 ? 'COMPAÑÍA' : 'COMPAÑÍAS'})`,
+            placasActivas.size > 0 ? String(placasActivas.size) : '—',
+            cantidad(totalViajes),
+            totalM3 > 0 ? `${cantidad(totalM3)} m³` : '—',
+            hayDinero ? fmtUsd(promViaje) : '—',
+            hayDinero ? fmtUsd(totalUsd) : '—',
+          ],
+    },
+    nuevaPagina,
+  )
+
+  if (detallesConViajes.length > 0) {
+    if (y + 26 > EJ_ABAJO) y = nuevaPagina()
+    y = tituloSeccionAcarreos(
+      doc,
+      y,
+      'Detalle de unidades, choferes y rutas de la jornada',
+      'Desglose operativo por camión y tramo ejecutado',
+      ROTULO,
+    )
+
+    y = pintarTablaEjecutivaAcarreos(
+      doc,
+      y,
+      [
+        { titulo: 'Placa / Unidad', ancho: 36, negrita: true },
+        { titulo: 'Compañía', ancho: 34 },
+        { titulo: 'Chofer', ancho: 32 },
+        { titulo: 'Ruta ejecutada', ancho: 36 },
+        { titulo: 'Viajes', ancho: 12, align: 'right', unaLinea: true },
+        { titulo: 'm³', ancho: 13, align: 'right', unaLinea: true },
+        { titulo: 'Monto ($)', ancho: 15, align: 'right', negrita: true, unaLinea: true },
+      ],
+      detallesConViajes.map((x) => ({
+        celdas: [
+          x.placa || 'Unidad',
+          x.transportista,
+          x.chofer || '—',
+          x.ruta ? limpiarFlechaRuta(x.ruta) : 'Ruta interna',
+          cantidad(x.viajes),
+          x.m3 !== null && Number(x.m3) > 0 ? cantidad(x.m3) : '—',
+          x.monto_usd !== null ? fmtUsd(Number(x.monto_usd)) : '—',
+        ],
+        subtituloCol0: x.vehiculo || null,
+      })),
+      null,
+      nuevaPagina,
+      ROTULO,
+    )
+  }
+
+  pintarBloqueFirmasConformidad(doc, y, d.emitidoPor, nuevaPagina, {
+    cargo: d.empresa ? 'RECIBÍ CONFORME (TRANSPORTISTA)' : 'AUTORIZADO PARA PAGO',
+    area: d.empresa || 'Administración / Gerencia General',
+  })
+
+  pintarPiesEjecutivosAcarreos(
+    doc,
+    `Documento generado por el sistema · Liquidación Diaria de Acarreos (${diaTexto}) · Emitido por ${d.emitidoPor || 'Sistema'} · ${fechaLarga(d.momento)}`,
+  )
   doc.setProperties({ title: `Pago de acarreos — ${d.dia}` })
 
   const sufijo = (d.empresa ?? 'todas').toLowerCase().replace(/[^a-z0-9]+/g, '-')
@@ -552,8 +1718,6 @@ export async function armarPagoDelDia(d: DatosPagoDelDia): Promise<ArchivoArmado
 }
 
 /* ═════════════════════════════════════════════ reporte semanal apaisado (A4) */
-
-type Doc = import('jspdf').jsPDF
 
 export interface FilaSemanalPdf {
   compania: string

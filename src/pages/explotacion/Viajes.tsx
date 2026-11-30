@@ -46,6 +46,7 @@ import {
   tarifaEnPalabras,
   useAcarreosDelDia,
   useAcarreosDia,
+  useAcarreosDiaEntre,
   useAjustarPrecioDeViajes,
   useAprobarViajes,
   useComoApruebo,
@@ -74,7 +75,7 @@ import { copiarAlPortapapeles, textoDelReporteDiario } from '@/lib/ficha/reporte
 import type { ArchivoArmado } from '@/lib/ficha/armado'
 import { useSesion } from '@/lib/sesion'
 import { useMisPermisos } from '@/lib/api/usuarios'
-import { hoyEnCaracas } from '@/lib/api/tasas'
+import { hoyEnCaracas, useTasaVigente } from '@/lib/api/tasas'
 import { dolares, enteros, fecha as fmtFecha } from '@/lib/formato'
 import { cn } from '@/lib/cn'
 import { DetalleEquipoModal } from './DetalleEquipoModal'
@@ -1661,6 +1662,9 @@ function PestanaPago() {
     esFechaIso(periodo.desde) && esFechaIso(periodo.hasta) && periodo.desde <= periodo.hasta
 
   const pago = usePagoDeAcarreosEntre(periodo.desde, periodo.hasta)
+  const detallesRango = useAcarreosDiaEntre(periodo.desde, periodo.hasta)
+  const { data: tasaHoy } = useTasaVigente()
+  const tasaBcv = Number(tasaHoy?.tasa ?? 0) > 0 ? Number(tasaHoy?.tasa) : null
 
   const elegir = (p: Periodo) => {
     if (p.desde === p.hasta) {
@@ -1705,6 +1709,19 @@ function PestanaPago() {
       momento: new Date(),
     }
 
+    const detallesDelPeriodo = (detallesRango.data ?? []).map((x) => ({
+      fecha: x.fecha,
+      transportista: x.transportista,
+      placa: x.placa,
+      vehiculo: x.vehiculo,
+      chofer: x.chofer,
+      ruta: x.ruta,
+      viajes: x.viajes,
+      por_aprobar: x.por_aprobar,
+      m3: x.m3,
+      monto_usd: x.monto_usd,
+    }))
+
     if (porDia) {
       setPdf(
         await armarPagoDelDia({
@@ -1716,6 +1733,8 @@ function PestanaPago() {
             m3: f.m3,
             monto_usd: f.monto_usd,
           })),
+          detallesDia: detallesDelPeriodo,
+          tasaBcv,
           ...papel,
         }),
       )
@@ -1735,6 +1754,8 @@ function PestanaPago() {
           monto_usd: f.monto_usd,
           acumulado_usd: f.acumulado,
         })),
+        detallesDia: detallesDelPeriodo,
+        tasaBcv,
         ...papel,
       }),
     )
