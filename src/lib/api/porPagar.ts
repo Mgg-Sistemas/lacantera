@@ -20,6 +20,39 @@ import { desenvolver, rpc } from './rpc'
 
 export type MonedaPorPagar = 'VES' | 'USD'
 export type EstadoPorPagar = 'PENDIENTE' | 'ABONADA' | 'PAGADA' | 'ANULADA'
+export type TipoTasaPorPagar = 'USD_BCV' | 'EUR_BCV' | 'USDT_BINANCE' | 'MANUAL'
+
+export const OPCIONES_TIPO_TASA: Array<{ valor: TipoTasaPorPagar; etiqueta: string; corta: string }> = [
+  { valor: 'USD_BCV', etiqueta: '$ BCV', corta: '$ BCV' },
+  { valor: 'EUR_BCV', etiqueta: 'Euro BCV', corta: '€ BCV' },
+  { valor: 'USDT_BINANCE', etiqueta: 'USDT Binance', corta: 'USDT' },
+  { valor: 'MANUAL', etiqueta: 'Tasa manual', corta: 'Manual' },
+]
+
+export function etiquetaTipoTasa(tipo: TipoTasaPorPagar | string | null | undefined, corta = false): string {
+  const encontrado = OPCIONES_TIPO_TASA.find((o) => o.valor === tipo)
+  if (!encontrado) return corta ? '$ BCV' : '$ BCV'
+  return corta ? encontrado.corta : encontrado.etiqueta
+}
+
+export interface TasasPorPagarDisponibles {
+  USD_BCV: number | null
+  EUR_BCV: number | null
+  USDT_BINANCE: number | null
+}
+
+/** Resuelve la tasa (Bs por unidad de divisa) que aplica a una cuenta según su `tipo_tasa`. */
+export function resolverTasaPorPagar(
+  tipo: TipoTasaPorPagar | null | undefined,
+  tasaManual: number | null | undefined,
+  tasas: TasasPorPagarDisponibles,
+): number | null {
+  const t = tipo ?? 'USD_BCV'
+  if (t === 'MANUAL') return tasaManual && tasaManual > 0 ? tasaManual : null
+  if (t === 'EUR_BCV') return tasas.EUR_BCV && tasas.EUR_BCV > 0 ? tasas.EUR_BCV : null
+  if (t === 'USDT_BINANCE') return tasas.USDT_BINANCE && tasas.USDT_BINANCE > 0 ? tasas.USDT_BINANCE : null
+  return tasas.USD_BCV && tasas.USD_BCV > 0 ? tasas.USD_BCV : null
+}
 
 export interface CuentaPorPagar {
   id: number
@@ -33,6 +66,8 @@ export interface CuentaPorPagar {
   monto: number
   vence: string | null
   observacion: string | null
+  tipo_tasa: TipoTasaPorPagar
+  tasa_manual: number | null
   registrado_por: string
   registrado_por_nombre: string | null
   registrado_en: string
@@ -57,6 +92,7 @@ export interface AbonoPorPagar {
   moneda: MonedaPorPagar
   monto: number
   tasa: number | null
+  tipo_tasa: TipoTasaPorPagar
   monto_en_moneda_cuenta: number
   referencia: string | null
   nota: string | null
@@ -100,6 +136,8 @@ export function useCuentasPorPagar() {
         abonado: num(f.abonado),
         saldo: num(f.saldo),
         abonos: num(f.abonos),
+        tipo_tasa: (f.tipo_tasa ?? 'USD_BCV') as TipoTasaPorPagar,
+        tasa_manual: f.tasa_manual == null ? null : num(f.tasa_manual),
       }))
     },
   })
@@ -121,6 +159,7 @@ export function useAbonosPorPagar() {
         ...a,
         monto: num(a.monto),
         tasa: a.tasa == null ? null : num(a.tasa),
+        tipo_tasa: (a.tipo_tasa ?? 'USD_BCV') as TipoTasaPorPagar,
         monto_en_moneda_cuenta: num(a.monto_en_moneda_cuenta),
       }))
     },
@@ -156,6 +195,8 @@ export interface DatosDeCuentaPorPagar {
   numero_factura: string | null
   vence: string | null
   observacion: string | null
+  tipo_tasa: TipoTasaPorPagar
+  tasa_manual: number | null
 }
 
 const parametros = (d: DatosDeCuentaPorPagar) => ({
@@ -168,6 +209,8 @@ const parametros = (d: DatosDeCuentaPorPagar) => ({
   p_numero_factura: d.sin_factura ? null : d.numero_factura || null,
   p_vence: d.vence || null,
   p_observacion: d.observacion || null,
+  p_tipo_tasa: d.tipo_tasa,
+  p_tasa_manual: d.tipo_tasa === 'MANUAL' ? d.tasa_manual : null,
 })
 
 function useInvalidar() {
@@ -194,6 +237,19 @@ export function useEditarCuentaPorPagar() {
   })
 }
 
+export function useCambiarTasaCuentaPorPagar() {
+  const invalidar = useInvalidar()
+  return useMutation({
+    mutationFn: (a: { id: number; tipoTasa: TipoTasaPorPagar; tasaManual?: number | null }) =>
+      rpc<void>('cambiar_tasa_cuenta_por_pagar', {
+        p_id: a.id,
+        p_tipo_tasa: a.tipoTasa,
+        p_tasa_manual: a.tipoTasa === 'MANUAL' ? (a.tasaManual ?? null) : null,
+      }),
+    onSuccess: invalidar,
+  })
+}
+
 export function useAnularCuentaPorPagar() {
   const invalidar = useInvalidar()
   return useMutation({
@@ -213,6 +269,8 @@ export function useAbonarCuentaPorPagar() {
       monto: number
       referencia: string | null
       nota: string | null
+      tipoTasa?: TipoTasaPorPagar
+      tasaManual?: number | null
     }) =>
       rpc<number>('abonar_cuenta_por_pagar', {
         p_cuenta_id: a.cuentaId,
@@ -221,6 +279,8 @@ export function useAbonarCuentaPorPagar() {
         p_monto: a.monto,
         p_referencia: a.referencia || null,
         p_nota: a.nota || null,
+        p_tipo_tasa: a.tipoTasa ?? null,
+        p_tasa_manual: a.tasaManual ?? null,
       }),
     onSuccess: invalidar,
   })

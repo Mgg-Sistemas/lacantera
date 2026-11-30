@@ -2,7 +2,14 @@ import { logoComoImagen } from '@/lib/ficha/logo'
 import type { ArchivoArmado } from '@/lib/ficha/armado'
 import { cifra, documento, tasa as formatoTasa } from '@/lib/formato'
 import { fechaLarga, MARCA, ROTULO, TINTA, GRIS, FILA_ALTERNA, HAIRLINE, type EmpresaPapel } from '@/lib/ficha/papel'
-import { enAmbas, type AbonoPorPagar, type CuentaPorPagar } from '@/lib/api/porPagar'
+import {
+  enAmbas,
+  etiquetaTipoTasa,
+  resolverTasaPorPagar,
+  type AbonoPorPagar,
+  type CuentaPorPagar,
+  type TasasPorPagarDisponibles,
+} from '@/lib/api/porPagar'
 
 /*
   CUENTAS PENDIENTES POR PAGAR, EN PDF (12/11/2026).
@@ -33,6 +40,7 @@ export interface DatosPorPagarPdf {
   cuentas: CuentaPorPagar[]
   abonos: AbonoPorPagar[]
   tasa: TasaDelPapel | null
+  tasas?: TasasPorPagarDisponibles
   conLogo: boolean
   conPagadas: boolean
   /** Lo que se filtró en pantalla, dicho en palabras. Vacío si no hay filtro. */
@@ -109,7 +117,11 @@ export async function armarPorPagarPdf(d: DatosPorPagarPdf): Promise<ArchivoArma
     if (a.anulado_en) continue
     abonosDe.set(a.cuenta_id, [...(abonosDe.get(a.cuenta_id) ?? []), a])
   }
-  const t = d.tasa?.tasa ?? null
+  const tasasMapa: TasasPorPagarDisponibles = d.tasas ?? {
+    USD_BCV: d.tasa?.tasa ?? null,
+    EUR_BCV: null,
+    USDT_BINANCE: null,
+  }
 
   const W = DER - IZQ
   const cItem = { x: IZQ, w: 14 }
@@ -141,7 +153,8 @@ export async function armarPorPagarPdf(d: DatosPorPagarPdf): Promise<ArchivoArma
   filas.forEach((c, i) => {
     const pagada = c.estado === 'PAGADA'
     const montoFila = pagada ? c.monto : c.saldo
-    const ambos = enAmbas(c.moneda, montoFila, t)
+    const tFila = resolverTasaPorPagar(c.tipo_tasa, c.tasa_manual, tasasMapa)
+    const ambos = enAmbas(c.moneda, montoFila, tFila)
 
     doc.setFontSize(8.8)
     const concepto = doc.splitTextToSize(c.proveedor, cConc.w - 4) as string[]
@@ -152,6 +165,13 @@ export async function armarPorPagarPdf(d: DatosPorPagarPdf): Promise<ArchivoArma
         : ''
     const notas: string[] = []
     if (segunda) notas.push(segunda)
+    if (c.tipo_tasa && c.tipo_tasa !== 'USD_BCV') {
+      const etiquetaTasa =
+        c.tipo_tasa === 'MANUAL' && c.tasa_manual
+          ? `Tasa manual: Bs ${formatoTasa(c.tasa_manual)}`
+          : `Tasa: ${etiquetaTipoTasa(c.tipo_tasa)}${tFila ? ` (Bs ${formatoTasa(tFila)})` : ''}`
+      notas.push(etiquetaTasa)
+    }
     const susAbonos = abonosDe.get(c.id) ?? []
     for (const a of susAbonos) {
       notas.push(`Abonó ${a.moneda === 'USD' ? '$' : 'Bs'}${cifra(a.monto)} el ${fechaCorta(a.fecha)}`)
@@ -231,11 +251,18 @@ export async function armarPorPagarPdf(d: DatosPorPagarPdf): Promise<ArchivoArma
 
   // La nota al pie: de dónde sale el otro monto.
   doc.setFont('helvetica', 'italic').setFontSize(7.8).setTextColor(GRIS)
+  const partesTasas = [
+    tasasMapa.USD_BCV
+      ? `$ BCV${d.tasa ? ` (${fechaCorta(d.tasa.fecha)})` : ''}: Bs ${formatoTasa(tasasMapa.USD_BCV)}`
+      : null,
+    tasasMapa.EUR_BCV ? `Euro BCV: Bs ${formatoTasa(tasasMapa.EUR_BCV)}` : null,
+    tasasMapa.USDT_BINANCE ? `USDT Binance: Bs ${formatoTasa(tasasMapa.USDT_BINANCE)}` : null,
+  ].filter(Boolean)
   const nota = [
-    d.tasa
-      ? `Tasa BCV del ${fechaCorta(d.tasa.fecha)}: Bs ${formatoTasa(d.tasa.tasa)} por dólar${d.tasa.arrastrada ? ' (no hay tasa publicada de hoy; se usa la última)' : ''}.`
-      : 'No hay tasa BCV registrada: no se calcula el equivalente en la otra moneda.',
-    'Cada monto es lo que falta por pagar. En negrita, el monto en la moneda de la deuda; el otro es su equivalente a esa tasa.',
+    partesTasas.length > 0
+      ? `Tasas de referencia: ${partesTasas.join(' · ')}.`
+      : 'No hay tasa registrada: no se calcula el equivalente en la otra moneda.',
+    'Cada monto es lo que falta por pagar. En negrita, el monto en la moneda de la deuda; el otro es su equivalente según la tasa asignada a cada cuenta.',
     d.conPagadas ? 'Las cuentas pagadas van en verde y no suman al total.' : '',
   ]
     .filter(Boolean)

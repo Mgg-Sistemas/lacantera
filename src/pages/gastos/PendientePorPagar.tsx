@@ -12,6 +12,7 @@ import { Interruptor } from '@/components/ui/Interruptor'
 import { Cargando, ErrorDeCarga, Vacio } from '@/components/ui/Estado'
 import { Visor } from '@/components/Visor'
 import { hoyEnCaracas, useTasaDeFecha, useTasaVigente } from '@/lib/api/tasas'
+import { useTasasCotizacion } from '@/lib/tasasCotizacion'
 import { useMiPerfil, useUsuarios } from '@/lib/api/usuarios'
 import { useMisRoles } from '@/lib/api/catalogo'
 import { empresaDelPapel, useEmpresa } from '@/lib/api/empresa'
@@ -20,10 +21,14 @@ import { armarPorPagarPdf } from '@/lib/ficha/porPagarPdf'
 import {
   enAmbas,
   equivalente,
+  etiquetaTipoTasa,
+  OPCIONES_TIPO_TASA,
+  resolverTasaPorPagar,
   useAbonarCuentaPorPagar,
   useAbonosPorPagar,
   useAnularAbonoPorPagar,
   useAnularCuentaPorPagar,
+  useCambiarTasaCuentaPorPagar,
   useControladoresPorPagar,
   useControloPorPagar,
   useCuentasPorPagar,
@@ -34,6 +39,8 @@ import {
   type CuentaPorPagar,
   type EstadoPorPagar,
   type MonedaPorPagar,
+  type TasasPorPagarDisponibles,
+  type TipoTasaPorPagar,
 } from '@/lib/api/porPagar'
 import { cifra, dinero, fecha, tasa as formatoTasa } from '@/lib/formato'
 
@@ -99,6 +106,8 @@ function formularioVacio() {
     monto: '',
     vence: '',
     observacion: '',
+    tipo_tasa: 'USD_BCV' as TipoTasaPorPagar,
+    tasa_manual: '',
   }
 }
 
@@ -108,11 +117,20 @@ export function PendientePorPagar() {
   const controlo = useControloPorPagar()
   const controladores = useControladoresPorPagar()
   const tasaHoy = useTasaVigente('USD')
+  const { tasas: tasasCotiz } = useTasasCotizacion(true)
   const roles = useMisRoles()
   const esAdmin = roles.roles.includes('ADMIN')
   const puedeEscribir = controlo.data === true
 
-  const t = tasaHoy.data ? Number(tasaHoy.data.tasa) : null
+  const tasasDisponibles = useMemo<TasasPorPagarDisponibles>(
+    () => ({
+      USD_BCV: tasaHoy.data ? Number(tasaHoy.data.tasa) : tasasCotiz.USD_BCV > 0 ? tasasCotiz.USD_BCV : null,
+      EUR_BCV: tasasCotiz.EUR_BCV > 0 ? tasasCotiz.EUR_BCV : null,
+      USDT_BINANCE: tasasCotiz.USDT > 0 ? tasasCotiz.USDT : null,
+    }),
+    [tasaHoy.data, tasasCotiz.USD_BCV, tasasCotiz.EUR_BCV, tasasCotiz.USDT],
+  )
+  const t = tasasDisponibles.USD_BCV
 
   const [buscado, setBuscado] = useState('')
   const [estado, setEstado] = useState<FiltroEstado>('POR_PAGAR')
@@ -146,17 +164,22 @@ export function PendientePorPagar() {
     })
   }, [cuentas.data, buscado, estado, soloSinFactura, verAnuladas])
 
-  // Lo que se debe hoy: el saldo de lo vivo, en las dos monedas a la tasa de hoy.
+  // Lo que se debe hoy: el saldo de lo vivo, en las dos monedas según la tasa asignada a cada cuenta.
   const resumen = useMemo(() => {
     const vivas = (cuentas.data ?? []).filter((c) => c.estado === 'PENDIENTE' || c.estado === 'ABONADA')
     let bs = 0
     let usd = 0
     let origBs = 0
     let origUsd = 0
+    let faltaTasaBs = false
+    let faltaTasaUsd = false
     for (const c of vivas) {
-      const ambos = enAmbas(c.moneda, c.saldo, t)
-      bs += ambos.bs ?? 0
-      usd += ambos.usd ?? 0
+      const tCuenta = resolverTasaPorPagar(c.tipo_tasa, c.tasa_manual, tasasDisponibles)
+      const ambos = enAmbas(c.moneda, c.saldo, tCuenta)
+      if (ambos.bs == null) faltaTasaBs = true
+      else bs += ambos.bs
+      if (ambos.usd == null) faltaTasaUsd = true
+      else usd += ambos.usd
       if (c.moneda === 'USD') origUsd += c.saldo
       else origBs += c.saldo
     }
@@ -168,14 +191,28 @@ export function PendientePorPagar() {
       usd,
       origBs,
       origUsd,
+      faltaTasaBs,
+      faltaTasaUsd,
     }
-  }, [cuentas.data, t])
+  }, [cuentas.data, tasasDisponibles])
 
-  // ── registrar / corregir ──
+  // ── registrar / corregir / cambiar tasa ──
   const [editando, setEditando] = useState<CuentaPorPagar | 'nueva' | null>(null)
   const [form, setForm] = useState(formularioVacio())
   const registrar = useRegistrarCuentaPorPagar()
   const editar = useEditarCuentaPorPagar()
+  const cambiarTasa = useCambiarTasaCuentaPorPagar()
+  const [tasaManualModal, setTasaManualModal] = useState<{ cuenta: CuentaPorPagar; valor: string } | null>(null)
+
+  const alCambiarTipoTasaEnFila = (c: CuentaPorPagar, nuevoTipo: TipoTasaPorPagar) => {
+    if (nuevoTipo === 'MANUAL') {
+      const actual = resolverTasaPorPagar(c.tipo_tasa, c.tasa_manual, tasasDisponibles)
+      cambiarTasa.reset()
+      setTasaManualModal({ cuenta: c, valor: actual ? String(actual) : '' })
+      return
+    }
+    cambiarTasa.mutate({ id: c.id, tipoTasa: nuevoTipo, tasaManual: null })
+  }
 
   const proveedoresConocidos = useMemo(
     () => Array.from(new Set((cuentas.data ?? []).map((c) => c.proveedor))).sort(),
@@ -214,6 +251,8 @@ export function PendientePorPagar() {
       monto: String(c.monto),
       vence: c.vence ?? '',
       observacion: c.observacion ?? '',
+      tipo_tasa: c.tipo_tasa ?? 'USD_BCV',
+      tasa_manual: c.tasa_manual != null ? String(c.tasa_manual) : '',
     })
     editar.reset()
     setDetalle(null)
@@ -230,13 +269,16 @@ export function PendientePorPagar() {
     numero_factura: form.numero_factura.trim() || null,
     vence: form.vence || null,
     observacion: form.observacion.trim() || null,
+    tipo_tasa: form.tipo_tasa,
+    tasa_manual: form.tipo_tasa === 'MANUAL' ? Number(form.tasa_manual) || null : null,
   })
 
   const guardar = (seguir: boolean) => {
     if (editando === 'nueva') {
       registrar.mutate(datosDelFormulario(), {
         onSuccess: () => {
-          if (seguir) setForm((f) => ({ ...formularioVacio(), fecha: f.fecha, moneda: f.moneda }))
+          if (seguir)
+            setForm((f) => ({ ...formularioVacio(), fecha: f.fecha, moneda: f.moneda, tipo_tasa: f.tipo_tasa }))
           else setEditando(null)
         },
       })
@@ -250,7 +292,14 @@ export function PendientePorPagar() {
     form.descripcion.trim().length >= 3 &&
     Number(form.monto) > 0 &&
     Boolean(form.fecha) &&
-    (!form.vence || form.vence >= form.fecha)
+    (!form.vence || form.vence >= form.fecha) &&
+    (form.tipo_tasa !== 'MANUAL' || Number(form.tasa_manual) > 0)
+
+  const tasaForm = resolverTasaPorPagar(
+    form.tipo_tasa,
+    Number(form.tasa_manual) > 0 ? Number(form.tasa_manual) : null,
+    tasasDisponibles,
+  )
 
   const guardando = registrar.isPending || editar.isPending
   const errorGuardar = registrar.error ?? editar.error
@@ -260,13 +309,39 @@ export function PendientePorPagar() {
   const detalleVivo = detalle ? ((cuentas.data ?? []).find((c) => c.id === detalle.id) ?? detalle) : null
 
   const [abonando, setAbonando] = useState<CuentaPorPagar | null>(null)
-  const [abono, setAbono] = useState({ fecha: HOY, moneda: 'USD' as MonedaPorPagar, monto: '', referencia: '', nota: '' })
+  const [abono, setAbono] = useState({
+    fecha: HOY,
+    moneda: 'USD' as MonedaPorPagar,
+    monto: '',
+    referencia: '',
+    nota: '',
+    tipo_tasa: 'USD_BCV' as TipoTasaPorPagar,
+    tasa_manual: '',
+  })
   const abonar = useAbonarCuentaPorPagar()
-  const tasaDelAbono = useTasaDeFecha(abonando ? abono.fecha : undefined)
-  const tAbono = tasaDelAbono.data ? Number(tasaDelAbono.data.tasa) : null
+  const origenTasaAbono = abono.tipo_tasa === 'EUR_BCV' ? 'EUR' : 'USD'
+  const tasaDelAbono = useTasaDeFecha(
+    abonando && (abono.tipo_tasa === 'USD_BCV' || abono.tipo_tasa === 'EUR_BCV') ? abono.fecha : undefined,
+    origenTasaAbono,
+    'BCV',
+  )
+  const tAbono = useMemo(() => {
+    if (abono.tipo_tasa === 'MANUAL') return Number(abono.tasa_manual) > 0 ? Number(abono.tasa_manual) : null
+    if (abono.tipo_tasa === 'USDT_BINANCE') return tasasDisponibles.USDT_BINANCE
+    if (tasaDelAbono.data && Number(tasaDelAbono.data.tasa) > 0) return Number(tasaDelAbono.data.tasa)
+    return resolverTasaPorPagar(abono.tipo_tasa, null, tasasDisponibles)
+  }, [abono.tipo_tasa, abono.tasa_manual, tasaDelAbono.data, tasasDisponibles])
 
   const abrirAbono = (c: CuentaPorPagar) => {
-    setAbono({ fecha: HOY, moneda: c.moneda, monto: '', referencia: '', nota: '' })
+    setAbono({
+      fecha: HOY,
+      moneda: c.moneda,
+      monto: '',
+      referencia: '',
+      nota: '',
+      tipo_tasa: c.tipo_tasa ?? 'USD_BCV',
+      tasa_manual: c.tasa_manual != null ? String(c.tasa_manual) : '',
+    })
     abonar.reset()
     setAbonando(c)
   }
@@ -358,6 +433,7 @@ export function PendientePorPagar() {
           tasa: tasaHoy.data
             ? { tasa: Number(tasaHoy.data.tasa), fecha: tasaHoy.data.fecha, arrastrada: tasaHoy.data.arrastrada }
             : null,
+          tasas: tasasDisponibles,
           conLogo,
           conPagadas,
           filtros: filtrosEnPalabras,
@@ -448,16 +524,16 @@ export function PendientePorPagar() {
         <Card>
           <p className="text-ink/50 text-xs font-semibold tracking-wide uppercase">Se debe hoy en $</p>
           <p className="tabular text-ink/90 mt-1 text-2xl font-semibold">
-            {t == null && resumen.origBs > 0 ? 'sin tasa' : dinero('USD', resumen.usd)}
+            {resumen.faltaTasaUsd && resumen.origBs > 0 ? 'sin tasa' : dinero('USD', resumen.usd)}
           </p>
           <p className="text-ink/50 mt-1 text-xs">Todo lo pendiente, llevado a dólares</p>
         </Card>
         <Card>
           <p className="text-ink/50 text-xs font-semibold tracking-wide uppercase">Se debe hoy en Bs</p>
           <p className="tabular text-ink/90 mt-1 text-2xl font-semibold">
-            {t == null && resumen.origUsd > 0 ? 'sin tasa' : dinero('VES', resumen.bs)}
+            {resumen.faltaTasaBs && resumen.origUsd > 0 ? 'sin tasa' : dinero('VES', resumen.bs)}
           </p>
-          <p className="text-ink/50 mt-1 text-xs">Todo lo pendiente, llevado a bolívares</p>
+          <p className="text-ink/50 mt-1 text-xs">Según la tasa asignada a cada cuenta</p>
         </Card>
         <Card>
           <p className="text-ink/50 text-xs font-semibold tracking-wide uppercase">Cuentas por pagar</p>
@@ -467,16 +543,13 @@ export function PendientePorPagar() {
           </p>
         </Card>
         <Card>
-          <p className="text-ink/50 text-xs font-semibold tracking-wide uppercase">Tasa BCV</p>
-          <p className="tabular text-ink/90 mt-1 text-2xl font-semibold">
-            {tasaHoy.data ? `Bs ${formatoTasa(tasaHoy.data.tasa)}` : tasaHoy.isPending ? '…' : 'sin tasa'}
+          <p className="text-ink/50 text-xs font-semibold tracking-wide uppercase">Tasas de referencia</p>
+          <p className="tabular text-ink/90 mt-1 text-lg font-semibold">
+            $ BCV: {t ? `Bs ${formatoTasa(t)}` : tasaHoy.isPending ? '…' : 'sin tasa'}
           </p>
-          <p className="text-ink/50 mt-1 text-xs">
-            {tasaHoy.data
-              ? tasaHoy.data.arrastrada
-                ? `Del ${fecha(tasaHoy.data.fecha)}: no hay la de hoy`
-                : `De hoy, ${fecha(tasaHoy.data.fecha)}`
-              : 'Registre la tasa en Tasas de cambio'}
+          <p className="tabular text-ink/60 mt-1 text-xs">
+            € BCV: {tasasDisponibles.EUR_BCV ? `Bs ${formatoTasa(tasasDisponibles.EUR_BCV)}` : 'sin tasa'} · USDT:{' '}
+            {tasasDisponibles.USDT_BINANCE ? `Bs ${formatoTasa(tasasDisponibles.USDT_BINANCE)}` : 'sin tasa'}
           </p>
         </Card>
       </div>
@@ -561,6 +634,7 @@ export function PendientePorPagar() {
                   <th className="px-4 py-2.5 font-semibold">N.º</th>
                   <th className="px-3 py-2.5 font-semibold">Factura / concepto</th>
                   <th className="px-3 py-2.5 font-semibold">Descripción</th>
+                  <th className="px-3 py-2.5 font-semibold">Tasa</th>
                   <th className="px-3 py-2.5 text-right font-semibold">Monto Bs</th>
                   <th className="px-3 py-2.5 text-right font-semibold">Monto $</th>
                   <th className="px-3 py-2.5 font-semibold">Estado</th>
@@ -570,7 +644,9 @@ export function PendientePorPagar() {
               <tbody className="divide-hairline divide-y">
                 {filtradas.map((c) => {
                   const valor = c.estado === 'PAGADA' ? c.monto : c.saldo
-                  const ambos = enAmbas(c.moneda, valor, t)
+                  const tCuenta = resolverTasaPorPagar(c.tipo_tasa, c.tasa_manual, tasasDisponibles)
+                  const ambos = enAmbas(c.moneda, valor, tCuenta)
+                  const puedeCambiarTasa = puedeEscribir && (c.estado === 'PENDIENTE' || c.estado === 'ABONADA')
                   return (
                     <tr
                       key={c.id}
@@ -588,7 +664,49 @@ export function PendientePorPagar() {
                       <td className="px-3 py-3 align-top">
                         <Concepto c={c} />
                       </td>
-                      <td className="text-ink/75 max-w-[320px] px-3 py-3 align-top">{c.descripcion}</td>
+                      <td className="text-ink/75 max-w-[300px] px-3 py-3 align-top">{c.descripcion}</td>
+                      <td className="px-3 py-3 align-top" onClick={(e) => e.stopPropagation()}>
+                        {puedeCambiarTasa ? (
+                          <div className="flex flex-col gap-1">
+                            <select
+                              aria-label={`Tasa para ${c.numero}`}
+                              value={c.tipo_tasa}
+                              disabled={cambiarTasa.isPending}
+                              onChange={(e) => alCambiarTipoTasaEnFila(c, e.target.value as TipoTasaPorPagar)}
+                              className="border-hairline bg-surface text-ink/85 focus:border-royal-500 h-7 rounded-[6px] border px-2 text-xs font-medium outline-none"
+                            >
+                              {OPCIONES_TIPO_TASA.map((op) => (
+                                <option key={op.valor} value={op.valor}>
+                                  {op.etiqueta}
+                                </option>
+                              ))}
+                            </select>
+                            <div className="flex items-center gap-1.5">
+                              <span className="tabular text-ink/45 text-[11px]">
+                                {tCuenta ? `Bs ${formatoTasa(tCuenta)}` : 'sin tasa'}
+                              </span>
+                              {c.tipo_tasa === 'MANUAL' ? (
+                                <button
+                                  type="button"
+                                  className="text-royal-600 dark:text-royal-300 text-[11px] underline"
+                                  onClick={() => alCambiarTipoTasaEnFila(c, 'MANUAL')}
+                                >
+                                  editar
+                                </button>
+                              ) : null}
+                            </div>
+                          </div>
+                        ) : (
+                          <div>
+                            <Chip tone={c.tipo_tasa === 'USDT_BINANCE' ? 'info' : c.tipo_tasa === 'EUR_BCV' ? 'warning' : 'neutral'}>
+                              {etiquetaTipoTasa(c.tipo_tasa, true)}
+                            </Chip>
+                            {tCuenta ? (
+                              <p className="tabular text-ink/45 mt-1 text-[11px]">Bs {formatoTasa(tCuenta)}</p>
+                            ) : null}
+                          </div>
+                        )}
+                      </td>
                       <td
                         className={`tabular px-3 py-3 text-right align-top whitespace-nowrap ${
                           c.moneda === 'VES' ? 'text-ink/90 font-semibold' : 'text-ink/55'
@@ -632,7 +750,9 @@ export function PendientePorPagar() {
           <ul className="divide-hairline divide-y md:hidden">
             {filtradas.map((c) => {
               const valor = c.estado === 'PAGADA' ? c.monto : c.saldo
-              const ambos = enAmbas(c.moneda, valor, t)
+              const tCuenta = resolverTasaPorPagar(c.tipo_tasa, c.tasa_manual, tasasDisponibles)
+              const ambos = enAmbas(c.moneda, valor, tCuenta)
+              const puedeCambiarTasa = puedeEscribir && (c.estado === 'PENDIENTE' || c.estado === 'ABONADA')
               return (
                 <li
                   key={c.id}
@@ -642,12 +762,36 @@ export function PendientePorPagar() {
                   <div className="flex flex-wrap items-center gap-2">
                     <span className="text-ink/45 font-mono text-xs">{c.numero}</span>
                     <Chip tone={TONO[c.estado]}>{NOMBRE_ESTADO[c.estado]}</Chip>
+                    <Chip tone={c.tipo_tasa === 'USDT_BINANCE' ? 'info' : c.tipo_tasa === 'EUR_BCV' ? 'warning' : 'neutral'}>
+                      {etiquetaTipoTasa(c.tipo_tasa)}
+                    </Chip>
                     {vencida(c) ? <Chip tone="danger">Vencida</Chip> : null}
                   </div>
                   <div className="mt-1.5">
                     <Concepto c={c} />
                   </div>
                   <p className="text-ink/70 mt-1 text-sm">{c.descripcion}</p>
+                  {puedeCambiarTasa ? (
+                    <div className="mt-2 flex items-center gap-2" onClick={(e) => e.stopPropagation()}>
+                      <span className="text-ink/50 text-xs">Tasa:</span>
+                      <select
+                        aria-label={`Tasa para ${c.numero}`}
+                        value={c.tipo_tasa}
+                        disabled={cambiarTasa.isPending}
+                        onChange={(e) => alCambiarTipoTasaEnFila(c, e.target.value as TipoTasaPorPagar)}
+                        className="border-hairline bg-surface text-ink/85 h-7 rounded-[6px] border px-2 text-xs font-medium"
+                      >
+                        {OPCIONES_TIPO_TASA.map((op) => (
+                          <option key={op.valor} value={op.valor}>
+                            {op.etiqueta}
+                          </option>
+                        ))}
+                      </select>
+                      <span className="tabular text-ink/45 text-xs">
+                        {tCuenta ? `Bs ${formatoTasa(tCuenta)}` : 'sin tasa'}
+                      </span>
+                    </div>
+                  ) : null}
                   <div className="tabular mt-2 grid grid-cols-2 gap-2 text-sm">
                     <div>
                       <p className="text-ink/45 text-xs">Monto Bs</p>
@@ -736,14 +880,23 @@ export function PendientePorPagar() {
             <dd className="tabular text-ink/90 font-semibold">{dinero(detalleVivo.moneda, detalleVivo.monto)}</dd>
             <dt className="text-ink/50">Abonado</dt>
             <dd className="tabular text-ink/85">{dinero(detalleVivo.moneda, detalleVivo.abonado)}</dd>
+            <dt className="text-ink/50">Tasa de referencia</dt>
+            <dd className="text-ink/85">
+              {etiquetaTipoTasa(detalleVivo.tipo_tasa)}
+              {(() => {
+                const tDet = resolverTasaPorPagar(detalleVivo.tipo_tasa, detalleVivo.tasa_manual, tasasDisponibles)
+                return tDet ? ` · Bs ${formatoTasa(tDet)}` : ' · sin tasa'
+              })()}
+            </dd>
             <dt className="text-ink/50">Falta</dt>
             <dd className="tabular text-ink/90 font-semibold">
               {dinero(detalleVivo.moneda, detalleVivo.saldo)}
               {(() => {
-                const e = equivalente(detalleVivo.moneda, detalleVivo.saldo, t)
+                const tDet = resolverTasaPorPagar(detalleVivo.tipo_tasa, detalleVivo.tasa_manual, tasasDisponibles)
+                const e = equivalente(detalleVivo.moneda, detalleVivo.saldo, tDet)
                 return e != null && detalleVivo.saldo > 0 ? (
                   <span className="text-ink/50 block text-xs font-normal">
-                    ≈ {dinero(detalleVivo.moneda === 'USD' ? 'VES' : 'USD', e)} a la tasa de hoy
+                    ≈ {dinero(detalleVivo.moneda === 'USD' ? 'VES' : 'USD', e)} ({etiquetaTipoTasa(detalleVivo.tipo_tasa)})
                   </span>
                 ) : null
               })()}
@@ -880,16 +1033,41 @@ export function PendientePorPagar() {
                 ]}
               />
             </div>
-            <div className="text-ink/55 flex items-end pb-2 text-sm">
-              {Number(form.monto) > 0
-                ? (() => {
-                    const e = equivalente(form.moneda, Number(form.monto), t)
-                    return e == null
-                      ? 'Sin tasa de hoy: no se puede mostrar el equivalente.'
-                      : `≈ ${dinero(form.moneda === 'USD' ? 'VES' : 'USD', e)} a la tasa de hoy`
-                  })()
-                : null}
-            </div>
+            <Select
+              label="Tasa de conversión"
+              value={form.tipo_tasa}
+              onChange={(e) => setForm((f) => ({ ...f, tipo_tasa: e.target.value as TipoTasaPorPagar }))}
+              opciones={OPCIONES_TIPO_TASA.map((op) => ({ valor: op.valor, etiqueta: op.etiqueta }))}
+            />
+            {form.tipo_tasa === 'MANUAL' ? (
+              <Input
+                label="Tasa manual (Bs por divisa)"
+                type="number"
+                limite={{ maxDecimales: 4, sinNegativos: true }}
+                placeholder="Ej.: 1016.86"
+                value={form.tasa_manual}
+                onChange={(e) => setForm((f) => ({ ...f, tasa_manual: e.target.value }))}
+              />
+            ) : (
+              <div className="text-ink/55 flex items-end pb-2 text-sm">
+                {Number(form.monto) > 0
+                  ? (() => {
+                      const e = equivalente(form.moneda, Number(form.monto), tasaForm)
+                      return e == null
+                        ? `Sin tasa ${etiquetaTipoTasa(form.tipo_tasa)} disponible.`
+                        : `≈ ${dinero(form.moneda === 'USD' ? 'VES' : 'USD', e)} (${etiquetaTipoTasa(form.tipo_tasa)})`
+                    })()
+                  : tasaForm
+                    ? `${etiquetaTipoTasa(form.tipo_tasa)}: Bs ${formatoTasa(tasaForm)}`
+                    : null}
+              </div>
+            )}
+            {form.tipo_tasa === 'MANUAL' && Number(form.monto) > 0 && tasaForm ? (
+              <div className="text-ink/55 sm:col-span-2 text-xs">
+                ≈ {dinero(form.moneda === 'USD' ? 'VES' : 'USD', equivalente(form.moneda, Number(form.monto), tasaForm) ?? 0)}{' '}
+                a tasa manual (Bs {formatoTasa(tasaForm)})
+              </div>
+            ) : null}
             <Input
               label="Fecha de la deuda"
               type="date"
@@ -960,7 +1138,12 @@ export function PendientePorPagar() {
                 Cancelar
               </Button>
               <Button
-                disabled={!(Number(abono.monto) > 0) || !abono.fecha || abonar.isPending}
+                disabled={
+                  !(Number(abono.monto) > 0) ||
+                  !abono.fecha ||
+                  (abono.moneda !== abonando.moneda && abono.tipo_tasa === 'MANUAL' && !(Number(abono.tasa_manual) > 0)) ||
+                  abonar.isPending
+                }
                 onClick={() =>
                   abonar.mutate(
                     {
@@ -970,6 +1153,11 @@ export function PendientePorPagar() {
                       monto: Number(abono.monto),
                       referencia: abono.referencia.trim() || null,
                       nota: abono.nota.trim() || null,
+                      tipoTasa: abono.tipo_tasa,
+                      tasaManual:
+                        abono.tipo_tasa === 'MANUAL'
+                          ? Number(abono.tasa_manual) || null
+                          : tAbono,
                     },
                     { onSuccess: () => setAbonando(null) },
                   )
@@ -1006,16 +1194,36 @@ export function PendientePorPagar() {
                 ]}
               />
             </div>
+            {abono.moneda !== abonando.moneda ? (
+              <div className="grid gap-2">
+                <Select
+                  label="Tasa para convertir este abono"
+                  value={abono.tipo_tasa}
+                  onChange={(e) => setAbono((a) => ({ ...a, tipo_tasa: e.target.value as TipoTasaPorPagar }))}
+                  opciones={OPCIONES_TIPO_TASA.map((op) => ({ valor: op.valor, etiqueta: op.etiqueta }))}
+                />
+                {abono.tipo_tasa === 'MANUAL' ? (
+                  <Input
+                    label="Tasa manual (Bs por divisa)"
+                    type="number"
+                    limite={{ maxDecimales: 4, sinNegativos: true }}
+                    placeholder="Ej.: 1016.86"
+                    value={abono.tasa_manual}
+                    onChange={(e) => setAbono((a) => ({ ...a, tasa_manual: e.target.value }))}
+                  />
+                ) : null}
+              </div>
+            ) : null}
             <Button variant="outline" onClick={pagarTodo}>
               Pagar todo lo que falta
             </Button>
             <p className="text-ink/60 text-sm">
               {abono.moneda !== abonando.moneda
-                ? tasaDelAbono.data
-                  ? `Tasa BCV del ${fecha(tasaDelAbono.data.fecha)}: Bs ${formatoTasa(tasaDelAbono.data.tasa)}. `
+                ? tAbono
+                  ? `Tasa (${etiquetaTipoTasa(abono.tipo_tasa)}): Bs ${formatoTasa(tAbono)}. `
                   : tasaDelAbono.isPending
                     ? 'Buscando la tasa de ese día… '
-                    : 'No hay tasa BCV para ese día: abone en la moneda de la deuda o registre la tasa. '
+                    : `No hay tasa ${etiquetaTipoTasa(abono.tipo_tasa)} disponible: use tasa manual o abone en la moneda de la deuda. `
                 : ''}
               {abonoEnCuenta != null
                 ? `Descuenta ${dinero(abonando.moneda, abonoEnCuenta)}; quedarían ${dinero(
@@ -1043,6 +1251,50 @@ export function PendientePorPagar() {
             />
           </div>
           {abonar.error ? <ErrorDeCarga error={abonar.error} className="mt-3" /> : null}
+        </Modal>
+      ) : null}
+
+      {/* ── Tasa manual para una cuenta ── */}
+      {tasaManualModal ? (
+        <Modal
+          abierto
+          ancho="sm"
+          onCerrar={() => setTasaManualModal(null)}
+          titulo={`Tasa manual · ${tasaManualModal.cuenta.numero}`}
+          descripcion={`${tasaManualModal.cuenta.proveedor} · saldo ${dinero(tasaManualModal.cuenta.moneda, tasaManualModal.cuenta.saldo)}`}
+          acciones={
+            <>
+              <Button variant="ghost" onClick={() => setTasaManualModal(null)}>
+                Cancelar
+              </Button>
+              <Button
+                disabled={!(Number(tasaManualModal.valor) > 0) || cambiarTasa.isPending}
+                onClick={() =>
+                  cambiarTasa.mutate(
+                    {
+                      id: tasaManualModal.cuenta.id,
+                      tipoTasa: 'MANUAL',
+                      tasaManual: Number(tasaManualModal.valor),
+                    },
+                    { onSuccess: () => setTasaManualModal(null) },
+                  )
+                }
+              >
+                {cambiarTasa.isPending ? 'Guardando…' : 'Aplicar tasa'}
+              </Button>
+            </>
+          }
+        >
+          <Input
+            label="Tasa manual (Bs por unidad de divisa)"
+            type="number"
+            autoFocus
+            limite={{ maxDecimales: 4, sinNegativos: true }}
+            placeholder="Ej.: 1016.86"
+            value={tasaManualModal.valor}
+            onChange={(e) => setTasaManualModal((m) => (m ? { ...m, valor: e.target.value } : null))}
+          />
+          {cambiarTasa.error ? <ErrorDeCarga error={cambiarTasa.error} className="mt-3" /> : null}
         </Modal>
       ) : null}
 
