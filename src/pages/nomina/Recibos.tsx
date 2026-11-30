@@ -49,6 +49,7 @@ function paraImprimir(
   firmasGuardadas: Record<number, string> = {},
   empresa: EmpresaPapel,
   mostrarUsd = true,
+  soloUsd = false,
 ): DatosRecibo {
   return {
     empresa,
@@ -86,6 +87,7 @@ function paraImprimir(
     // emitió. Es la misma con la que se calculó cada línea.
     tasaUsd: periodo.tasa_usd,
     mostrarUsd,
+    soloUsd,
 
     formaPago: r.empleado?.forma_pago ?? 'EFECTIVO',
     banco: r.empleado?.banco ?? null,
@@ -225,6 +227,7 @@ export function Recibos() {
     No se guarda: se decide por tanda, que es como se imprime.
   */
   const [conDolares, setConDolares] = useState(true)
+  const [soloDivisas, setSoloDivisas] = useState(false)
   // Se enseña antes de descargarlo: un recibo con la firma sin llenar o el
   // periodo equivocado se ve en dos segundos y no llega al papel.
   const [vista, setVista] = useState<
@@ -316,6 +319,7 @@ export function Recibos() {
           firmas?.porEmpleado ?? {},
           papelDeEmpresa,
           conDolares,
+          soloDivisas,
         ),
       )
       const pdf =
@@ -418,13 +422,26 @@ export function Recibos() {
               {/* Solo si el período trae tasa: sin ella no hay nada que
                   convertir y el interruptor no gobernaría nada. La tasa del pie
                   no depende de esto — esa se imprime siempre que la haya. */}
-              {Number(periodo?.tasa_usd ?? 0) > 0 ? (
-                <Interruptor
-                  encendido={conDolares}
-                  onCambio={setConDolares}
-                  etiqueta="Equivalencia en dólares"
-                  className="mr-2"
-                />
+              {Number(periodo?.tasa_usd ?? 0) > 0 ||
+              ordenados.some((r) => Number(r.neto_usd) > 0) ? (
+                <>
+                  <Interruptor
+                    encendido={conDolares && !soloDivisas}
+                    onCambio={setConDolares}
+                    deshabilitado={soloDivisas}
+                    etiqueta="Equivalencia en dólares"
+                    className="mr-1"
+                  />
+                  <label className="text-ink/80 mr-2 flex cursor-pointer items-center gap-2 text-sm select-none">
+                    <input
+                      type="checkbox"
+                      className="accent-royal-600 size-4"
+                      checked={soloDivisas}
+                      onChange={(e) => setSoloDivisas(e.target.checked)}
+                    />
+                    Solo en divisa (sin Bs)
+                  </label>
+                </>
               ) : null}
 
               {puedeRRHH ? (

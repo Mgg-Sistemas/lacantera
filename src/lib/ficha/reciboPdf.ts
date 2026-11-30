@@ -145,6 +145,11 @@ export interface DatosRecibo {
    * siempre. Un papel no cambia de contenido porque se añada una casilla.
    */
   mostrarUsd?: boolean
+  /**
+   * Si es `true`, imprime el recibo únicamente en divisas ($), omitiendo por
+   * completo los montos en bolívares y la leyenda de tasa en Bs al pie.
+   */
+  soloUsd?: boolean
 
   formaPago: string
   banco: string | null
@@ -173,6 +178,20 @@ const cifra = (v: string | number) =>
   new Intl.NumberFormat('es-VE', { minimumFractionDigits: 2, maximumFractionDigits: 2 }).format(
     Number(v),
   )
+
+const redondear2 = (n: number) => Math.round((n + Number.EPSILON) * 100) / 100
+
+/**
+ * Tasa exacta con la que se selló el recibo (`neto / netoUsd`), con respaldo a
+ * `tasaUsd` del período cuando el neto es cero. Garantiza que asignaciones menos
+ * deducciones cuadren al céntimo con `netoUsd`.
+ */
+function tasaConversionRecibo(d: DatosRecibo): number {
+  const neto = Number(d.neto)
+  const netoUsd = Number(d.netoUsd)
+  if (neto > 0 && netoUsd > 0) return neto / netoUsd
+  return Number(d.tasaUsd ?? 0)
+}
 
 const dia = (iso: string) =>
   new Date(`${iso}T12:00:00`).toLocaleDateString('es-VE', {
@@ -269,11 +288,16 @@ function salarios(doc: Doc, d: DatosRecibo, y: number): number {
   doc.setDrawColor(HAIRLINE).setLineWidth(0.2)
   doc.line(IZQ, y, DER, y)
 
+  const tasa = tasaConversionRecibo(d)
+  const soloEnUsd = Boolean(d.soloUsd) && tasa > 0
+  const fmtSalario = (bs: string) =>
+    soloEnUsd ? `$ ${cifra(Number(bs) / tasa)}` : `Bs ${cifra(bs)}`
+
   // Solo los salarios que usaron los conceptos de ley de la quincena.
   const s = salariosDelRecibo(d.conceptosDeLey)
-  const campos: [string, string][] = [[s.basico, cifra(d.salarioBasicoDiario)]]
-  if (s.normal) campos.push(['Salario normal diario', cifra(d.salarioNormalDiario)])
-  if (s.integral) campos.push(['Salario integral diario', cifra(d.salarioIntegralDiario)])
+  const campos: [string, string][] = [[s.basico, fmtSalario(d.salarioBasicoDiario)]]
+  if (s.normal) campos.push(['Salario normal diario', fmtSalario(d.salarioNormalDiario)])
+  if (s.integral) campos.push(['Salario integral diario', fmtSalario(d.salarioIntegralDiario)])
 
   const ancho = (DER - IZQ) / 3
   for (const [i, [clave, valor]] of campos.entries()) {
@@ -281,7 +305,7 @@ function salarios(doc: Doc, d: DatosRecibo, y: number): number {
     doc.setTextColor(GRIS).setFont('helvetica', 'normal').setFontSize(6.5)
     doc.text(clave.toUpperCase(), x, y + 4.5)
     doc.setTextColor(TINTA).setFont('helvetica', 'bold').setFontSize(8.5)
-    doc.text(`Bs ${valor}`, x, y + 9)
+    doc.text(valor, x, y + 9)
   }
 
   doc.line(IZQ, y + 12, DER, y + 12)
@@ -302,16 +326,48 @@ function bloque(doc: Doc, d: DatosRecibo, tipo: LineaImpresa['tipo'], y: number)
   doc.setTextColor(MARCA).setFont('helvetica', 'bold').setFontSize(6.5)
   doc.text(TITULOS[tipo], IZQ, y)
 
-  const tasa = d.mostrarUsd === false ? 0 : Number(d.tasaUsd ?? 0)
+  const tasaConv = tasaConversionRecibo(d)
+  const soloEnUsd = Boolean(d.soloUsd) && tasaConv > 0
+  const tasaRef = !soloEnUsd && d.mostrarUsd !== false ? Number(d.tasaUsd ?? 0) || tasaConv : 0
+
+  // En modo solo divisa, cuadrar la suma de líneas al céntimo con el subtotal del bloque
+  const netoObjetivoUsd =
+    Number(d.netoUsd) > 0 ? redondear2(Number(d.netoUsd)) : tasaConv > 0 ? redondear2(Number(d.neto) / tasaConv) : 0
+  const deducObjetivoUsd = tasaConv > 0 ? redondear2(Number(d.totalDeducciones) / tasaConv) : 0
+  const asigObjetivoUsd = redondear2(netoObjetivoUsd + deducObjetivoUsd)
+
+  const montosUsdLinea = soloEnUsd
+    ? (() => {
+        const base = lineas.map((l) => redondear2(Number(l.monto) / tasaConv))
+        if ((tipo === 'ASIGNACION' || tipo === 'DEDUCCION') && base.length > 0) {
+          const objetivo = tipo === 'ASIGNACION' ? asigObjetivoUsd : deducObjetivoUsd
+          const suma = redondear2(base.reduce((s, v) => s + v, 0))
+          const diff = redondear2(objetivo - suma)
+          if (diff !== 0 && Math.abs(diff) <= 0.05) {
+            let idxMayor = 0
+            for (let i = 1; i < base.length; i++) {
+              if (base[i] > base[idxMayor]) idxMayor = i
+            }
+            base[idxMayor] = redondear2(base[idxMayor] + diff)
+          }
+        }
+        return base
+      })()
+    : []
 
   let fila = y + 4
-  for (const l of lineas) {
+  for (const [idx, l] of lineas.entries()) {
     doc.setTextColor(TINTA).setFont('helvetica', 'normal').setFontSize(8)
     const etiqueta = l.cantidad ? `${l.descripcion}  (${Number(l.cantidad)})` : l.descripcion
     // Hasta donde empieza la columna de cifras, menos un respiro. Antes era un
     // 140 fijo que con el ancho nuevo dejaba la descripción encima del monto.
     doc.text(ajustar(doc, etiqueta, COL_TOTAL - IZQ - 6), IZQ + 2, fila)
-    doc.text(cifra(l.monto), DER, fila, { align: 'right' })
+    doc.text(
+      soloEnUsd ? `$ ${cifra(montosUsdLinea[idx] ?? 0)}` : cifra(l.monto),
+      DER,
+      fila,
+      { align: 'right' },
+    )
 
     /*
       La referencia en divisas, a la izquierda de la cifra y en gris pequeño.
@@ -321,9 +377,9 @@ function bloque(doc: Doc, d: DatosRecibo, tipo: LineaImpresa['tipo'], y: number)
       sin rótulo por línea porque el rótulo ya está en el neto —«referencia»—,
       que es donde alguien podría confundirlo con una deuda en divisas.
     */
-    if (tasa > 0) {
+    if (tasaRef > 0) {
       doc.setTextColor(GRIS_SUAVE).setFontSize(6.5)
-      doc.text(`$ ${cifra(String(Number(l.monto) / tasa))}`, DER - 34, fila, { align: 'right' })
+      doc.text(`$ ${cifra(String(Number(l.monto) / tasaRef))}`, DER - 34, fila, { align: 'right' })
     }
 
     fila += 4.4
@@ -341,12 +397,10 @@ function bloque(doc: Doc, d: DatosRecibo, tipo: LineaImpresa['tipo'], y: number)
       fila + 1,
     )
     doc.setTextColor(TINTA).setFontSize(8.5)
-    doc.text(
-      cifra(tipo === 'ASIGNACION' ? d.totalAsignaciones : d.totalDeducciones),
-      DER,
-      fila + 1,
-      { align: 'right' },
-    )
+    const subtotalTexto = soloEnUsd
+      ? `$ ${cifra(tipo === 'ASIGNACION' ? asigObjetivoUsd : deducObjetivoUsd)}`
+      : cifra(tipo === 'ASIGNACION' ? d.totalAsignaciones : d.totalDeducciones)
+    doc.text(subtotalTexto, DER, fila + 1, { align: 'right' })
     fila += 5
   }
 
@@ -360,12 +414,22 @@ function neto(doc: Doc, d: DatosRecibo, y: number): number {
   doc.setTextColor(TINTA).setFont('helvetica', 'bold').setFontSize(9)
   doc.text('NETO A COBRAR', IZQ + 4, y + 8)
 
+  const tasaConv = tasaConversionRecibo(d)
+  const soloEnUsd = Boolean(d.soloUsd) && (Number(d.netoUsd) > 0 || tasaConv > 0)
+  const valorNetoUsd =
+    Number(d.netoUsd) > 0 ? Number(d.netoUsd) : tasaConv > 0 ? Number(d.neto) / tasaConv : 0
+
   doc.setTextColor(MARCA).setFontSize(13)
-  doc.text(`Bs ${cifra(d.neto)}`, DER - 4, y + 8.5, { align: 'right' })
+  doc.text(
+    soloEnUsd ? `$ ${cifra(valorNetoUsd)}` : `Bs ${cifra(d.neto)}`,
+    DER - 4,
+    y + 8.5,
+    { align: 'right' },
+  )
 
   // La referencia en dólares no es lo que se paga: es lo que valía ese día.
   // Sin el rótulo, un recibo viejo parece una deuda en divisas.
-  if (d.mostrarUsd !== false && Number(d.netoUsd) > 0) {
+  if (!soloEnUsd && d.mostrarUsd !== false && Number(d.netoUsd) > 0) {
     doc.setTextColor(GRIS).setFont('helvetica', 'normal').setFontSize(6.5)
     doc.text(`referencia: $ ${cifra(d.netoUsd)}`, DER - 4, y + 12, { align: 'right' })
   }
@@ -506,7 +570,7 @@ function pie(doc: Doc, d: DatosRecibo, y: number) {
     oculta una comodidad, no la procedencia de lo calculado.
   */
   const tasa = Number(d.tasaUsd ?? 0)
-  if (tasa > 0) {
+  if (tasa > 0 && !d.soloUsd) {
     doc.text(
       `Tasa BCV del ${dia(d.hasta)} · 1 $ = Bs ${cifra(String(tasa))}`,
       IZQ + ANCHO_UTIL / 2,
