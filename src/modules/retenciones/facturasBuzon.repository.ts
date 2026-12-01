@@ -77,6 +77,7 @@ export interface FacturaExternaBuzon {
   createdByName?: string | null;
   createdAt: string;
   updatedAt: string | null;
+  archivadaEn?: string | null;
 }
 
 export type FacturaBuzon = FacturaExternaBuzon;
@@ -136,6 +137,7 @@ function mapearFilaFactura(r: Record<string, unknown>): FacturaExternaBuzon {
     createdByName: r.created_by_name ? String(r.created_by_name) : null,
     createdAt: String(r.created_at ?? ''),
     updatedAt: r.updated_at ? String(r.updated_at) : null,
+    archivadaEn: r.archivada_en ? String(r.archivada_en) : null,
   };
 }
 
@@ -143,8 +145,10 @@ export async function listFacturasBuzon(filtro?: {
   empresaId?: string;
   estatus?: string;
   busqueda?: string;
+  archivadas?: boolean;
 }): Promise<FacturaExternaBuzon[]> {
   let q = supabase.from(TABLA).select('*').order('created_at', { ascending: false });
+  q = filtro?.archivadas ? q.not('archivada_en', 'is', null) : q.is('archivada_en', null);
   if (filtro?.empresaId) q = q.eq('empresa_id', filtro.empresaId);
   if (filtro?.estatus) q = q.eq('estatus', filtro.estatus);
 
@@ -278,19 +282,13 @@ export async function actualizarEstatusFacturaBuzon(id: string, nuevoEstatus: Es
   const { data, error } = await supabase.from(TABLA)
     .update({ estatus: nuevoEstatus })
     .eq('id', id)
+    .is('archivada_en', null)
     .select('id');
   if (error) throw errorRetencion(error, 'No se pudo cambiar el estado de la factura.');
   if (!data?.length) throw new Error('No se cambió el estado: sin permiso para modificar la factura, o ya no existe.');
 }
 
-/** Borra la factura y después sus soportes del almacenamiento. */
-export async function eliminarFacturaBuzon(factura: Pick<FacturaExternaBuzon, 'id' | 'adjuntos'>): Promise<void> {
-  const { data, error } = await supabase.from(TABLA).delete().eq('id', factura.id).select('id');
-  if (error) throw errorRetencion(error, 'No se pudo borrar la factura.');
-  if (!data?.length) throw new Error('No se borró la factura: sin permiso para borrarla, o ya no existe.');
-  try {
-    await borrarArchivosBuzon(factura.adjuntos.map((a) => a.path).filter(Boolean));
-  } catch {
-    throw new Error('La factura se borró, pero sus soportes no se pudieron quitar del almacenamiento.');
-  }
+export async function archivarFacturaBuzon(id: string, archivar: boolean): Promise<void> {
+  const { error } = await supabase.rpc('retencion_buzon_archivar', { p_id: id, p_archivar: archivar });
+  if (error) throw errorRetencion(error, 'No se pudo cambiar el archivo de la factura.');
 }

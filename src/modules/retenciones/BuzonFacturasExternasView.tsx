@@ -24,7 +24,7 @@ import {
   type EmpresaReceptora,
 } from './empresasReceptoras.repository';
 import {
-  listFacturasBuzon, actualizarEstatusFacturaBuzon, eliminarFacturaBuzon,
+  listFacturasBuzon, actualizarEstatusFacturaBuzon, archivarFacturaBuzon,
   numeralFactura, ultimaCreacionBuzon,
   type FacturaBuzon, type EstatusFacturaBuzon,
 } from './facturasBuzon.repository';
@@ -80,6 +80,7 @@ export function BuzonFacturasExternasView({ onRegistrar }: { onRegistrar?: (fac:
   const canWrite = can('retenciones', 'escritura');
 
   const [empresas, setEmpresas] = useState<EmpresaReceptora[]>([]);
+  const [archivadas, setArchivadas] = useState(false);
   const [facturas, setFacturas] = useState<FacturaBuzon[]>([]);
   const [loading, setLoading] = useState(true);
   const [errorCarga, setErrorCarga] = useState<string | null>(null);
@@ -92,7 +93,7 @@ export function BuzonFacturasExternasView({ onRegistrar }: { onRegistrar?: (fac:
   // Modales
   const [detalle, setDetalle] = useState<FacturaBuzon | null>(null);
   const [whatsappFac, setWhatsappFac] = useState<FacturaBuzon | null>(null);
-  const [facturaABorrar, setFacturaABorrar] = useState<FacturaBuzon | null>(null);
+  const [facturaAMover, setFacturaAMover] = useState<FacturaBuzon | null>(null);
   const [borrandoFactura, setBorrandoFactura] = useState(false);
   const [modalEmpresas, setModalEmpresas] = useState(false);
   const [empresaFichaEditar, setEmpresaFichaEditar] = useState<EmpresaReceptora | null>(null);
@@ -110,13 +111,13 @@ export function BuzonFacturasExternasView({ onRegistrar }: { onRegistrar?: (fac:
     try {
       const [empr, facs] = await Promise.all([
         listEmpresasReceptoras(),
-        listFacturasBuzon(),
+        listFacturasBuzon({ archivadas }),
       ]);
       setEmpresas(empr);
 
       // Si llegaron nuevas facturas desde el último render (sello más nuevo), sonar arpegio y alertar.
       const ultima = ultimaCreacionBuzon(facs);
-      if (reproducirSonido && prevUltimaCreacionRef.current !== null && ultima > prevUltimaCreacionRef.current) {
+      if (!archivadas && reproducirSonido && prevUltimaCreacionRef.current !== null && ultima > prevUltimaCreacionRef.current) {
         const facMasReciente = facs[0];
         lanzarAvisoFactura(facMasReciente, { conSonido: true });
         toast('🔔 Llegó una factura nueva al buzón', 'info');
@@ -129,7 +130,7 @@ export function BuzonFacturasExternasView({ onRegistrar }: { onRegistrar?: (fac:
     } finally {
       setLoading(false);
     }
-  }, []);
+  }, [archivadas]);
 
   useEffect(() => {
     void cargarDatos(false);
@@ -297,6 +298,13 @@ export function BuzonFacturasExternasView({ onRegistrar }: { onRegistrar?: (fac:
           >
             🏢 Empresas y fichas fiscales ({empresas.length})
           </button>
+
+          <button type="button" className="btn btn-sm" onClick={() => {
+            prevUltimaCreacionRef.current = null;
+            setFacturas([]);
+            setEstatusFiltro('todas');
+            setArchivadas(!archivadas);
+          }}>{archivadas ? 'Volver al buzón' : 'Facturas archivadas'}</button>
 
           {empresaSeleccionadaActual && (
             <button
@@ -539,7 +547,7 @@ export function BuzonFacturasExternasView({ onRegistrar }: { onRegistrar?: (fac:
                           </button>
                         </td>
                         <td style={{ padding: '0.65rem 0.8rem' }}>
-                          {canWrite ? (
+                          {canWrite && !fac.archivadaEn ? (
                             <select
                               className="select xs"
                               value={fac.estatus}
@@ -564,7 +572,7 @@ export function BuzonFacturasExternasView({ onRegistrar }: { onRegistrar?: (fac:
                         </td>
                         <td style={{ padding: '0.65rem 0.8rem', textAlign: 'center' }}>
                           <div style={{ display: 'flex', gap: '0.35rem', justifyContent: 'center' }}>
-                            {onRegistrar && canWrite && fac.estatus !== 'retenida' && fac.estatus !== 'descartada' && (
+                            {onRegistrar && canWrite && !fac.archivadaEn && fac.estatus !== 'retenida' && fac.estatus !== 'descartada' && (
                               <button
                                 type="button"
                                 className="btn btn-sm btn-primary"
@@ -591,14 +599,14 @@ export function BuzonFacturasExternasView({ onRegistrar }: { onRegistrar?: (fac:
                             >
                               👁
                             </button>
-                            {canWrite && (
+                            {canWrite && (fac.archivadaEn || fac.estatus !== 'retenida') && (
                               <button
                                 type="button"
-                                className="btn btn-sm btn-danger"
-                                onClick={() => setFacturaABorrar(fac)}
-                                title="Borrar la factura"
+                                className="btn btn-sm btn-ghost"
+                                onClick={() => setFacturaAMover(fac)}
+                                title={fac.archivadaEn ? 'Recuperar factura' : 'Archivar factura'}
                               >
-                                🗑
+                                {fac.archivadaEn ? 'Recuperar' : 'Archivar'}
                               </button>
                             )}
                           </div>
@@ -617,7 +625,7 @@ export function BuzonFacturasExternasView({ onRegistrar }: { onRegistrar?: (fac:
       {detalle && (
         <ModalDetalleFactura
           factura={detalle}
-          canWrite={canWrite}
+          canWrite={canWrite && !detalle.archivadaEn}
           onClose={() => setDetalle(null)}
           onCambiarEstatus={(nuevo) => handleCambiarEstatus(detalle.id, nuevo)}
         />
@@ -640,21 +648,21 @@ export function BuzonFacturasExternasView({ onRegistrar }: { onRegistrar?: (fac:
       )}
 
       {/* ConfirmDialog de Borrado */}
-      {facturaABorrar && canWrite && (
+      {facturaAMover && canWrite && (
         <ConfirmDialog
-          title="¿Borrar esta factura del buzón?"
-          message={`Se borrará la factura ${numeralFactura(facturaABorrar.facturaNumero)} de ${facturaABorrar.proveedorNombre} con todos sus soportes.`}
-          confirmText={borrandoFactura ? 'Borrando...' : 'Sí, borrar la factura'}
+          title={facturaAMover.archivadaEn ? '¿Recuperar la factura?' : '¿Archivar la factura?'}
+          message={facturaAMover.archivadaEn ? 'Volverá al Buzón de Facturas con sus soportes.' : 'Pasará a Facturas archivadas con sus soportes.'}
+          confirmText={borrandoFactura ? 'Guardando…' : facturaAMover.archivadaEn ? 'Recuperar' : 'Archivar'}
           danger
-          onCancel={() => { if (!borrandoFactura) setFacturaABorrar(null); }}
+          onCancel={() => { if (!borrandoFactura) setFacturaAMover(null); }}
           onConfirm={async () => {
             if (borrandoFactura) return;
             setBorrandoFactura(true);
             try {
-              await eliminarFacturaBuzon(facturaABorrar);
-              toast('Factura borrada', 'info');
-              if (detalle?.id === facturaABorrar.id) setDetalle(null);
-              setFacturaABorrar(null);
+              await archivarFacturaBuzon(facturaAMover.id, !facturaAMover.archivadaEn);
+              toast(facturaAMover.archivadaEn ? 'Factura recuperada' : 'Factura archivada', 'success');
+              if (detalle?.id === facturaAMover.id) setDetalle(null);
+              setFacturaAMover(null);
               void cargarDatos(false);
             } catch (e) {
               toast(motivoDeError(e), 'error');

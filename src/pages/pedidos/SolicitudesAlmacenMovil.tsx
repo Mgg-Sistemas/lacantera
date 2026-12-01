@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from 'react'
-import { Link } from 'react-router'
+import { Link, useSearchParams } from 'react-router'
 import { AvisosFlotantes } from '@/components/AvisosFlotantes'
 import { Button } from '@/components/ui/Button'
 import { Chip } from '@/components/ui/Chip'
@@ -63,8 +63,17 @@ export function SolicitudesAlmacenMovil() {
   const [busca, setBusca] = useState('')
   const [selId, setSelId] = useState<number | null>(null)
   const [mensaje, setMensaje] = useState<{ titulo: string; texto: string } | null>(null)
-  const [enRecepciones, setEnRecepciones] = useState(false)
-  const porRecibirQ = usePorRecibir()
+  const [params, setParams] = useSearchParams()
+  const puedeRecibir = permisos.data?.recibe_almacen === true
+  const solicitaRecepciones = params.get('vista') === 'recepciones'
+  const enRecepciones = solicitaRecepciones && puedeRecibir
+  const cambiarARecepciones = (abrir: boolean) => {
+    const siguientes = new URLSearchParams(params)
+    if (abrir) siguientes.set('vista', 'recepciones')
+    else siguientes.delete('vista')
+    setParams(siguientes, { replace: true })
+  }
+  const porRecibirQ = usePorRecibir(puedeRecibir)
   const porRecibir = porRecibirQ.data ?? []
 
   const pendientes = useMemo(() => enRevision.data ?? [], [enRevision.data])
@@ -149,13 +158,16 @@ export function SolicitudesAlmacenMovil() {
         </div>
       </div>
 
+      {solicitaRecepciones && !permisos.isPending && !puedeRecibir && (
+        <p role="status" className="text-ink/65 mb-3 text-sm">Se requiere permiso de recepción del Almacén General.</p>
+      )}
       {enRecepciones ? (
         <RecepcionesTelefono
           filas={porRecibir}
           cargando={porRecibirQ.isPending}
           error={porRecibirQ.error}
-          canWrite={permisos.data?.recibe_almacen === true}
-          onVolver={() => setEnRecepciones(false)}
+          canWrite={puedeRecibir}
+          onVolver={() => cambiarARecepciones(false)}
         />
       ) : sel ? (
         <RevisionSolicitudAlmacen
@@ -196,15 +208,15 @@ export function SolicitudesAlmacenMovil() {
               </>,
               cn('col-span-2 min-h-[84px]', filtro === 'revisadas' && 'bg-success/14'),
             )}
-            <button
+            {puedeRecibir && <button
               type="button"
-              onClick={() => setEnRecepciones(true)}
+              onClick={() => cambiarARecepciones(true)}
               className="bg-surface shadow-card col-span-2 flex min-h-[84px] flex-col items-center justify-center gap-0.5 rounded-[10px] border border-transparent px-3 py-3 text-center"
             >
               <span className="text-2xl">📥</span>
               <span className="font-semibold">Recepciones ({porRecibir.length})</span>
               <small className="text-ink/55">Órdenes de compra por recibir en el Almacén General</small>
-            </button>
+            </button>}
           </div>
 
           <Input

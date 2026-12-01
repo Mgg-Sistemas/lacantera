@@ -34,7 +34,7 @@ import {
   type EmpresaReceptora,
 } from './empresasReceptoras.repository';
 import {
-  listFacturasBuzon, cargarFacturaBuzon, eliminarFacturaBuzon, faltaEnFacturaBuzon,
+  listFacturasBuzon, cargarFacturaBuzon, archivarFacturaBuzon, faltaEnFacturaBuzon,
   filtrarPorTexto, rotuloNumeroFactura, ultimaCreacionBuzon,
   TIPOS_DOCUMENTO_BUZON, type TipoDocumentoBuzon,
   type FacturaExternaBuzon, type EstatusFacturaBuzon, type NuevaFacturaBuzonInput,
@@ -88,9 +88,6 @@ function montosDeFactura(f: FacturaExternaBuzon): { principal: string; alterno: 
 export function RetencionesMovilView() {
   const { user } = useSession();
   const { can, soloTelefono, appUser } = usePermissions();
-  // Cargar facturas: basta con lectura en Retenciones (la base lo permite).
-  // Empresas, cambios de estado y borrar: solo con escritura (o administrador).
-  const canCargar = can('retenciones', 'lectura');
   const canWrite = can('retenciones', 'escritura');
   const actorName = appUser?.nombre?.trim() || user?.email || 'Usuario';
 
@@ -99,6 +96,8 @@ export function RetencionesMovilView() {
 
   const [empresas, setEmpresas] = useState<EmpresaReceptora[]>([]);
   const [empresaFiltro, setEmpresaFiltro] = useState<string>('todas');
+  const [archivadas, setArchivadas] = useState(false);
+  const canCargar = canWrite && !archivadas;
   const [facturas, setFacturas] = useState<FacturaExternaBuzon[]>([]);
   const [loading, setLoading] = useState(true);
   const [errorCarga, setErrorCarga] = useState<string | null>(null);
@@ -106,7 +105,7 @@ export function RetencionesMovilView() {
 
   const [detalle, setDetalle] = useState<FacturaExternaBuzon | null>(null);
   const [facturaWhatsApp, setFacturaWhatsApp] = useState<FacturaExternaBuzon | null>(null);
-  const [facturaABorrar, setFacturaABorrar] = useState<FacturaExternaBuzon | null>(null);
+  const [facturaAMover, setFacturaAMover] = useState<FacturaExternaBuzon | null>(null);
   // null = cerrado; {} = crear; { empresa } = editar esa empresa (C-l). Un solo form para ambos.
   const [empresaModal, setEmpresaModal] = useState<{ empresa?: EmpresaReceptora } | null>(null);
   const [empresaRecienCreada, setEmpresaRecienCreada] = useState<string | null>(null);
@@ -131,12 +130,12 @@ export function RetencionesMovilView() {
   // contadores de cada empresa son los de verdad.
   const cargarDatos = useCallback(async (avisarNuevas = false) => {
     try {
-      const [empr, facs] = await Promise.all([listEmpresasReceptoras(), listFacturasBuzon()]);
+      const [empr, facs] = await Promise.all([listEmpresasReceptoras(), listFacturasBuzon({ archivadas })]);
       setEmpresas(empr);
       // Si entró una factura desde la última recarga (el sello más nuevo creció), suena
       // (si está activo), vibra y avisa en pantalla. facs[0] es la más reciente (orden desc).
       const ultima = ultimaCreacionBuzon(facs);
-      if (avisarNuevas && prevUltimaCreacionRef.current !== null && ultima > prevUltimaCreacionRef.current) {
+      if (!archivadas && avisarNuevas && prevUltimaCreacionRef.current !== null && ultima > prevUltimaCreacionRef.current) {
         lanzarAvisoFactura(facs[0], { conSonido: true });
         toast('🔔 Llegó una factura nueva al buzón', 'info');
       }
@@ -148,7 +147,7 @@ export function RetencionesMovilView() {
     } finally {
       setLoading(false);
     }
-  }, []);
+  }, [archivadas]);
 
   useEffect(() => {
     if (disponible) void cargarDatos(false);
@@ -285,7 +284,7 @@ export function RetencionesMovilView() {
           className={`buzon-tab-btn ${paso === 'lista' ? 'activo' : ''}`}
           onClick={() => setPaso('lista')}
         >
-          📋 Facturas ({facturasFiltradas.length})
+          {archivadas ? 'Facturas archivadas' : 'Facturas'} ({facturasFiltradas.length})
         </button>
         {canCargar && (
           <button
@@ -298,7 +297,14 @@ export function RetencionesMovilView() {
         )}
       </div>
 
-      {/* Pestaña: Formulario de Carga (con lectura en Retenciones) */}
+      {paso === 'lista' && <button type="button" className="btn btn-sm" onClick={() => {
+            prevUltimaCreacionRef.current = null;
+            setFacturas([]);
+            setEstatusFiltro('todas');
+            setArchivadas(!archivadas);
+          }}>{archivadas ? 'Volver al buzón' : 'Facturas archivadas'}</button>}
+
+      {/* Pestaña: Formulario de Carga */}
       {paso === 'cargar' && canCargar && (
         <FormularioCargaFactura
           empresas={empresas}
@@ -512,14 +518,14 @@ export function RetencionesMovilView() {
                           >
                             👁 Detalle
                           </button>
-                          {canWrite && (
+                          {canWrite && (fac.archivadaEn || fac.estatus !== 'retenida') && (
                             <button
                               type="button"
-                              className="btn btn-danger"
-                              onClick={() => setFacturaABorrar(fac)}
-                              title="Eliminar factura y soportes"
+                              className="btn btn-ghost"
+                              onClick={() => setFacturaAMover(fac)}
+                              title={fac.archivadaEn ? 'Recuperar factura' : 'Archivar factura'}
                             >
-                              🗑
+                              {fac.archivadaEn ? 'Recuperar' : 'Archivar'}
                             </button>
                           )}
                         </div>
@@ -573,20 +579,20 @@ export function RetencionesMovilView() {
       )}
 
       {/* ConfirmDialog de Borrado */}
-      {facturaABorrar && canWrite && (
+      {facturaAMover && canWrite && (
         <ConfirmDialog
-          title="¿Eliminar esta factura?"
-          message={`Se eliminará permanentemente la factura ${rotuloNumeroFactura(facturaABorrar.facturaNumero)} de ${facturaABorrar.proveedorNombre} y sus soportes adjuntos.`}
-          confirmText="Sí, eliminar factura"
+          title={facturaAMover.archivadaEn ? '¿Recuperar la factura?' : '¿Archivar la factura?'}
+          message={facturaAMover.archivadaEn ? 'Volverá al Buzón de Facturas con sus soportes.' : 'Pasará a Facturas archivadas con sus soportes.'}
+          confirmText={facturaAMover.archivadaEn ? 'Recuperar' : 'Archivar'}
           danger
-          onCancel={() => setFacturaABorrar(null)}
+          onCancel={() => setFacturaAMover(null)}
           onConfirm={async () => {
             try {
-              await eliminarFacturaBuzon(facturaABorrar);
-              toast('Factura eliminada del buzón', 'info');
-              setFacturaABorrar(null);
+              await archivarFacturaBuzon(facturaAMover.id, !facturaAMover.archivadaEn);
+              toast(facturaAMover.archivadaEn ? 'Factura recuperada' : 'Factura archivada', 'success');
+              setFacturaAMover(null);
             } catch (e) {
-              toast(motivoDe(e, 'No se pudo borrar la factura.'), 'error');
+              toast(motivoDe(e, 'No se pudo archivar o recuperar la factura.'), 'error');
             } finally {
               void cargarDatos();
             }

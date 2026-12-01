@@ -20,6 +20,10 @@ vi.mock('@/shared/lib/supabase', () => {
   };
   return {
     supabase: {
+      rpc: async (nombre: string, datos: unknown) => {
+        llamadas.push({ que: nombre, args: [datos] });
+        return { data: null, error: null, ...cola.shift() };
+      },
       from: (t: string) => { llamadas.push({ que: 'from', args: [t] }); return cadena(t); },
       storage: {
         from: () => ({
@@ -40,7 +44,7 @@ vi.mock('@/shared/lib/supabase', () => {
   };
 });
 
-import { cargarFacturaBuzon, crearFacturaBuzon, faltaEnFacturaBuzon, listFacturasBuzon, actualizarEstatusFacturaBuzon, eliminarFacturaBuzon, rotuloNumeroFactura, numeralFactura, ultimaCreacionBuzon, type NuevaFacturaBuzonInput } from './facturasBuzon.repository';
+import { cargarFacturaBuzon, crearFacturaBuzon, faltaEnFacturaBuzon, listFacturasBuzon, actualizarEstatusFacturaBuzon, archivarFacturaBuzon, rotuloNumeroFactura, numeralFactura, ultimaCreacionBuzon, type NuevaFacturaBuzonInput } from './facturasBuzon.repository';
 import { listEmpresasReceptoras, guardarEmpresaReceptora, eliminarEmpresaReceptora, faltaEnEmpresa, claveDeEmpresa } from './empresasReceptoras.repository';
 import { obtenerUrlAdjunto, prepararImagenesParaSubida } from './adjuntosBuzon';
 
@@ -190,17 +194,26 @@ describe('Buzón · guardar en la base, sin copia en el navegador', () => {
     await expect(listFacturasBuzon()).rejects.toThrow(/permiso/);
   });
 
-  it('cambiar el estado o borrar sin filas devueltas es un error', async () => {
+  it('rechaza cambios de estado sin filas devueltas', async () => {
     cola.push({ data: [] });
     await expect(actualizarEstatusFacturaBuzon('id-prueba', 'retenida')).rejects.toThrow(/No se cambió el estado/);
-    cola.push({ data: [] });
-    await expect(eliminarFacturaBuzon({ id: 'id-prueba', adjuntos: [] })).rejects.toThrow(/No se borró la factura/);
   });
 
-  it('borrar la factura quita también sus soportes', async () => {
-    cola.push({ data: [{ id: 'id-prueba' }] });
-    await eliminarFacturaBuzon({ id: 'id-prueba', adjuntos: [{ id: '1', facturaId: 'id-prueba', tipo: 'pdf', path: 'id-prueba/f.pdf', nombreOriginal: 'f.pdf', tamanoBytes: 1, mimeType: 'application/pdf', createdAt: '' }] });
-    expect(llamadas.find((l) => l.que === 'storage.remove')?.args[0]).toEqual(['id-prueba/f.pdf']);
+  it('archiva y recupera por RPC sin borrar soportes', async () => {
+    await archivarFacturaBuzon('id-prueba', true);
+    await archivarFacturaBuzon('id-prueba', false);
+    expect(llamadas.filter((l) => l.que === 'retencion_buzon_archivar').map((l) => l.args[0]))
+      .toEqual([{ p_id: 'id-prueba', p_archivar: true }, { p_id: 'id-prueba', p_archivar: false }]);
+    expect(llamadas.some((l) => l.que === 'storage.remove')).toBe(false);
+  });
+
+  it('separa el buzón activo del archivo', async () => {
+    cola.push({ data: [] }, { data: [filaDe({ archivada_en: '2026-11-12T13:00:00Z' })] });
+    await listFacturasBuzon();
+    const archivo = await listFacturasBuzon({ archivadas: true });
+    expect(llamadas.find((l) => l.que === 'retencion_facturas_externas.is')?.args).toEqual(['archivada_en', null]);
+    expect(llamadas.find((l) => l.que === 'retencion_facturas_externas.not')?.args).toEqual(['archivada_en', 'is', null]);
+    expect(archivo[0].archivadaEn).toBe('2026-11-12T13:00:00Z');
   });
 });
 
