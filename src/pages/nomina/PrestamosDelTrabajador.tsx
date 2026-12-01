@@ -222,7 +222,7 @@ export function PrestamosDelTrabajador({
                     <p className="text-ink/45 text-xs">saldo</p>
                   </div>
 
-                  <Chip tone={TONO[p.estado]}>
+                  <Chip tone={TONO[p.estado] ?? 'neutral'}>
                     {p.estado === 'VIGENTE'
                       ? 'Vigente'
                       : p.estado === 'SALDADO'

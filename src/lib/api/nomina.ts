@@ -145,6 +145,46 @@ export interface Empleado {
   } | null
 }
 
+/**
+ * Desde `20261109700000_permisos_solo_por_matriz` (`unique (usuario_id)` en
+ * `usuarios_roles`), PostgREST serializa la relación embebida `roles:usuarios_roles(rol)`
+ * como objeto `{ rol }` o `null` (1-a-1) en vez de arreglo `[{ rol }]`.
+ * Esta función normaliza ambas formas sin alterar ningún dato almacenado.
+ */
+export function rolesDeCuentaEmpleado(
+  cuenta:
+    | {
+        roles?: { rol: string }[] | { rol?: string | null } | null
+      }
+    | null
+    | undefined,
+): { rol: string }[] {
+  if (!cuenta) return []
+  const bruto = cuenta.roles
+  if (!bruto) return []
+  if (Array.isArray(bruto)) {
+    return bruto.filter((r): r is { rol: string } => Boolean(r && typeof r.rol === 'string'))
+  }
+  if (typeof bruto === 'object' && 'rol' in bruto && typeof bruto.rol === 'string') {
+    return [{ rol: bruto.rol }]
+  }
+  return []
+}
+
+function normalizarEmpleado(bruto: Empleado): Empleado {
+  const cuentaBruta = Array.isArray(bruto.cuenta) ? (bruto.cuenta[0] ?? null) : bruto.cuenta
+  if (!cuentaBruta) {
+    return { ...bruto, cuenta: null }
+  }
+  return {
+    ...bruto,
+    cuenta: {
+      ...cuentaBruta,
+      roles: rolesDeCuentaEmpleado(cuentaBruta),
+    },
+  }
+}
+
 /*
   El empleado y su cuenta, en la misma consulta.
 
@@ -274,7 +314,7 @@ export function useEmpleados(soloActivos = true) {
         .order('apellidos')
         .order('nombres')
       if (soloActivos) q = q.eq('activo', true)
-      return desenvolver<Empleado[]>(await q)
+      return desenvolver<Empleado[]>(await q).map(normalizarEmpleado)
     },
   })
 }
@@ -311,7 +351,7 @@ export function useEmpleadosDelPeriodo(desde?: string, hasta?: string) {
           .or(`fecha_egreso.is.null,fecha_egreso.gte.${desde!}`)
           .order('apellidos')
           .order('nombres'),
-      ),
+      ).map(normalizarEmpleado),
   })
 }
 
@@ -330,10 +370,12 @@ export function useEmpleado(id: number | undefined) {
   return useQuery({
     queryKey: ['nomina', 'empleado', id],
     enabled: id !== undefined && Number.isFinite(id),
-    queryFn: async () =>
-      desenvolver<Empleado | null>(
+    queryFn: async () => {
+      const emp = desenvolver<Empleado | null>(
         await supabase.from('empleados').select(SELECT_EMPLEADO).eq('id', id!).maybeSingle(),
-      ),
+      )
+      return emp ? normalizarEmpleado(emp) : null
+    },
   })
 }
 

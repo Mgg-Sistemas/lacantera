@@ -130,7 +130,7 @@ export function PapelesDelTrabajador({
                       <div className="min-w-0 flex-1">
                         <p className="truncate text-sm font-medium">
                           {nombreDelTipo(d.tipo)}
-                          {d.nombre.toUpperCase() !== nombreDelTipo(d.tipo).toUpperCase() ? (
+                          {(d.nombre ?? '').toUpperCase() !== nombreDelTipo(d.tipo).toUpperCase() ? (
                             <span className="text-ink/50 font-normal"> · {d.nombre}</span>
                           ) : null}
                         </p>

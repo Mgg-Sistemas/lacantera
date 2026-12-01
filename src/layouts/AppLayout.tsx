@@ -1,8 +1,10 @@
-import { Suspense, useEffect, useState } from 'react'
+import { Component, Suspense, useEffect, useState, type ReactNode } from 'react'
 import { Outlet, useLocation } from 'react-router'
 import { Sidebar } from './Sidebar'
 import { Topbar } from './Topbar'
-import { Cargando } from '@/components/ui/Estado'
+import { Card } from '@/components/ui/Card'
+import { Button } from '@/components/ui/Button'
+import { Cargando, ErrorDeCarga } from '@/components/ui/Estado'
 import { cn } from '@/lib/cn'
 import { useMediaQuery } from '@/lib/useMediaQuery'
 import { useTiempoReal } from '@/lib/tiempoReal'
@@ -10,6 +12,52 @@ import { useLatido } from '@/lib/api/usuarios'
 import { bloquearScroll } from '@/lib/bloqueoDeScroll'
 
 const CLAVE_COLAPSADO = 'lacantera:sidebar-colapsado'
+
+/**
+ * Red de seguridad del área de contenido: si una pantalla lanza una excepción
+ * inesperada al dibujarse, conserva puestos el menú lateral y la barra superior
+ * y muestra el fallo con opción de volver o reintentar, en vez de desmontar
+ * toda la aplicación a un fondo vacío.
+ */
+class FronteraDePantalla extends Component<
+  { children: ReactNode },
+  { error: unknown }
+> {
+  state: { error: unknown } = { error: null }
+
+  static getDerivedStateFromError(error: unknown) {
+    return { error }
+  }
+
+  componentDidCatch(error: unknown) {
+    console.error('Fallo al mostrar la pantalla:', error)
+  }
+
+  render() {
+    if (this.state.error !== null) {
+      return (
+        <Card className="mx-auto mt-8 max-w-xl">
+          <h2 className="text-ink/90 text-lg font-semibold">
+            No se pudo mostrar esta pantalla
+          </h2>
+          <p className="text-ink/55 mt-1 text-sm">
+            Sus datos siguen intactos. Puede volver atrás o intentar abrirla de nuevo.
+          </p>
+          <ErrorDeCarga error={this.state.error} className="mt-4" />
+          <div className="mt-4 flex flex-wrap gap-2">
+            <Button size="sm" variant="outline" onClick={() => window.history.back()}>
+              Volver
+            </Button>
+            <Button size="sm" onClick={() => this.setState({ error: null })}>
+              Reintentar
+            </Button>
+          </div>
+        </Card>
+      )
+    }
+    return this.props.children
+  }
+}
 
 export function AppLayout() {
   /*
@@ -102,7 +150,9 @@ export function AppLayout() {
               repite decenas de veces al día.
             */}
             <div key={pathname} className="anim-surgir [animation-duration:400ms]">
-              <Outlet />
+              <FronteraDePantalla>
+                <Outlet />
+              </FronteraDePantalla>
             </div>
           </Suspense>
         </main>

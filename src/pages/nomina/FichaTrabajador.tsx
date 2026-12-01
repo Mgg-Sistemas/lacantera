@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import { hoyEnCaracas } from '@/lib/api/tasas'
 import { Link, useParams } from 'react-router'
 import {
@@ -49,6 +49,7 @@ import {
   useACargoDe,
   GRADOS_INSTRUCCION,
   TIPOS_CUENTA,
+  rolesDeCuentaEmpleado,
 } from '@/lib/api/nomina'
 import type { Empleado } from '@/lib/api/nomina'
 import { TarjetaFirma } from '@/components/TarjetaFirma'
@@ -75,12 +76,16 @@ import { combinarEmpleadoConExtras, useConfigBancoTesoro } from '@/lib/api/banco
 import { nombreAgenciaBt } from '@/lib/bancoTesoro/catalogos'
 
 /** Años y meses de servicio: es lo que decide bono vacacional y prestaciones. */
-function antiguedad(desde: string, hasta: string | null): string {
+function antiguedad(desde: string | null | undefined, hasta: string | null): string {
+  if (!desde) return '—'
   const inicio = new Date(`${desde}T12:00:00`)
   const fin = hasta ? new Date(`${hasta}T12:00:00`) : new Date()
+  if (Number.isNaN(inicio.getTime()) || Number.isNaN(fin.getTime())) return '—'
 
-  const meses =
-    (fin.getFullYear() - inicio.getFullYear()) * 12 + (fin.getMonth() - inicio.getMonth())
+  const meses = Math.max(
+    0,
+    (fin.getFullYear() - inicio.getFullYear()) * 12 + (fin.getMonth() - inicio.getMonth()),
+  )
   const anios = Math.floor(meses / 12)
   const resto = meses % 12
 
@@ -92,6 +97,7 @@ function antiguedad(desde: string, hasta: string | null): string {
 function edad(nacimiento: string | null): string {
   if (!nacimiento) return '—'
   const n = new Date(`${nacimiento}T12:00:00`)
+  if (Number.isNaN(n.getTime())) return '—'
   const hoy = new Date()
   let a = hoy.getFullYear() - n.getFullYear()
   const m = hoy.getMonth() - n.getMonth()
@@ -299,7 +305,6 @@ export function FichaTrabajador() {
   const marcarEventual = useMarcarEventual()
 
   const [encuadre, setEncuadre] = useState<Encuadre>(ENCUADRE_CENTRADO)
-  const [encuadreGuardado, setEncuadreGuardado] = useState('')
   const [exportando, setExportando] = useState<Exportable | null>(null)
   const [falloExportar, setFalloExportar] = useState<Error | null>(null)
 
@@ -408,10 +413,19 @@ export function FichaTrabajador() {
   */
   const clave = e ? `${e.id}|${e.foto_path ?? ''}|${e.foto_zoom}|${e.foto_x}|${e.foto_y}` : ''
 
-  if (e && clave !== encuadreGuardado) {
-    setEncuadreGuardado(clave)
-    setEncuadre({ zoom: Number(e.foto_zoom), x: Number(e.foto_x), y: Number(e.foto_y) })
-  }
+  useEffect(() => {
+    if (!e || !clave) return
+    const z = Number(e.foto_zoom)
+    const x = Number(e.foto_x)
+    const y = Number(e.foto_y)
+    setEncuadre({
+      zoom: Number.isFinite(z) && z >= 1 ? z : 1,
+      x: Number.isFinite(x) ? Math.min(1, Math.max(0, x)) : 0.5,
+      y: Number.isFinite(y) ? Math.min(1, Math.max(0, y)) : 0.5,
+    })
+    // Solo se sincroniza cuando cambia la combinación guardada en base.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [clave])
 
   const puedeRRHH = puede('RRHH')
 
@@ -935,10 +949,10 @@ export function FichaTrabajador() {
               <div className="flex justify-between gap-3">
                 <dt className="text-ink/50 shrink-0">Rol</dt>
                 <dd className="flex flex-wrap justify-end gap-1.5 text-right">
-                  {e.cuenta.roles.length === 0 ? (
+                  {rolesDeCuentaEmpleado(e.cuenta).length === 0 ? (
                     <span className="text-ink/45">Sin roles: entra pero no alcanza nada</span>
                   ) : (
-                    e.cuenta.roles.map((r) => (
+                    rolesDeCuentaEmpleado(e.cuenta).map((r) => (
                       <Chip key={r.rol} tone="royal">
                         {etiquetaDeRol(r.rol)}
                       </Chip>
@@ -1267,7 +1281,9 @@ export function FichaTrabajador() {
                   {MOMENTOS_INCIDENCIA.find((m) => m.valor === i.momento)?.etiqueta ?? i.momento}
                   {i.dias_reposo ? ` (${i.dias_reposo} d de reposo)` : ''}
                   {' · '}
-                  {i.participantes.length > 0 ? i.participantes.join(', ') : 'Individual'}
+                  {Array.isArray(i.participantes) && i.participantes.length > 0
+                    ? i.participantes.join(', ')
+                    : 'Individual'}
                 </p>
 
                 <p className="text-ink/55 mt-0.5 text-xs">Motivo: {i.motivo}</p>

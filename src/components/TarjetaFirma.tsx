@@ -132,7 +132,7 @@ export function TarjetaFirma({ nombre, de }: { nombre: string; de: DeQuien }) {
 
           <div className="mt-3 flex flex-wrap items-center gap-3">
             <span className="text-ink/45 text-xs">
-              Guardada el {fecha(firma.actualizada_en.slice(0, 10))}
+              Guardada el {firma.actualizada_en ? fecha(String(firma.actualizada_en).slice(0, 10)) : '—'}
             </span>
             {puedeEditar ? (
               <Button

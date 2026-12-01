@@ -35,7 +35,10 @@ import { cn } from '@/lib/cn'
 */
 
 /** El código se lee de tres golpes en grupos de seis, como va impreso. */
-const enGrupos = (codigo: string) => (codigo.match(/.{1,6}/g) ?? [codigo]).join(' ')
+const enGrupos = (codigo: string | null | undefined) => {
+  const limpio = String(codigo ?? '')
+  return (limpio.match(/.{1,6}/g) ?? [limpio]).join(' ')
+}
 
 export function TarjetaCarnet({
   empleadoId,

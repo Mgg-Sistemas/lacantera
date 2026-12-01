@@ -380,8 +380,8 @@ function sinAcentos(texto: string): string {
     .toUpperCase()
 }
 
-export function nombreAgenciaBt(codigo: string): string {
-  const c = codigo.trim().padStart(4, '0')
+export function nombreAgenciaBt(codigo: string | null | undefined): string {
+  const c = String(codigo ?? '').trim().padStart(4, '0')
   return AGENCIAS_BT.find((a) => a.codigo === c)?.nombre ?? `Agencia ${c}`
 }
 
