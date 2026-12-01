@@ -16,7 +16,7 @@ import {
   type AcarreoDia,
 } from '@/lib/api/acarreos'
 import { hoyEnCaracas } from '@/lib/api/tasas'
-import { useMisPermisos } from '@/lib/api/usuarios'
+import { useMisAcciones } from '@/lib/api/usuarios'
 import { dolares, enteros, fecha as fmtFecha } from '@/lib/formato'
 
 type FiltroEstadoPago = 'TODOS' | 'PENDIENTE' | 'PAGADO' | 'PARCIAL'
@@ -61,8 +61,8 @@ export function PestanaControlPagos() {
   } | null>(null)
   const [referencia, setReferencia] = useState('')
 
-  const permisos = useMisPermisos()
-  const puedeGestionarPagos = permisos.puedeAccion('EXPLOTACION.VER_PAGO_VIAJES')
+  const { puede: puedeAccion } = useMisAcciones()
+  const puedeGestionarPagos = puedeAccion('EXPLOTACION.VER_PAGO_VIAJES')
 
   const rangoValido = esFechaIso(desde) && esFechaIso(hasta) && desde <= hasta
   const consulta = useAcarreosDiaEntre(rangoValido ? desde : '', rangoValido ? hasta : '')
@@ -330,6 +330,7 @@ export function PestanaControlPagos() {
         <div className="mt-3 flex flex-wrap items-end justify-between gap-3">
           <div className="min-w-[220px] flex-1 sm:max-w-md">
             <Input
+              label="Buscar"
               icon={<Search />}
               placeholder="Buscar por placa, chofer, empresa, ruta o referencia de pago…"
               value={busqueda}
