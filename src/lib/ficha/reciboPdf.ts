@@ -653,50 +653,12 @@ function copia(
 }
 
 /**
- * Siempre dos copias: una se la lleva el trabajador, la otra se archiva firmada.
+ * Solo el original para la empresa, ocupando la hoja entera.
  *
- * Van en la misma hoja cuando caben, con línea de corte; si no, la segunda va
- * en su propia hoja. Lo que no puede pasar es que desaparezca: si el número de
- * copias dependiera del largo del recibo, unos trabajadores se quedarían sin su
- * papel y nadie lo notaría hasta el reclamo.
- *
- * Con el margen de 3 cm el reparto cambió de hecho. Antes cabían dos copias
- * cuando el recibo era corto; ahora el alto útil son 237 mm y una copia ronda
- * los 145, así que casi siempre son dos hojas. La regla no se toca —sigue
- * midiendo y decidiendo— pero el resultado habitual es otro, y se imprime el
- * doble de papel. Es el precio del margen, no un fallo.
+ * `ABAJO` como piso del pie evita media hoja en blanco debajo de las firmas.
  */
-function hoja(doc: Doc, d: DatosRecibo, logo: string, alto: number) {
-  // Lo que mide una copia, más el corte, más otra igual: ¿cabe antes del
-  // margen de abajo? Se pregunta ANTES de dibujar, porque de la respuesta
-  // depende dónde va la firma de la primera.
-  const cabenDos = alto + 4 + 4 + alto <= ABAJO - ARRIBA
-
-  if (cabenDos) {
-    const fin = copia(doc, d, ARRIBA, 'Original — para la empresa', logo)
-    const corte = fin + 4
-
-    doc.setDrawColor(ROJO).setLineWidth(0.2).setLineDashPattern([1.5, 1.5], 0)
-    doc.line(IZQ, corte, DER, corte)
-    doc.setLineDashPattern([], 0)
-
-    doc.setTextColor(ROJO).setFont('helvetica', 'normal').setFontSize(5.5)
-    doc.text('corte aquí', IZQ, corte - 1.5)
-
-    copia(doc, d, corte + 4, 'Copia — para el trabajador', logo)
-    return
-  }
-
-  /*
-    Una por hoja, y cada una ocupando la hoja entera.
-
-    `ABAJO` como piso del pie es lo que quita la media hoja en blanco: sin él,
-    la firma se quedaba justo debajo del neto y sobraban ~98 mm de papel vacío
-    en cada una de las dos páginas.
-  */
+function hoja(doc: Doc, d: DatosRecibo, logo: string) {
   copia(doc, d, ARRIBA, 'Original — para la empresa', logo, ABAJO)
-  doc.addPage()
-  copia(doc, d, ARRIBA, 'Copia — para el trabajador', logo, ABAJO)
 }
 
 /**
@@ -708,27 +670,12 @@ function hoja(doc: Doc, d: DatosRecibo, logo: string, alto: number) {
  */
 export type PdfArmado = ArchivoArmado
 
-/**
- * Cuánto mide una copia, sin ensuciar el documento de verdad.
- *
- * Se dibuja entera en un jsPDF de usar y tirar y se mide lo que ocupó. Se
- * intentó deducirlo sumando alturas y no sale: el membrete y los rótulos
- * dependen de cuánto texto quepa, y eso solo lo sabe el motor de tipografía.
- *
- * Dibujar dos veces cuesta poco —un recibo son 7 kB— y evita la alternativa,
- * que era añadir y borrar páginas del documento bueno para medir en él.
- */
-function altoDeUnaCopia(Constructor: typeof import('jspdf').jsPDF, d: DatosRecibo, logo: string) {
-  const regla = new Constructor({ unit: 'mm', format: 'a4' })
-  return copia(regla, d, ARRIBA, 'Original — para la empresa', logo) - ARRIBA
-}
-
 export async function armarRecibo(d: DatosRecibo): Promise<PdfArmado> {
   const { jsPDF } = await import('jspdf')
   const doc = new jsPDF({ unit: 'mm', format: 'a4', compress: true })
 
   const logo = await logoComoImagen()
-  hoja(doc, d, logo, altoDeUnaCopia(jsPDF, d, logo))
+  hoja(doc, d, logo)
 
   doc.setProperties({
     title: `Recibo ${d.periodo} — ${d.nombreCompleto}`,
@@ -759,11 +706,9 @@ export async function armarRecibos(
   // convertir el PNG cincuenta veces.
   const logo = await logoComoImagen()
 
-  // Se mide cada uno: dos recibos del mismo período pueden llevar distinto
-  // número de conceptos, así que no sirve medir el primero y aplicarlo a todos.
   for (const [i, d] of recibos.entries()) {
     if (i > 0) doc.addPage()
-    hoja(doc, d, logo, altoDeUnaCopia(jsPDF, d, logo))
+    hoja(doc, d, logo)
   }
 
   doc.setProperties({

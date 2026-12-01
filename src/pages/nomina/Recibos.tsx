@@ -415,8 +415,8 @@ export function Recibos() {
                 conceptos la copia se va a una hoja aparte, y prometer "dos por
                 hoja" sería mentira la mitad de las veces. */}
             <p className="text-ink/55 text-sm">
-              {ordenados.length} {ordenados.length === 1 ? 'recibo' : 'recibos'} · cada uno con su
-              copia, para firmar a mano
+              {ordenados.length} {ordenados.length === 1 ? 'recibo' : 'recibos'} · solo original,
+              para firmar a mano
             </p>
             <div className="flex flex-wrap items-center gap-2">
               {/* Solo si el período trae tasa: sin ella no hay nada que
@@ -705,7 +705,7 @@ export function Recibos() {
                 // descripción del recibo aquí mentiría.
                 `${vista.cuantos} ${vista.cuantos === 1 ? 'persona' : 'personas'} · con lo que cobraron y quién quedó desincorporado`
               : vista
-                ? `${vista.cuantos} recibo${vista.cuantos === 1 ? '' : 's'} · original y copia, para firmar a mano`
+                ? `${vista.cuantos} recibo${vista.cuantos === 1 ? '' : 's'} · solo original, para firmar a mano`
                 : undefined
         }
       />
