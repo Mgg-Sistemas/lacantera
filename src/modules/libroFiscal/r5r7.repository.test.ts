@@ -62,7 +62,7 @@ describe('tarifas (R5)', () => {
     cola.push({ data: [{ id: 'n1' }], error: null });
     await guardarTramos('v-1', [{ id: 'x1', ...t(0, 1000, 6) }, t(1000, null, 9, 30)]);
     expect(llamadas[0].metodos).toContainEqual(['eq', 'id', 'x1']);
-    expect(llamadas[1].metodos.find((m) => m[0] === 'insert')?.[1]).toEqual([{ version_id: 'v-1', desde_monto: 1000, hasta_monto: null, pct: 9, sustraendo: 30, nota: null }]);
+    expect(llamadas.flatMap((l) => l.metodos).find((m) => m[0] === 'insert')?.[1]).toEqual([{ version_id: 'v-1', desde_monto: 1000, hasta_monto: null, pct: 9, sustraendo: 30, nota: null }]);
     cola.push({ data: [], error: null });
     await expect(quitarTramo('x1')).rejects.toThrow('sin publicar');
   });
@@ -156,8 +156,8 @@ describe('registrar: con R7 usa la regla vigente; sin R7, el cálculo de hoy int
     expect(rpc).not.toHaveBeenCalled();
     cola.push({ data: [], error: null });
     cola.push({ data: { id: 'x', rol: 'practicada', tipo: 'IVA', estado: 'registrada', monto: 120 }, error: null });
-    await registrarRetencion(nueva({ regla }), CONFIG_RETENCION_DEFECTO);
-    const ins = llamadas[1].metodos.find((m) => m[0] === 'insert')?.[1] as Record<string, unknown>;
+    await registrarRetencion(nueva({ regla }), { ...CONFIG_RETENCION_DEFECTO, esAgenteRetencionIva: true });
+    const ins = llamadas.flatMap((l) => l.metodos).find((m) => m[0] === 'insert')?.[1] as Record<string, unknown>;
     expect(ins.monto).toBe(120);
     expect('regla_id' in ins).toBe(false);
     expect('foto' in ins).toBe(false);
@@ -167,8 +167,8 @@ describe('registrar: con R7 usa la regla vigente; sin R7, el cálculo de hoy int
     tablas = new Set(['retencion_reglas']);
     cola.push({ data: [], error: null });
     cola.push({ data: { id: 'x', rol: 'practicada', tipo: 'IVA', estado: 'registrada', monto: 120 }, error: null });
-    await registrarRetencion(nueva({ regla }), CONFIG_RETENCION_DEFECTO);
-    const ins = llamadas[1].metodos.find((m) => m[0] === 'insert')?.[1] as Record<string, unknown>;
+    await registrarRetencion(nueva({ regla }), { ...CONFIG_RETENCION_DEFECTO, esAgenteRetencionIva: true });
+    const ins = llamadas.flatMap((l) => l.metodos).find((m) => m[0] === 'insert')?.[1] as Record<string, unknown>;
     expect(ins).toMatchObject({ regla_id: 'r-1', foto: { pasos: [] } });
   });
 

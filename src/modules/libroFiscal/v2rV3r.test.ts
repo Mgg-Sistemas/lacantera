@@ -21,7 +21,8 @@ function consulta(tabla: string) {
 vi.mock('@/shared/lib/supabase', () => ({ supabase: { from: (t: string) => consulta(t), rpc: (...a: unknown[]) => rpc(...a) } }));
 // Solo la tabla de impuestos (R2) y la de períodos (V3R) «existen»; R3 no.
 vi.mock('./disponibilidad', () => ({
-  tablaDisponible: async (t: string) => hayTablas && (t === 'retencion_impuestos' || t === 'retencion_periodos'),
+  tablaDisponible: async (t: string) => t === 'retenciones' || (hayTablas && (t === 'retencion_impuestos' || t === 'retencion_periodos')),
+  r3Disponible: async () => false,
   r2Disponible: async () => hayTablas,
   v2rDisponible: async () => true,
 }));

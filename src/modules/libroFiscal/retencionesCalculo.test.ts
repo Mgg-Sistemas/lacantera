@@ -26,10 +26,10 @@ describe('quién retiene · dos marcas separadas (D2)', () => {
     expect(r.explicacion).toContain('no está marcada como agente de retención de IVA');
   });
 
-  it('el valor por defecto es agente sí y especial no: retiene el IVA', () => {
-    expect(CONFIG_RETENCION_DEFECTO.esAgenteRetencionIva).toBe(true);
+  it('La Cantera inicia sin régimen de agente de IVA hasta que se configure', () => {
+    expect(CONFIG_RETENCION_DEFECTO.esAgenteRetencionIva).toBe(false);
     expect(CONFIG_RETENCION_DEFECTO.esContribuyenteEspecial).toBe(false);
-    expect(calcularRetencionIva({ baseImponible: 1000, ivaFactura: 160 }, CONFIG_RETENCION_DEFECTO).montoRetenido).toBe(120);
+    expect(calcularRetencionIva({ baseImponible: 1000, ivaFactura: 160 }, CONFIG_RETENCION_DEFECTO).montoRetenido).toBe(0);
   });
 
   it('el especial retiene IVA aunque la casilla de agente esté apagada', () => {
@@ -38,7 +38,7 @@ describe('quién retiene · dos marcas separadas (D2)', () => {
   });
 
   it('el agente practica IVA pero no IGTF; el especial practica los dos', () => {
-    expect(puedePracticar('iva', CONFIG_RETENCION_DEFECTO)).toBe(true);
+    expect(puedePracticar('iva', { ...CONFIG_RETENCION_DEFECTO, esAgenteRetencionIva: true })).toBe(true);
     expect(puedePracticar('igtf', CONFIG_RETENCION_DEFECTO)).toBe(false);
     expect(puedePracticar('igtf', especial)).toBe(true);
     expect(motivoNoPuedePracticar('igtf', CONFIG_RETENCION_DEFECTO)).toContain('contribuyente especial');
