@@ -80,6 +80,7 @@ import { dolares, enteros, fecha as fmtFecha } from '@/lib/formato'
 import { cn } from '@/lib/cn'
 import { DetalleEquipoModal } from './DetalleEquipoModal'
 import { PestanaSemanal } from './PestanaSemanal'
+import { PestanaControlPagos } from './PestanaControlPagos'
 
 /** Un número que puede no saberse. El guion es la respuesta, no un hueco. */
 function Cifra({ valor, comoDinero = false }: { valor: string | null; comoDinero?: boolean }) {
@@ -87,7 +88,7 @@ function Cifra({ valor, comoDinero = false }: { valor: string | null; comoDinero
   return <>{comoDinero ? dolares(valor) : enteros(valor)}</>
 }
 
-type PestanaPrincipal = 'dia' | 'semanal' | 'pago'
+type PestanaPrincipal = 'dia' | 'semanal' | 'pago' | 'control_pagos'
 
 export function Viajes() {
   const [pestana, setPestana] = useState<PestanaPrincipal>('dia')
@@ -112,6 +113,7 @@ export function Viajes() {
             { id: 'dia', etiqueta: 'Acarreos del día' },
             { id: 'semanal', etiqueta: 'Reporte semanal' },
             { id: 'pago', etiqueta: 'Registro de pago' },
+            { id: 'control_pagos', etiqueta: 'Control de pagos' },
           ] as const
         ).map((p) => (
           <button
@@ -135,8 +137,10 @@ export function Viajes() {
         <PestanaDia />
       ) : pestana === 'semanal' ? (
         <PestanaSemanal />
-      ) : (
+      ) : pestana === 'pago' ? (
         <PestanaPago />
+      ) : (
+        <PestanaControlPagos />
       )}
     </>
   )

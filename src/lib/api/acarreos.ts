@@ -129,6 +129,13 @@ export interface AcarreoDia {
   rechazados: number
   vacios: number
   parciales: number
+  viajes_pagados?: number
+  viajes_pendientes_pago?: number
+  monto_pagado_usd?: string | null
+  monto_pendiente_usd?: string | null
+  ultimo_pago_en?: string | null
+  pago_referencia?: string | null
+  pagado_por_nombre?: string | null
 }
 
 export interface EquipoEnOperacion {
@@ -808,6 +815,38 @@ export function useAcarreosDeEquipoEntre(
       return desenvolver<Acarreo[]>(
         await q.order('fecha', { ascending: false }).order('tramo_dice').order('secuencia'),
       )
+    },
+  })
+}
+
+export interface ParametrosMarcarPagado {
+  desde: string
+  hasta: string
+  pagado: boolean
+  transportista?: string | null
+  vehiculoId?: number | null
+  maquinaId?: number | null
+  rutaId?: number | null
+  referencia?: string | null
+}
+
+/** Marca o desmarca viajes aprobados como pagados (una fila o un lote filtrado). */
+export function useMarcarAcarreosPagados() {
+  const qc = useQueryClient()
+  return useMutation({
+    mutationFn: (p: ParametrosMarcarPagado) =>
+      rpc<number>('marcar_acarreos_pagados', {
+        p_desde: p.desde,
+        p_hasta: p.hasta,
+        p_pagado: p.pagado,
+        p_transportista: p.transportista ?? null,
+        p_vehiculo_id: p.vehiculoId ?? null,
+        p_maquina_id: p.maquinaId ?? null,
+        p_ruta_id: p.rutaId ?? null,
+        p_referencia: p.referencia?.trim() || null,
+      }),
+    onSuccess: () => {
+      void qc.invalidateQueries({ queryKey: ['acarreos'] })
     },
   })
 }
