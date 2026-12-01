@@ -88,7 +88,7 @@ export async function rpc<T = unknown>(
   const { data, error } = await supabase.rpc(nombre, args)
   if (error) {
     contarElFallo(nombre, args, error)
-    throw new Error(traducir(error))
+    throw new Error(traducir(error), { cause: error })
   }
   return data as T
 }

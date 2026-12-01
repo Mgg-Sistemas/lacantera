@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import { Modal } from '@/components/ui/Modal'
 import { Button } from '@/components/ui/Button'
 import { Chip } from '@/components/ui/Chip'
@@ -7,8 +7,6 @@ import { Select } from '@/components/ui/Select'
 import { SelectBuscable } from '@/components/ui/SelectBuscable'
 import { Textarea } from '@/components/ui/Textarea'
 import { cn } from '@/lib/cn'
-import { supabase } from '@/lib/supabase'
-import { desenvolver } from '@/lib/api/rpc'
 import { useArticulos, useCategoriasDeArticulo, useUnidades } from '@/lib/api/catalogo'
 import {
   borrarArchivosRecepcion,
@@ -149,6 +147,9 @@ export function FormularioRecepcion({
   const [docTipo, setDocTipo] = useState<'factura' | 'nota_entrega'>('factura')
   const [error, setError] = useState<string | null>(null)
   const [guardando, setGuardando] = useState(false)
+  const [confirmacionPendiente, setConfirmacionPendiente] = useState(false)
+  const enviando = useRef(false)
+  const intento = useRef<{ datos: DatosRecepcion; rutas: string[] } | null>(null)
 
   const previas = useMemo(() => fotos.map((f) => URL.createObjectURL(f)), [fotos])
   useEffect(() => () => previas.forEach((u) => URL.revokeObjectURL(u)), [previas])
@@ -228,54 +229,60 @@ export function FormularioRecepcion({
   }
 
   async function confirmar() {
+    if (enviando.current) return
     setError(null)
-    const e = validar()
+    const e = intento.current ? null : validar()
     if (e) {
       setError(e)
       return
     }
+    enviando.current = true
     setGuardando(true)
     const subidos: ArchivoSubido[] = []
     try {
-      const fotosSub: ArchivoSubido[] = []
-      for (const f of fotos) {
-        const s = await subirArchivoRecepcion(o.id, 'foto', f)
-        subidos.push(s)
-        fotosSub.push(s)
+      if (!intento.current) {
+        const fotosSub: ArchivoSubido[] = []
+        for (const f of fotos) {
+          const s = await subirArchivoRecepcion(o.id, 'foto', f)
+          subidos.push(s)
+          fotosSub.push(s)
+        }
+        let doc: DatosRecepcion['documento'] = null
+        if (documento) {
+          const s = await subirArchivoRecepcion(o.id, 'documento', documento)
+          subidos.push(s)
+          doc = { ...s, tipo: docTipo }
+        }
+        const datos: DatosRecepcion = {
+          solicitud_id: crypto.randomUUID(),
+          renglones: pendientes.map((it) => {
+            const f = filas[it.sku]
+            const mr = normMarca(f.marca)
+            const rec = Math.max(0, recDe(f))
+            const resto = rec < faltaDe(it) - 0.0001
+            return {
+              sku: it.sku,
+              cantidad: rec,
+              motivo: resto && f.motivo ? f.motivo : undefined,
+              nota_motivo: resto ? f.notaMotivo.trim() || null : null,
+              marca_recibida: mr || null,
+              nota_marca: mr && mr !== normMarca(it.marca) ? f.notaMarca.trim() || null : null,
+              sin_inventario: f.sinInv || undefined,
+              ficha: fichaDe(it, f),
+            }
+          }),
+          nota: nota.trim() || null,
+          sin_inventario: sinInventario,
+          cerrar: cerrar && quedaFaltando && !conDevolucion,
+          fotos: fotosSub,
+          documento: doc,
+        }
+        intento.current = { datos, rutas: subidos.map((s) => s.path) }
       }
-      let doc: DatosRecepcion['documento'] = null
-      if (documento) {
-        const s = await subirArchivoRecepcion(o.id, 'documento', documento)
-        subidos.push(s)
-        doc = { ...s, tipo: docTipo }
-      }
-      const datos: DatosRecepcion = {
-        renglones: pendientes.map((it) => {
-          const f = filas[it.sku]
-          const mr = normMarca(f.marca)
-          const rec = Math.max(0, recDe(f))
-          const resto = rec < faltaDe(it) - 0.0001
-          return {
-            sku: it.sku,
-            cantidad: rec,
-            motivo: resto && f.motivo ? f.motivo : undefined,
-            nota_motivo: resto ? f.notaMotivo.trim() || null : null,
-            marca_recibida: mr || null,
-            nota_marca: mr && mr !== normMarca(it.marca) ? f.notaMarca.trim() || null : null,
-            sin_inventario: f.sinInv || undefined,
-            ficha: fichaDe(it, f),
-          }
-        }),
-        nota: nota.trim() || null,
-        sin_inventario: sinInventario,
-        cerrar: cerrar && quedaFaltando && !conDevolucion,
-        fotos: fotosSub,
-        documento: doc,
-      }
-      const r = await recibir.mutateAsync({ id: o.id, datos })
-      const recepcion = desenvolver<Recepcion>(
-        await supabase.from('compras_recepciones').select('*').eq('id', r.recepcion_id).single(),
-      )
+      const r = await recibir.mutateAsync({ id: o.id, datos: intento.current.datos })
+      intento.current = null
+      subidos.length = 0
+      setConfirmacionPendiente(false)
       if (r.devoluciones) {
         toast(`${r.devoluciones} producto(s) para cambiar o devolver: Compras decide qué hacer`, 'info')
       }
@@ -289,10 +296,23 @@ export function FormularioRecepcion({
               : `Mercancía recibida · ${ocCodigo} · stock actualizado`,
         'success',
       )
-      onHecho({ recepcion, estado: r.estado, cerrada: r.cerrada, completa: r.completa })
+      onHecho({ recepcion: r.recepcion, estado: r.estado, cerrada: r.cerrada, completa: r.completa })
     } catch (err) {
-      if (subidos.length) void borrarArchivosRecepcion(subidos.map((s) => s.path))
-      setError(mensajeDe(err, 'No se pudo registrar la recepción'))
+      const causa = err instanceof Error ? err.cause : null
+      const codigo = causa && typeof causa === 'object' && 'code' in causa ? causa.code : ''
+      const rechazo = typeof codigo === 'string' && /^(22|23|28|42|55|P0)[0-9A-Z]{3}$/.test(codigo)
+      if (!intento.current || rechazo) {
+        const rutas = intento.current?.rutas ?? subidos.map((s) => s.path)
+        if (rutas.length) void borrarArchivosRecepcion(rutas)
+        intento.current = null
+        setConfirmacionPendiente(false)
+        setError(mensajeDe(err, 'No se pudo registrar la recepción'))
+      } else {
+        setConfirmacionPendiente(true)
+        setError('No se pudo confirmar la respuesta. Reintenta el mismo envío para consultar su resultado.')
+      }
+    } finally {
+      enviando.current = false
       setGuardando(false)
     }
   }
@@ -759,9 +779,9 @@ export function FormularioRecepcion({
         <div className="text-ink/60 text-sm">
           {proveedor ?? '—'} · entra a <strong>{ETIQUETA_ALMACEN}</strong>
         </div>
-        {cuerpo}
+        <fieldset className="min-w-0" disabled={guardando || confirmacionPendiente}>{cuerpo}</fieldset>
         <Button block size="lg" disabled={guardando} onClick={() => void confirmar()}>
-          {guardando ? 'Recibiendo…' : `✓ Recepcionar en ${ETIQUETA_ALMACEN}`}
+          {guardando ? 'Recibiendo…' : confirmacionPendiente ? 'Reintentar confirmación' : `✓ Recepcionar en ${ETIQUETA_ALMACEN}`}
         </Button>
         <Button block variant="ghost" disabled={guardando} onClick={onCancel}>
           ← Otra orden
@@ -782,7 +802,7 @@ export function FormularioRecepcion({
             Cancelar
           </Button>
           <Button onClick={() => void confirmar()} disabled={guardando}>
-            {guardando ? 'Guardando…' : '📦 Confirmar recepción'}
+            {guardando ? 'Guardando…' : confirmacionPendiente ? 'Reintentar confirmación' : '📦 Confirmar recepción'}
           </Button>
         </>
       }
@@ -792,7 +812,7 @@ export function FormularioRecepcion({
           <Chip tone="warning">Recepción parcial · ya se recibió {money(o.recibido_total)}</Chip>
         </div>
       ) : null}
-      {cuerpo}
+      <fieldset className="min-w-0" disabled={guardando || confirmacionPendiente}>{cuerpo}</fieldset>
     </Modal>
   )
 }

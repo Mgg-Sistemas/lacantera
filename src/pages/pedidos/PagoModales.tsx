@@ -273,6 +273,7 @@ export function MarcarPagadaModal({
         </>
       }
     >
+      <p className="text-ink/65 mb-2 text-sm">Compras registra este pago sin descontar saldos de caja.</p>
       {directo ? (
         <p className="text-ink/65 mb-3 text-sm">
           Registrá el pago del servicio: la fecha, la referencia y el monto; el comprobante se puede subir o no. Al guardar, el

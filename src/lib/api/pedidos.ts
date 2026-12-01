@@ -1326,6 +1326,7 @@ export type FichaRecepcion =
 export type DocumentoSubido = ArchivoSubido & { tipo: 'factura' | 'nota_entrega' }
 
 export interface DatosRecepcion {
+  solicitud_id: string
   renglones: Array<{
     sku: string
     cantidad: number
@@ -1349,6 +1350,7 @@ export interface ResultadoRecepcion {
   id: number
   estado: EstadoOrden
   recepcion_id: number
+  recepcion: Recepcion
   codigo: string
   numero: number
   completa: boolean
@@ -1364,8 +1366,8 @@ export function useRecibirOrden() {
   return useMutation({
     mutationFn: (d: { id: number; datos: DatosRecepcion }) =>
       rpc<ResultadoRecepcion>('compras_recibir_orden', { p_id: d.id, p_datos: d.datos }),
+    onSettled: () => void qc.invalidateQueries({ queryKey: ['pedidos'] }),
     onSuccess: () => {
-      void qc.invalidateQueries({ queryKey: ['pedidos'] })
       // Entró al inventario de ALM-GEN, y quizá una ficha nueva al catálogo.
       for (const k of ['existencias', 'existencias-totales', 'movimientos', 'articulos', 'compras-devoluciones']) {
         void qc.invalidateQueries({ queryKey: [k] })
