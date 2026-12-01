@@ -23,7 +23,10 @@ import {
   type Orden,
   type ServicioDirecto,
 } from '@/lib/api/pedidos'
-import { ESTADOS, coincide, etiquetaEstado, fechaHoraVE, fmtCant, money, sinTildes, solicitaDe } from '@/lib/pedidos'
+import {
+  ESTADOS, agruparOcPorSolicitud, coincide, etiquetaEstado, fechaHoraVE, fmtCant,
+  money, sinTildes, solicitaDe, solicitudConComprasCerradas,
+} from '@/lib/pedidos'
 import { labelCondicionPago } from '@/lib/ofertas'
 import { abrirArchivoPago, abrirArchivoRecepcion, nombreMetodoPago } from '@/lib/pagos'
 import { ESTADO_SD } from '@/lib/servicios'
@@ -72,10 +75,10 @@ const FECHA_CAMPOS: { value: FechaCampo; label: string }[] = [
 ]
 
 /** Una fila del histórico: una orden (SP/SV/OC) o un servicio directo. */
-type Fila = { tipo: 'orden'; orden: Orden } | { tipo: 'sd'; sd: ServicioDirecto }
+type Fila = { tipo: 'orden'; orden: Orden; solicitudCerrada: boolean } | { tipo: 'sd'; sd: ServicioDirecto }
 
 /** El chip del servicio directo va junto a los estados. */
-type ChipEstado = EstadoOrden | 'servicio_directo'
+type ChipEstado = EstadoOrden | 'servicio_directo' | 'solicitud_cerrada'
 
 const chipCls = (activo: boolean, peligro = false) =>
   cn(
@@ -203,6 +206,7 @@ function HistoricoPedidos() {
   const extra = estadoUrl && !CERRADOS.includes(estadoUrl) ? estadoUrl : null
   const chips: { value: ChipEstado; label: string }[] = [
     ...(extra ? [{ value: extra as ChipEstado, label: `${ESTADOS[extra].label} (en curso)` }] : []),
+    { value: 'solicitud_cerrada', label: 'SP con compras cerradas' },
     ...CERRADOS.map((e) => ({ value: e as ChipEstado, label: ESTADOS[e].label })),
   ]
 
@@ -231,9 +235,14 @@ function HistoricoPedidos() {
   }, [proveedoresQ.data])
 
   const filas = useMemo<Fila[]>(() => {
+    const ordenes = pedidos.data ?? []
+    const hijas = agruparOcPorSolicitud(ordenes)
     const visibles = new Set<EstadoOrden>([...CERRADOS, ...(extra ? [extra] : [])])
     return [
-      ...(pedidos.data ?? []).filter((o) => visibles.has(o.estado)).map((o) => ({ tipo: 'orden' as const, orden: o })),
+      ...ordenes.flatMap((o): Fila[] => {
+        const solicitudCerrada = solicitudConComprasCerradas(o, hijas.get(o.id))
+        return visibles.has(o.estado) || solicitudCerrada ? [{ tipo: 'orden', orden: o, solicitudCerrada }] : []
+      }),
       ...(directos.data ?? []).filter((s) => s.estado === 'finalizada').map((s) => ({ tipo: 'sd' as const, sd: s })),
     ]
   }, [pedidos.data, directos.data, extra])
@@ -252,7 +261,8 @@ function HistoricoPedidos() {
     const rows = filas.filter((f) => {
       if (estadosSel.size) {
         const clave: ChipEstado = f.tipo === 'orden' ? f.orden.estado : 'servicio_directo'
-        if (!estadosSel.has(clave)) return false
+        const coincideCierre = f.tipo === 'orden' && f.solicitudCerrada && estadosSel.has('solicitud_cerrada')
+        if (!estadosSel.has(clave) && !coincideCierre) return false
       }
       if (creador && creadorDe(f).id !== creador) return false
       if (desde || hasta) {
@@ -446,7 +456,7 @@ function HistoricoPedidos() {
           <table className="w-full min-w-[1080px] text-sm">
             <thead className="text-ink/55 border-hairline border-b text-left text-xs">
               <tr>
-                <th className="px-4 py-2.5 font-medium">OP</th>
+                <th className="px-4 py-2.5 font-medium">SP</th>
                 <th className="px-4 py-2.5 font-medium">OC</th>
                 <th className="px-4 py-2.5 font-medium">Solicitante</th>
                 <th className="px-4 py-2.5 font-medium">Proveedor</th>
@@ -474,7 +484,7 @@ function HistoricoPedidos() {
                     <td className="px-4 py-2.5">{proveedor(f.orden.proveedor_id) ?? '—'}</td>
                     <td className="px-4 py-2.5 text-right font-mono">{money(f.orden.total)}</td>
                     <td className="px-4 py-2.5">
-                      <EstadoBadge estado={f.orden.estado} />
+                      {f.solicitudCerrada ? <Chip tone="neutral">Compras cerradas</Chip> : <EstadoBadge estado={f.orden.estado} />}
                     </td>
                     <td className="text-ink/55 px-4 py-2.5 text-xs">{fechaHoraVE(f.orden.creado_en)}</td>
                     <td className="text-ink/55 px-4 py-2.5 text-xs">{f.orden.oc_creada_en ? fechaHoraVE(f.orden.oc_creada_en) : '—'}</td>

@@ -86,7 +86,7 @@ export function OfertasComparativa({
   // MGG «reelegible»: una sub-OC que se reabrió y quedó sin proveedor.
   const hijaSinProveedor = esHija && !orden.proveedor_id && orden.estado === 'aprobada'
   const puedeDecidir = canDecidir && enEtapaOc && ofertas.length >= MIN_OFERTAS
-  const puedeAgregar = canDecidir && enEtapaOc && ofertas.length < MAX_OFERTAS
+  const puedeAgregar = canDecidir && enEtapaOc && !cargando && ofertas.length < MAX_OFERTAS
 
   const { tasas } = useTasasCotizacion(ofertas.some((o) => o.detalle?.tasa_tipo === 'USDT'))
   const statsMap = useMemo(() => new Map(stats.map((s) => [s.proveedor_id, s])), [stats])

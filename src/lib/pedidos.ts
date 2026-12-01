@@ -48,6 +48,25 @@ export const ESTADOS: Record<EstadoOrden, { label: string; tono: TonoEstado }> =
 export const etiquetaEstado = (e: string | null | undefined): string =>
   (e && ESTADOS[e as EstadoOrden]?.label) || e || '—'
 
+/** Una SP repartida se archiva cuando todas sus OC han terminado. */
+export function solicitudConComprasCerradas(orden: Orden, hijas: Orden[] = []): boolean {
+  return !orden.parent_orden_id && orden.clase !== 'servicio' && orden.estado === 'asignada' &&
+    hijas.length > 0 && hijas.every((h) => ESTADOS_OC_CERRADOS.has(h.estado))
+}
+
+const ESTADOS_OC_CERRADOS = new Set<EstadoOrden>(['finalizada', 'cancelada', 'anulada', 'desistida_proveedor'])
+
+export function agruparOcPorSolicitud(ordenes: Orden[]) {
+  const hijas = new Map<number, Orden[]>()
+  for (const orden of ordenes) {
+    if (!orden.parent_orden_id) continue
+    const grupo = hijas.get(orden.parent_orden_id)
+    if (grupo) grupo.push(orden)
+    else hijas.set(orden.parent_orden_id, [orden])
+  }
+  return hijas
+}
+
 /** Pestaña SP con el flujo de almacén (MGG `KANBAN_COLS_PEDIDOS_ALMACEN`). */
 export const KANBAN_COLS_PEDIDOS: { key: EstadoOrden; label: string }[] = [
   { key: 'revision_almacen', label: 'En revisión de almacén' },

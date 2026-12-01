@@ -631,9 +631,9 @@ export function OrdenDetailModal({
         <Button
           variant="ghost"
           onClick={() => void armarPdf(`Solicitud de Pedido ${o.codigo}`, () => armarSolicitudPedidoPdf(o, empresaDelPapel(empresa)))}
-          title="Descargar la Orden de Pedido en PDF"
+          title="Descargar la Solicitud de Pedido en PDF"
         >
-          ↓ PDF de la OP
+          ↓ PDF de la SP
         </Button>
       ) : null}
       {!etapaDeSolicitud ? null : !esServicio ? (
@@ -886,9 +886,9 @@ export function OrdenDetailModal({
         <Button
           className="bg-success hover:bg-success hover:brightness-95"
           onClick={onApprove}
-          title="Aprobar la Orden de Pedido"
+          title={esServicio ? 'Aprobar la Solicitud de Servicio' : 'Aprobar la Solicitud de Pedido'}
         >
-          Aprobar Orden de Pedido
+          {esServicio ? 'Aprobar Solicitud de Servicio' : 'Aprobar Solicitud de Pedido'}
         </Button>
       ) : null}
       <Button variant="ghost" onClick={onClose}>
@@ -934,9 +934,15 @@ export function OrdenDetailModal({
 
         {enRevisionAlmacen ? (
           <div className="border-info bg-canvas mb-3 rounded-[6px] border px-3 py-2 text-sm font-semibold">
-            ⏳ En revisión de almacén ({textoEstadoSedes(o)}): Compras la recibe cuando todos los almacenes confirmen.
+            ⏳ En revisión de almacén ({textoEstadoSedes(o)}): Compras la recibe cuando confirme el Almacén General.
             <div className="text-ink/55 text-xs font-normal">📍 Se necesita en Almacén General</div>
           </div>
+        ) : null}
+
+        {permisos.compras && !esServicio && isPendiente ? (
+          <p className="border-warning bg-canvas text-ink/75 mb-3 rounded-[6px] border px-3 py-2 text-sm">
+            Pendiente de aprobación. Las ofertas se podrán cargar cuando se apruebe esta Solicitud de Pedido.
+          </p>
         ) : null}
 
         {revisadaAlmacen ? (
@@ -1364,7 +1370,13 @@ export function OrdenDetailModal({
           </Card>
         ) : null}
 
-        {veOfertas ? (
+        {veOfertas && ofertasQ.isError ? (
+          <p role="alert" className="text-danger mt-5 text-sm">
+            {mensajeDe(ofertasQ.error, 'No se pudieron cargar las ofertas.')}
+            <Button size="sm" variant="ghost" onClick={() => void ofertasQ.refetch()}>Reintentar</Button>
+          </p>
+        ) : null}
+        {veOfertas && !ofertasQ.isError ? (
           <OfertasComparativa
             orden={o}
             madre={madre}

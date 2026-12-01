@@ -24,6 +24,8 @@ import {
   ACENTO_COLUMNA,
   ESTADOS_FASES_SP,
   KANBAN_COLS_OC,
+  agruparOcPorSolicitud,
+  solicitudConComprasCerradas,
   KANBAN_COLS_PEDIDOS,
   KANBAN_COLS_SERVICIO,
   TOPE_COLUMNA_OC,
@@ -151,31 +153,6 @@ type ModalKind =
   | { kind: 'approve'; orden: Orden }
   | { kind: 'cancel'; orden: Orden }
 
-/*
-  En qué columna del Kanban cae cada estado. La SP «Repartida entre
-  proveedores» (`asignada`: todas sus líneas ya están en OC hijas) no tiene
-  columna propia y se perdía del tablero (la dueña, 09/11/2026: «no la
-  ubico»). En «✉ Solicitud de Pedido» va con las aprobadas, nombrando sus OC;
-  en «🧾 Órdenes de Compra» la representan sus hijas, cada una en su columna.
-*/
-/*
-  01/12/2026 (la dueña): «cuando se elija la cotización que ya no se muestren
-  más en aprobada». La SP repartida va a su propia columna «Cotización
-  elegida» mientras alguna de sus OC sigue en curso, y desaparece del tablero
-  de solicitudes cuando todas terminaron (finalizadas, anuladas o desistidas):
-  ahí ya la representan sus OC en sus columnas.
-*/
-const ESTADOS_OC_CERRADOS = new Set<EstadoOrden>(['finalizada', 'cancelada', 'anulada', 'desistida_proveedor'])
-
-const columnaDe = (scope: Scope, o: Orden, hijas: Orden[] | undefined): EstadoOrden | null => {
-  if (scope === 'pedidos' && o.estado === 'asignada') {
-    const lista = hijas ?? []
-    if (lista.length > 0 && lista.every((h) => ESTADOS_OC_CERRADOS.has(h.estado))) return null
-    return 'asignada'
-  }
-  return o.estado
-}
-
 const ACENTO: Record<TonoEstado, string> = {
   info: 'bg-info',
   success: 'bg-success',
@@ -270,21 +247,13 @@ function Pagina({ permisos, pedidos }: { permisos: PermisosPedidos; pedidos: Ret
 
   // Las OC hijas de cada SP repartida entre proveedores (la madre las nombra en
   // su tarjeta y el buscador la encuentra por sus códigos).
-  const hijasDe = useMemo(() => {
-    const m = new Map<number, Orden[]>()
-    for (const o of ordenes) {
-      if (!o.parent_orden_id) continue
-      const l = m.get(o.parent_orden_id)
-      if (l) l.push(o)
-      else m.set(o.parent_orden_id, [o])
-    }
-    return m
-  }, [ordenes])
+  const hijasDe = useMemo(() => agruparOcPorSolicitud(ordenes), [ordenes])
 
   const filteredOrdenes = useMemo(
     () =>
       ordenesDePestana.filter(
         (o) =>
+          !(scope === 'pedidos' && !soloSolicitud && solicitudConComprasCerradas(o, hijasDe.get(o.id))) &&
           !(filterEstado && o.estado !== filterEstado) &&
           !(filterCreador && o.creado_por !== filterCreador) &&
           coincide(
@@ -294,10 +263,9 @@ function Pagina({ permisos, pedidos }: { permisos: PermisosPedidos; pedidos: Ret
             (hijasDe.get(o.id) ?? []).flatMap((h) => [h.codigo, h.oc_codigo, nombreProveedor(h.proveedor_id)]),
           ),
       ),
-    [ordenesDePestana, filterEstado, filterCreador, filterText, nombreProveedor, hijasDe],
+    [ordenesDePestana, filterEstado, filterCreador, filterText, nombreProveedor, hijasDe, scope, soloSolicitud],
   )
 
-  const columna = useCallback((o: Orden) => columnaDe(scope, o, hijasDe.get(o.id)), [scope, hijasDe])
   const columnas = scope === 'oc' ? KANBAN_COLS_OC : scope === 'servicio' ? KANBAN_COLS_SERVICIO : KANBAN_COLS_PEDIDOS
   const kanbanCols =
     filterEstado && columnas.some((c) => c.key === filterEstado)
@@ -568,7 +536,6 @@ function Pagina({ permisos, pedidos }: { permisos: PermisosPedidos; pedidos: Ret
               <KanbanBoard
               ordenes={filteredOrdenes}
               cols={kanbanCols}
-              columna={columna}
               hijasDe={hijasDe}
               // El Histórico es de Compras: quien solo pide ve todas las suyas.
               tope={permisos.compras ? TOPE_COLUMNA_OC : null}
@@ -659,7 +626,7 @@ function Pagina({ permisos, pedidos }: { permisos: PermisosPedidos; pedidos: Ret
 
       {modal.kind === 'approve' && permisos.aprueba_op ? (
         <ConfirmDialog
-          title="Aprobar orden"
+          title={modal.orden.clase === 'servicio' ? 'Aprobar Solicitud de Servicio' : 'Aprobar Solicitud de Pedido'}
           message={`Aprobar ${modal.orden.codigo} por ${money(modal.orden.total)}.`}
           confirmText="Aprobar"
           success
@@ -668,7 +635,7 @@ function Pagina({ permisos, pedidos }: { permisos: PermisosPedidos; pedidos: Ret
           onConfirm={async () => {
             try {
               await aprobar.mutateAsync(modal.orden.id)
-              toast(`Orden aprobada: ${modal.orden.codigo}`, 'success')
+              toast(`Solicitud aprobada: ${modal.orden.codigo}`, 'success')
               setModal({ kind: 'none' })
             } catch (e) {
               toast(mensajeDe(e, 'Error al aprobar'), 'error')
@@ -892,7 +859,7 @@ function OrdenesTable({
                   <Button
                     size="sm"
                     variant="ghost"
-                    title={o.oc_codigo ? 'PDF de la OC' : 'PDF de la Orden de Pedido'}
+                    title={o.oc_codigo ? 'PDF de la OC' : 'PDF de la Solicitud de Pedido'}
                     onClick={() => onView(o.id, 'pdf')}
                   >
                     📄 PDF
@@ -922,7 +889,6 @@ function OrdenesTable({
 function KanbanBoard({
   ordenes,
   cols,
-  columna,
   hijasDe,
   tope,
   proveedor,
@@ -933,8 +899,6 @@ function KanbanBoard({
 }: {
   ordenes: Orden[]
   cols: { key: EstadoOrden; label: string }[]
-  /** La columna de cada orden (null = no se muestra en este tablero). */
-  columna: (orden: Orden) => EstadoOrden | null
   hijasDe: Map<number, Orden[]>
   /** 10 tarjetas por columna, con scroll; las demás, en el Histórico (la dueña, 10/11/2026). */
   tope: number | null
@@ -948,11 +912,10 @@ function KanbanBoard({
     const map = new Map<EstadoOrden, Orden[]>()
     cols.forEach((c) => map.set(c.key, []))
     ordenes.forEach((o) => {
-      const col = columna(o)
-      if (col) map.get(col)?.push(o)
+      map.get(o.estado)?.push(o)
     })
     return map
-  }, [ordenes, cols, columna])
+  }, [ordenes, cols])
 
   return (
     <div className="-mx-1 flex gap-3 overflow-x-auto px-1 pb-3">
