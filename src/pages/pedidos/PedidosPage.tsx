@@ -40,7 +40,7 @@ import {
   textoNoPago,
   type TonoEstado,
 } from '@/lib/pedidos'
-import { desglosarOc, infoModalidad, resolverTasaOrden, type MapaTasasCotizacion } from '@/lib/ofertas'
+import { desglosarOc, infoModalidad, moneyBs, resolverTasaOrden, type MapaTasasCotizacion } from '@/lib/ofertas'
 import { useTasasCotizacion } from '@/lib/tasasCotizacion'
 import { esCredito, nombreMetodoPago, montoAPagar, saldoCredito, totalRetenciones } from '@/lib/pagos'
 import { mensajeDe, toast } from '@/lib/avisosFlotantes'
@@ -1087,6 +1087,22 @@ const KanbanCard = memo(function KanbanCard({
         📦 Recepción parcial · {prog.completos}/{prog.total} completos · {money(orden.recibido_total)}
       </span>
     ) : null
+  /*
+    01/12/2026: la SP repartida no lleva precio propio —lo llevan sus OC—, así
+    que su tarjeta decía $0,00 aunque ya se hubiera elegido cotización. Si la
+    solicitud no tiene total, se muestra la suma de sus OC vigentes (las
+    anuladas, canceladas o desistidas no cuentan), con su Bs a la tasa de cada OC.
+  */
+  const hijasVigentes = (hijas ?? []).filter((h) => !['anulada', 'cancelada', 'desistida_proveedor'].includes(h.estado))
+  const totalPropio = Number(orden.total) || 0
+  const totalDeHijas = hijasVigentes.reduce((s, h) => s + (Number(h.total) || 0), 0)
+  const usaHijas = totalPropio <= 0 && totalDeHijas > 0
+  const bsDeHijas = usaHijas
+    ? hijasVigentes.reduce((s, h) => {
+        const t = resolverTasaOrden(h, null, tasas).tasaBs
+        return s + (t > 0 ? (Number(h.total) || 0) * t : 0)
+      }, 0)
+    : 0
   return (
     <div
       role="button"
@@ -1206,15 +1222,31 @@ const KanbanCard = memo(function KanbanCard({
       {recepcion ? <div className="mt-1 text-[11px]">{recepcion}</div> : null}
       <div className="mt-2 flex items-end justify-between gap-2">
         <div>
-          <div className={cn('font-mono font-semibold', !cuadra && 'text-warning')} title={cuadra ? undefined : 'El total no cuadra con sus partes'}>
-            {cuadra ? '' : '⚠ '}
-            {orden.modalidad_pago === 'usd' ? money(orden.total) : tr.enDivisa(orden.total)}
-          </div>
-          {Number(orden.total) > 0 && tr.tasaBs > 0 ? (
-            <div className="text-royal-700 dark:text-royal-300 font-mono text-[11px] font-semibold">
-              {tr.enBs(orden.total)}
-            </div>
-          ) : null}
+          {usaHijas ? (
+            <>
+              <div className="text-ink/50 text-[10px] font-medium tracking-wide uppercase">
+                Cotizado en {hijasVigentes.length === 1 ? 'la OC' : `${hijasVigentes.length} OC`}
+              </div>
+              <div className="font-mono font-semibold">{money(totalDeHijas)}</div>
+              {bsDeHijas > 0 ? (
+                <div className="text-royal-700 dark:text-royal-300 font-mono text-[11px] font-semibold">
+                  {moneyBs(bsDeHijas)}
+                </div>
+              ) : null}
+            </>
+          ) : (
+            <>
+              <div className={cn('font-mono font-semibold', !cuadra && 'text-warning')} title={cuadra ? undefined : 'El total no cuadra con sus partes'}>
+                {cuadra ? '' : '⚠ '}
+                {orden.modalidad_pago === 'usd' ? money(orden.total) : tr.enDivisa(orden.total)}
+              </div>
+              {Number(orden.total) > 0 && tr.tasaBs > 0 ? (
+                <div className="text-royal-700 dark:text-royal-300 font-mono text-[11px] font-semibold">
+                  {tr.enBs(orden.total)}
+                </div>
+              ) : null}
+            </>
+          )}
         </div>
         <span className="text-ink/45 text-xs" title={fechaHoraVE(orden.creado_en)}>
           {relTime(orden.creado_en)}
