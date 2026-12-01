@@ -1139,6 +1139,7 @@ export interface Proveedor {
   estado: EstadoGenerico;
   /** Código CIIU (SENIAT) del catálogo `actividades_economicas` (14/10/2026). */
   actividad_economica?: string | null;
+  tipo_persona?: string | null;
   /** Número de administración del proveedor: se pide la primera vez al indicar el método
    *  de pago y queda aquí; las siguientes OC lo traen solo (14/10/2026). */
   numero_administracion?: string | null;

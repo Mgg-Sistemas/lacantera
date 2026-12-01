@@ -16,14 +16,14 @@ const linea = (p: Partial<RetencionPracticada>): RetencionPracticada => ({
 
 describe('mensajeRetencion', () => {
   it('una retención: agente, proveedor, OC, factura, retenido y pago pendiente', () => {
-    const d = datosMensajeDeRetenciones([linea({})], { empresaAgente: 'Golden Touch', aplicables: ['iva'] });
+    const d = datosMensajeDeRetenciones([linea({ numeroComprobante: '20261000000001' })], { empresaAgente: 'Golden Touch', aplicables: ['iva'] });
     const txt = mensajeRetencion(d);
     expect(txt).toContain('RETENCIÓN REGISTRADA');
     expect(txt).toContain('Golden Touch');
     expect(txt).toContain('Proveedor C.A.');
     expect(txt).toContain('OC-0001');
     expect(txt).toContain('N° Factura:* 0001');
-    expect(txt).toContain('IVA: Bs 120,00');
+    expect(txt).toContain('IVA: Bs 120,00 · Comprobante 20261000000001 · Período 10/2026');
     expect(txt).toContain('Tesorería:* Por pagar');
   });
 

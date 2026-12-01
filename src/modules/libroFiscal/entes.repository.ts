@@ -182,7 +182,11 @@ export function nombreSeguro(nombre: string): string {
 }
 
 export const rutaLogoEnte = (enteId: string, desde: string, archivo: string) => `entes/${enteId}/${desde}-${nombreSeguro(archivo)}`;
-export const rutaImagenAgente = (clase: ClaseImagenAgente, desde: string, archivo: string) => `agente/${clase}/${desde}-${nombreSeguro(archivo)}`;
+export const empresaDeImagenAgente = (id?: string | null): string | null =>
+  id && !['empresa-mits', 'empresa-lacantera', 'empresa-golden-touch'].includes(id) ? id : null;
+
+export const rutaImagenAgente = (clase: ClaseImagenAgente, desde: string, archivo: string, empresaId?: string | null) =>
+  `agente/${empresaId ? `empresas/${encodeURIComponent(empresaId)}/` : ''}${clase}/${desde}-${nombreSeguro(archivo)}`;
 
 /* ───────── Lectura ───────── */
 
@@ -399,21 +403,25 @@ export function aImagenAgente(r: Record<string, unknown>): ImagenAgente {
 }
 
 /** Logo, firma y sello de la empresa, con sus versiones (la más nueva primero). */
-export async function listImagenesAgente(): Promise<ImagenAgente[]> {
-  const { data, error } = await supabase.from(T_AGENTE_IMAGENES).select('*').order('clase').order('desde', { ascending: false });
+export async function listImagenesAgente(empresaId?: string | null): Promise<ImagenAgente[]> {
+  const empresa = empresaDeImagenAgente(empresaId);
+  const consulta = supabase.from(T_AGENTE_IMAGENES).select('*');
+  const { data, error } = await (empresa ? consulta.eq('empresa_id', empresa) : consulta.is('empresa_id', null))
+    .order('clase').order('desde', { ascending: false });
   if (error) throw errorRetencion(error, 'No se pudieron leer el logo, la firma y el sello de la empresa.');
   return (data ?? []).map((r) => aImagenAgente(r as Record<string, unknown>));
 }
 
 /** Nueva versión del logo, la firma o el sello de la empresa. La firma lleva el nombre y cargo de quien firma. */
-export async function subirImagenAgente(clase: ClaseImagenAgente, archivo: File, desde: string, opciones: { firmante?: string | null; motivo?: string | null } = {}): Promise<string> {
+export async function subirImagenAgente(clase: ClaseImagenAgente, archivo: File, desde: string, opciones: { firmante?: string | null; motivo?: string | null; empresaId?: string | null } = {}): Promise<string> {
   if (!FECHA.test(desde)) throw new Error('Indica desde qué fecha vale la imagen.');
   const faltaDesde = faltaEnFechaRango(desde, `la fecha «vale desde» ${clase === 'logo' ? 'del logo' : clase === 'firma' ? 'de la firma' : 'del sello'}`);
   if (faltaDesde) throw new Error(faltaDesde);
   if (clase === 'firma' && !opciones.firmante?.trim()) throw new Error('Indica el nombre y el cargo de quien firma.');
-  const ruta = rutaImagenAgente(clase, desde, archivo.name);
+  const empresa = empresaDeImagenAgente(opciones.empresaId);
+  const ruta = rutaImagenAgente(clase, desde, archivo.name, empresa);
   return subirVersion(ruta, archivo, () => supabase.from(T_AGENTE_IMAGENES).insert({
-    clase, ruta, nombre_archivo: archivo.name, desde,
+    clase, ruta, nombre_archivo: archivo.name, desde, ...(empresa ? { empresa_id: empresa } : {}),
     firmante: clase === 'firma' ? opciones.firmante?.trim() : null, motivo: opciones.motivo?.trim() || null,
   }).select('id'), { unico: `Ya hay una versión de ${clase === 'logo' ? 'logo' : clase === 'firma' ? 'firma' : 'sello'} que empieza en esa fecha: elige otra fecha.` }, clase === 'logo' ? MAX_LOGO_MB : MAX_FIRMA_SELLO_MB);
 }

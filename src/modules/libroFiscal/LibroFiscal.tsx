@@ -94,7 +94,7 @@ import { nombrePeriodo, periodoEstaCerrado, type PeriodoFiscal } from './periodo
 import { CubrirOtrasOrdenes } from './CubrirOtrasOrdenes';
 import { r7Disponible } from './reglas.repository';
 import { calcularConReglaVigente, columnasDeRegla, type CalculoConRegla } from './reglaRegistro';
-import { sugerirSujetoPorRif } from './residenciaSujeto';
+import { sujetoFiscalProveedor, sugerirSujetoPorRif } from './residenciaSujeto';
 import { esCeroSinMotivo, validarMotivoCero } from './motivoCero';
 import { vistaCorrelativoCero } from './correlativoVista';
 import { RANGOS_RAPIDOS, rangoActivo, rangoRapido } from '@/shared/lib/rangosFecha';
@@ -256,14 +256,14 @@ export function LibroFiscalView({ canWrite = true, actor, actorName, vistaInicia
   useEffect(() => {
     let vivo = true;
     import('./comprobanteRetencionPdf').then(({ consultarElementosDigitales }) => {
-      consultarElementosDigitales().then((res) => {
+      consultarElementosDigitales(undefined, empresaId).then((res) => {
         if (vivo) setDispDigital(res);
       }).catch(() => {
         if (vivo) setDispDigital({ tieneLogo: false, tieneFirma: false, tieneSello: false, tieneAlguno: false });
       });
     });
     return () => { vivo = false; };
-  }, []);
+  }, [empresaId]);
 
   const reload = useCallback(async () => {
     const [rs, cfg] = await Promise.all([
@@ -1904,8 +1904,8 @@ export function RegistrarRetencionModal({ semilla, actor, actorName, onClose, on
             if (p) {
               setContraparte(p.razon_social || (p as any).nombre || '');
               setRif(p.rif ?? '');
-              const sug = sugerirSujetoPorRif(p.rif ?? '');
-              if (sug) setSujeto(sug.sujeto);
+              const sug = sujetoFiscalProveedor(p);
+              if (sug) setSujeto(sug);
             }
           }
         }
@@ -2009,8 +2009,8 @@ export function RegistrarRetencionModal({ semilla, actor, actorName, onClose, on
     if (p) {
       setContraparte(p.razon_social);
       setRif(p.rif ?? '');
-      const sug = sugerirSujetoPorRif(p.rif ?? '');
-      if (sug) setSujeto(sug.sujeto);
+      const sug = sujetoFiscalProveedor(p);
+      if (sug) setSujeto(sug);
     }
   }
 
@@ -2363,13 +2363,13 @@ export function RegistrarRetencionModal({ semilla, actor, actorName, onClose, on
           {textoRif && (
             <small className="hint" style={{ color: 'var(--warning)' }}>
               {textoRif.hint}
-              {direccion === 'practicada' && proveedorId && verProveedores && <> <a href={`#${rutaFichaProveedor(proveedorId)}`}>Abrir la ficha</a></>}
+              {direccion === 'practicada' && proveedorId && verProveedores && <> <a href={rutaFichaProveedor(proveedorId)}>Abrir la ficha</a></>}
             </small>
           )}
           {rifCompletado && (
             <small className="hint muted">
               Le faltaba el dígito verificador: se registra como <b className="mono">{rifCompletado}</b> (calculado).
-              {direccion === 'practicada' && <> Conviene completarlo también en la ficha del proveedor.{proveedorId && verProveedores && <> <a href={`#${rutaFichaProveedor(proveedorId)}`}>Abrir la ficha</a></>}</>}
+              {direccion === 'practicada' && <> Conviene completarlo también en la ficha del proveedor.{proveedorId && verProveedores && <> <a href={rutaFichaProveedor(proveedorId)}>Abrir la ficha</a></>}</>}
             </small>
           )}
         </div>
@@ -3307,7 +3307,7 @@ export function ConfiguracionFiscalModal({ puedeEditar, onClose, editorFiscalEmp
 
           {/* ── R1: entes y logos, firma y sello, perfiles fiscales ── */}
           {r1 && seccion === 'entes' && <ParametrosEntes puedeEditar={puedeEditar} />}
-          {r1 && seccion === 'firma' && <ParametrosFirmaSello puedeEditar={puedeEditar} />}
+          {r1 && seccion === 'firma' && <ParametrosFirmaSello key={empresaRegimenId ?? 'principal'} puedeEditar={puedeEditar} empresaId={empresaRegimenId} />}
           {r1 && seccion === 'perfiles' && <ParametrosPerfiles puedeEditar={puedeEditar} onIrALicencias={() => setSeccion('licencias')} />}
 
           {/* ── Tipos de licencia ── */}

@@ -35,6 +35,19 @@ export function sugerirSujetoPorRif(rif: string | null | undefined): SugerenciaS
   }
 }
 
+const sujetoPorPerfil: Readonly<Record<string, SujetoRetenido>> = {
+  PJD: 'pj_domiciliada',
+  PJND: 'pj_no_domiciliada',
+  PNR: 'pn_residente',
+  PNNR: 'pn_no_residente',
+};
+
+export function sujetoFiscalProveedor(proveedor?: { tipo_persona?: string | null; rif?: string | null } | null): SujetoRetenido | null {
+  const perfil = proveedor?.tipo_persona?.trim().toUpperCase();
+  return (perfil && Object.hasOwn(sujetoPorPerfil, perfil) ? sujetoPorPerfil[perfil] : null)
+    ?? sugerirSujetoPorRif(proveedor?.rif)?.sujeto ?? null;
+}
+
 export function labelTipoPersona(tipo: TipoPersona): string {
   return tipo === 'natural' ? 'Persona natural' : 'Persona jurídica';
 }

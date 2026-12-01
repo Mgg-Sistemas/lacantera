@@ -21,6 +21,6 @@ describe('RIF inválido: cuál y dónde corregirlo (D43)', () => {
   });
 
   it('la ficha del proveedor se abre con ?detalle=', () => {
-    expect(rutaFichaProveedor('prov 1')).toBe('/app/proveedores?detalle=prov%201');
+    expect(rutaFichaProveedor('prov 1')).toBe('/app/compras/proveedores/prov%201');
   });
 });

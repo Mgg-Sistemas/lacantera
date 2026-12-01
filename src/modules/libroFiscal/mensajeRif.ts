@@ -30,5 +30,5 @@ export function textoRifInvalido(o: { direccion: 'practicada' | 'recibida'; rif:
   };
 }
 
-/** La ruta de la ficha del proveedor (Proveedores abre el detalle con ?detalle=). */
-export const rutaFichaProveedor = (proveedorId: string) => `/app/proveedores?detalle=${encodeURIComponent(proveedorId)}`;
+/** La ruta de la ficha del proveedor de Compras. */
+export const rutaFichaProveedor = (proveedorId: string) => `/app/compras/proveedores/${encodeURIComponent(proveedorId)}`;

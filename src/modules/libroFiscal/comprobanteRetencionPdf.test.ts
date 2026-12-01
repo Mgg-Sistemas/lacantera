@@ -7,6 +7,7 @@ vi.mock('@/shared/lib/supabase', () => ({
       const consulta = {
         select: () => consulta,
         eq: () => consulta,
+        is: () => consulta,
         order: () => consulta,
         maybeSingle: async () => ({ data: null, error: null }),
         then: (resolve: (valor: typeof resultado) => unknown) => Promise.resolve(resultado).then(resolve),
@@ -328,3 +329,17 @@ describe('conceptoFiscalPdf · concepto tributario legal en comprobante (Decreto
 
 
 
+
+describe('comprobantes de la factura', () => {
+  it.each(['iva', 'islr', 'municipal'] as const)('genera un PDF de %s con el proveedor y número guardados', async (tipo) => {
+    const { generarDocComprobanteRetencionPdf } = await import('./comprobanteRetencionPdf');
+    const numero = tipo === 'municipal' ? '0000000123' : '20261000000123';
+    const doc = await generarDocComprobanteRetencionPdf(retencion({
+      tipo, numeroComprobante: numero, contraparteNombre: 'Proveedor de Prueba',
+    }), empresa, null, { incluirLogo: false, incluirQr: false });
+    const pdf = doc.output();
+    expect(pdf).toMatch(/^%PDF/);
+    expect(pdf).toContain(numero);
+    expect(pdf).toContain('Proveedor de Prueba');
+  });
+});

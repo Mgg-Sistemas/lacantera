@@ -18,20 +18,20 @@ import { rotuloMotivo } from './rotulos';
 /** Hoy en Venezuela (no en UTC: después de las 20:00 ya sería mañana). */
 const hoyIso = hoyVenezuela;
 
-export function ParametrosFirmaSello({ puedeEditar }: { puedeEditar: boolean }) {
+export function ParametrosFirmaSello({ puedeEditar, empresaId }: { puedeEditar: boolean; empresaId?: string | null }) {
   const [imagenes, setImagenes] = useState<ImagenAgente[] | null>(null);
   const [error, setError] = useState<string | null>(null);
 
   const cargar = useCallback(async () => {
-    try { setImagenes(await listImagenesAgente()); setError(null); } catch (e) { setError(e instanceof Error ? e.message : 'No se pudieron leer las imágenes.'); }
-  }, []);
+    try { setImagenes(await listImagenesAgente(empresaId)); setError(null); } catch (e) { setError(e instanceof Error ? e.message : 'No se pudieron leer las imágenes.'); }
+  }, [empresaId]);
   useEffect(() => { void cargar(); }, [cargar]);
   useRealtime(['retencion_agente_imagenes'], () => { void cargar(); });
 
   return (
     <div>
       <p className="muted" style={{ fontSize: '.84rem', marginTop: 0 }}>
-        Logo, firma y sello digital de la empresa para los comprobantes de retención emitidos. Si no se carga una imagen, el comprobante se emite con el recuadro en blanco para firma manuscrita y sello húmedo físico, garantizando estricta validez fiscal.
+        Logo, firma y sello digital de la empresa para los comprobantes de retención emitidos. Si no se carga una imagen, el comprobante se emite con el recuadro en blanco para firma manuscrita y sello físico.
       </p>
       {error && (
         <div className="card" style={{ borderColor: 'var(--danger)' }}>
@@ -42,7 +42,7 @@ export function ParametrosFirmaSello({ puedeEditar }: { puedeEditar: boolean }) 
       {imagenes && (
         <div style={{ display: 'grid', gap: '.8rem', gridTemplateColumns: 'repeat(auto-fit, minmax(280px, 1fr))' }}>
           {CLASES_AGENTE.map((c) => (
-            <TarjetaImagen key={c.key} clase={c.key} titulo={c.label} ayuda={c.ayuda}
+            <TarjetaImagen key={c.key} clase={c.key} titulo={c.label} ayuda={c.ayuda} empresaId={empresaId}
               versiones={imagenes.filter((i) => i.clase === c.key)} puedeEditar={puedeEditar} onCambio={() => void cargar()} />
           ))}
         </div>
@@ -51,9 +51,9 @@ export function ParametrosFirmaSello({ puedeEditar }: { puedeEditar: boolean }) 
   );
 }
 
-function TarjetaImagen({ clase, titulo, ayuda, versiones, puedeEditar, onCambio }: {
+function TarjetaImagen({ clase, titulo, ayuda, versiones, puedeEditar, empresaId, onCambio }: {
   clase: ClaseImagenAgente; titulo: string; ayuda: string;
-  versiones: ImagenAgente[]; puedeEditar: boolean; onCambio: () => void;
+  versiones: ImagenAgente[]; empresaId?: string | null; puedeEditar: boolean; onCambio: () => void;
 }) {
   const vigente = versionVigente(versiones);
   const [archivo, setArchivo] = useState<File | null>(null);
@@ -74,7 +74,7 @@ function TarjetaImagen({ clase, titulo, ayuda, versiones, puedeEditar, onCambio 
     setSubiendo(true);
     setErrorSubida(null);
     try {
-      await subirImagenAgente(clase, archivo, desde, { firmante, motivo });
+      await subirImagenAgente(clase, archivo, desde, { firmante, motivo, empresaId });
       toast(`${titulo}: imagen cargada.`, 'success');
       setArchivo(null); setMotivo('');
       onCambio();

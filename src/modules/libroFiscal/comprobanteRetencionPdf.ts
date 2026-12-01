@@ -275,15 +275,12 @@ export interface DisponibilidadElementosDigitales {
 }
 
 /** Comprueba qué elementos (logo, firma, sello) están cargados y activos en Parámetros del módulo. */
-export async function consultarElementosDigitales(fecha = hoyVenezuela()): Promise<DisponibilidadElementosDigitales> {
+export async function consultarElementosDigitales(fecha = hoyVenezuela(), empresaId?: string | null): Promise<DisponibilidadElementosDigitales> {
   try {
-    const imagenes = await listImagenesAgente();
-    const l = versionVigente(imagenes.filter((i) => i.clase === 'logo' && i.activo), fecha)
-      || imagenes.find((i) => i.clase === 'logo' && i.activo);
-    const f = versionVigente(imagenes.filter((i) => i.clase === 'firma' && i.activo), fecha)
-      || imagenes.find((i) => i.clase === 'firma' && i.activo);
-    const s = versionVigente(imagenes.filter((i) => i.clase === 'sello' && i.activo), fecha)
-      || imagenes.find((i) => i.clase === 'sello' && i.activo);
+    const imagenes = await listImagenesAgente(empresaId);
+    const l = versionVigente(imagenes.filter((i) => i.clase === 'logo' && i.activo), fecha);
+    const f = versionVigente(imagenes.filter((i) => i.clase === 'firma' && i.activo), fecha);
+    const s = versionVigente(imagenes.filter((i) => i.clase === 'sello' && i.activo), fecha);
     const tieneLogo = !!l?.ruta;
     const tieneFirma = !!f?.ruta;
     const tieneSello = !!s?.ruta;
@@ -328,13 +325,10 @@ export async function cargarElementosDigitales(fecha = hoyVenezuela(), empresaId
   let selloDataUrl: string | null = null;
 
   try {
-    const imagenes = await listImagenesAgente();
-    const l = versionVigente(imagenes.filter((i) => i.clase === 'logo' && i.activo), fecha)
-      || imagenes.find((i) => i.clase === 'logo' && i.activo);
-    const f = versionVigente(imagenes.filter((i) => i.clase === 'firma' && i.activo), fecha)
-      || imagenes.find((i) => i.clase === 'firma' && i.activo);
-    const s = versionVigente(imagenes.filter((i) => i.clase === 'sello' && i.activo), fecha)
-      || imagenes.find((i) => i.clase === 'sello' && i.activo);
+    const imagenes = await listImagenesAgente(empresaId);
+    const l = versionVigente(imagenes.filter((i) => i.clase === 'logo' && i.activo), fecha);
+    const f = versionVigente(imagenes.filter((i) => i.clase === 'firma' && i.activo), fecha);
+    const s = versionVigente(imagenes.filter((i) => i.clase === 'sello' && i.activo), fecha);
 
     if (l?.ruta) {
       try {
@@ -1290,7 +1284,7 @@ export async function verComprobanteRetencionPdf(
 ): Promise<void> {
   const fechaRef = r.fecha || r.facturaFecha || r.createdAt || hoyVenezuela();
   const fechaFiltro = /^\d{4}-\d{2}-\d{2}$/.test(fechaRef) ? fechaRef : (diaVE(fechaRef) || hoyVenezuela());
-  const disp = await consultarElementosDigitales(fechaFiltro);
+  const disp = await consultarElementosDigitales(fechaFiltro, r.empresaId);
 
   const permitirDoble = (opciones.imprimirOriginalYCopia ?? config?.imprimirOriginalYCopia) === true;
   let modoEjemplar: ModoEjemplar = opciones.modoEjemplar
@@ -1445,7 +1439,7 @@ export async function verTodosComprobantesFacturaPdf(
 
   const fechaRef = seleccionadas[0]?.fecha || seleccionadas[0]?.facturaFecha || seleccionadas[0]?.createdAt || hoyVenezuela();
   const fechaFiltro = /^\d{4}-\d{2}-\d{2}$/.test(fechaRef) ? fechaRef : (diaVE(fechaRef) || hoyVenezuela());
-  const disp = await consultarElementosDigitales(fechaFiltro);
+  const disp = await consultarElementosDigitales(fechaFiltro, seleccionadas[0]?.empresaId);
 
   const permitirDoble = (opciones.imprimirOriginalYCopia ?? config?.imprimirOriginalYCopia) === true;
   let modoEjemplar: ModoEjemplar = opciones.modoEjemplar

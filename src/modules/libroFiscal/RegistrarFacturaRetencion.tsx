@@ -35,7 +35,7 @@ import {
 import { configDeFecha } from './parametros.repository';
 import { supuestoAplicado, supuestosVigentes, type Supuesto } from './motivosSupuestos.repository';
 import { esCeroSinMotivo } from './motivoCero';
-import { sugerirSujetoPorRif } from './residenciaSujeto';
+import { sujetoFiscalProveedor, sugerirSujetoPorRif } from './residenciaSujeto';
 import { leerMonto, numeroATexto, validarArchivoFacturaObligatorio } from './validarCarga';
 import { montoEscrito, municipioDeLinea, sujetoDeLineas } from './lineasRegistro';
 import { SeLeyo } from './SeLeyo';
@@ -496,26 +496,16 @@ export function RegistrarFacturaRetencion({ semilla: s = {}, actor, actorName, o
     const item = ordenesPendientes.find((x) => x.orden.id === id);
     if (!item) return;
     const o = item.orden;
-    let provRif = '';
-    if (o.proveedor_id) {
-      setProveedorId(o.proveedor_id);
-      const prov = proveedores.find((p) => p.id === o.proveedor_id);
-      if (prov) {
-        setContraparte(prov.razon_social || (prov as any).nombre || '');
-        setRif(prov.rif ?? '');
-        provRif = prov.rif ?? '';
-      } else {
-        setContraparte(item.proveedorNombre || '');
-      }
-    } else {
-      setContraparte(item.proveedorNombre || '');
-    }
+    const prov = proveedores.find((p) => p.id === o.proveedor_id);
+    setProveedorId(o.proveedor_id ?? '');
+    setRif(prov?.rif ?? '');
+    setContraparte(prov?.razon_social || item.proveedorNombre || '');
     setMoneda(o.total_moneda === 'Bs' ? 'Bs' : 'USD');
     setFacturaTotal(numeroATexto(o.total ?? 0));
     setIvaFacturaStr(numeroATexto(o.iva_monto ?? 0));
     const baseCalc = Math.max(0, (o.total ?? 0) - (o.iva_monto ?? 0) - (o.igtf_monto ?? 0));
     const tipoSugerido = puedePracticarEmpresa('islr', config) ? 'islr' : 'iva';
-    const sujetoSugerido = sugerirSujetoPorRif(provRif)?.sujeto ?? 'pj_domiciliada';
+    const sujetoSugerido = sujetoFiscalProveedor(prov) ?? 'pj_domiciliada';
     const conceptoSugerido = sugerirConceptoParaLinea(conceptos, tipoSugerido, sujetoSugerido);
 
     setLineas([nuevaLinea({
@@ -622,12 +612,11 @@ export function RegistrarFacturaRetencion({ semilla: s = {}, actor, actorName, o
     if (!id) return;
     const f = buzonPendientes.find((x) => x.id === id);
     if (!f) return;
-    setContraparte(f.proveedorNombre || '');
-    setRif(f.proveedorRif || '');
-    if (f.proveedorRif) {
-      const prov = proveedores.find((p) => (p.rif ?? '').trim().toUpperCase() === f.proveedorRif.trim().toUpperCase());
-      if (prov) setProveedorId(prov.id);
-    }
+    const rifBuzon = normalizarRif(f.proveedorRif);
+    const prov = rifBuzon ? proveedores.find((p) => p.estado === 'activo' && normalizarRif(p.rif) === rifBuzon) : undefined;
+    setProveedorId(prov?.id ?? '');
+    setContraparte(prov?.razon_social || f.proveedorNombre || '');
+    setRif(prov?.rif || f.proveedorRif || '');
     if (f.facturaNumero) setFacturaNro(f.facturaNumero);
     if (f.facturaControl) setFacturaControl(f.facturaControl);
     if (f.facturaFecha) setFacturaFecha(f.facturaFecha);
@@ -636,7 +625,7 @@ export function RegistrarFacturaRetencion({ semilla: s = {}, actor, actorName, o
     const { base: bBuzon, iva: iBuzon } = desglosarIvaDeTotal(f.montoTotal ?? 0, 0, aliIvaPct);
     setIvaFacturaStr(numeroATexto(iBuzon));
     const tipoBuzon = puedePracticarEmpresa('islr', config) ? 'islr' : 'iva';
-    const sujetoBuzon = sugerirSujetoPorRif(f.proveedorRif ?? '')?.sujeto ?? 'pj_domiciliada';
+    const sujetoBuzon = sujetoFiscalProveedor(prov) ?? sugerirSujetoPorRif(f.proveedorRif ?? '')?.sujeto ?? 'pj_domiciliada';
     const conceptoBuzon = sugerirConceptoParaLinea(conceptos, tipoBuzon, sujetoBuzon);
 
     setLineas([nuevaLinea({
@@ -726,19 +715,17 @@ export function RegistrarFacturaRetencion({ semilla: s = {}, actor, actorName, o
 
       try {
         const ps = await listProveedores();
-        const activos = (ps || []).filter((p: any) => p.estado === 'activo' || p.activo !== false);
         if (activo) {
-          setProveedores(activos);
-          const p = s.contraparteId ? activos.find((x: any) => String(x.id) === String(s.contraparteId)) : null;
+          setProveedores(ps);
+          const p = s.contraparteId ? ps.find((x: any) => String(x.id) === String(s.contraparteId)) : null;
           if (p) {
             setContraparte(p.razon_social || (p as any).nombre || '');
             setRif(p.rif ?? '');
-            const sug = sugerirSujetoPorRif(p.rif ?? '');
-            const sujetoVal = sug?.sujeto ?? 'pj_domiciliada';
+            const sujetoVal = sujetoFiscalProveedor(p);
             setLineas((xs) => xs.map((l) => ({
               ...l,
-              sujeto: sug ? sug.sujeto : l.sujeto,
-              conceptoId: l.conceptoId || sugerirConceptoParaLinea(catalogConceptos.length > 0 ? catalogConceptos : conceptos, l.tipo, sujetoVal),
+              sujeto: sujetoVal ?? l.sujeto,
+              conceptoId: l.conceptoId || sugerirConceptoParaLinea(catalogConceptos.length > 0 ? catalogConceptos : conceptos, l.tipo, sujetoVal ?? l.sujeto),
             })));
           } else {
             setLineas((xs) => xs.map((l) => ({
@@ -814,8 +801,8 @@ export function RegistrarFacturaRetencion({ semilla: s = {}, actor, actorName, o
   }, [direccion, facturaFecha, fichasImpuesto, empresaId, impuestosActivos]);
 
   const opcionesProveedor = useMemo(() => {
-    return proveedores.map((p) => ({ value: p.id, label: `${p.razon_social || (p as any).nombre || 'Proveedor'}${p.rif ? ` · ${p.rif}` : ''}` }));
-  }, [proveedores]);
+    return proveedores.filter((p) => p.estado === 'activo' || p.id === proveedorId).map((p) => ({ value: p.id, label: `${p.razon_social || (p as any).nombre || 'Proveedor'}${p.rif ? ` · ${p.rif}` : ''}` }));
+  }, [proveedores, proveedorId]);
 
   const opcionesOrdenes = useMemo(() => {
     return ordenesPendientesFiltradas.map(({ orden: o, proveedorNombre }) => {
@@ -878,12 +865,18 @@ export function RegistrarFacturaRetencion({ semilla: s = {}, actor, actorName, o
     });
   }, [buzonPendientes, empresaId]);
 
-  /** El proveedor llena razón social y RIF. El sujeto del ISLR no se toca: se sugiere en cada línea. */
+  const proveedorDeOrden = Boolean(documento || (modoOrigen === 'oc' && ordenSeleccionadaId));
+  const sujetoDelProveedor = sujetoFiscalProveedor(proveedores.find((p) => p.id === proveedorId));
+
   function elegirProveedor(id: string) {
     marcarSucio();
     setProveedorId(id);
     const p = proveedores.find((x) => x.id === id);
-    if (p) { setContraparte(p.razon_social || (p as any).nombre || ''); setRif(p.rif ?? ''); }
+    setContraparte(p?.razon_social ?? '');
+    setRif(p?.rif ?? '');
+    const sujeto = sujetoFiscalProveedor(p);
+    if (sujeto) setLineas((xs) => xs.map((l) => l.tipo === 'islr'
+      ? { ...l, sujeto, conceptoId: sugerirConceptoParaLinea(conceptos, l.tipo, sujeto) } : l));
   }
 
   function toggleImpuesto(tipo: TipoImpuesto) {
@@ -905,7 +898,7 @@ export function RegistrarFacturaRetencion({ semilla: s = {}, actor, actorName, o
       toast(motivo, 'warning');
       return;
     }
-    const sujetoVal = sugerirSujetoPorRif(rif)?.sujeto ?? 'pj_domiciliada';
+    const sujetoVal = sujetoDelProveedor ?? sugerirSujetoPorRif(rif)?.sujeto ?? 'pj_domiciliada';
     const conceptoDef = sugerirConceptoParaLinea(conceptos, tipo, sujetoVal);
     const baseSugerida = (tipo === 'islr' || tipo === 'municipal') && baseNetaGravable > 0
       ? numeroATexto(baseNetaGravable)
@@ -1387,7 +1380,8 @@ export function RegistrarFacturaRetencion({ semilla: s = {}, actor, actorName, o
   if (resultado) {
     const cerrar = () => onHecho(resultado);
     const datos = datosMensajeDeRetenciones(resultado.lineas, {
-      empresaAgente: config.razonSocial ?? 'MINERIA INTERNACIONAL TS, C.A.',
+      empresaAgente: empresaFicha?.nombre || config.razonSocial || 'MINERIA INTERNACIONAL TS, C.A.',
+      ocNumero: ordenSeleccionadaObj?.oc_codigo ?? null,
       // Aplicables = lo retenido ahora + lo que quedaba pendiente de esa factura (para las «no aplicadas»).
       aplicables: [...new Set<TipoImpuesto>([...resultado.lineas.map((l) => l.tipo), ...(documento ? pendientesComoTipos(documento) : [])])],
       pagada: !!pagoResultado,
@@ -1944,7 +1938,7 @@ export function RegistrarFacturaRetencion({ semilla: s = {}, actor, actorName, o
                   }}>
                     🟢 Sin retenciones previas · Editable
                   </span>
-                  {!editandoProveedor && (
+                  {!proveedorDeOrden && !editandoProveedor && (
                     <button
                       type="button"
                       className="btn btn-sm btn-ghost"
@@ -1955,7 +1949,7 @@ export function RegistrarFacturaRetencion({ semilla: s = {}, actor, actorName, o
                       ✏️ Editar proveedor
                     </button>
                   )}
-                  {!documento && (
+                  {!proveedorDeOrden && (
                     <button
                       type="button"
                       className="btn btn-sm btn-ghost"
@@ -2124,7 +2118,7 @@ export function RegistrarFacturaRetencion({ semilla: s = {}, actor, actorName, o
           <div className="form-row" style={{ flex: '2 1 240px' }}>
             <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '2px', gap: '.4rem' }}>
               <label style={{ margin: 0 }}>{direccion === 'recibida' ? 'Quién nos retuvo' : 'A quién le retenemos'}</label>
-              {direccion === 'practicada' && !documento && !creandoProveedor && (
+              {direccion === 'practicada' && !proveedorDeOrden && !creandoProveedor && (
                 <button
                   type="button"
                   className="btn btn-sm btn-ghost"
@@ -2143,7 +2137,7 @@ export function RegistrarFacturaRetencion({ semilla: s = {}, actor, actorName, o
                 options={opcionesProveedor}
                 placeholder="Seleccionar proveedor por nombre o RIF…"
                 emptyText="No hay proveedores registrados que coincidan."
-                disabled={Boolean(documento || (s.contraparteId && tieneRetencionesPrevias === true))}
+                disabled={proveedorDeOrden || Boolean(s.contraparteId && tieneRetencionesPrevias === true)}
               />
             ) : (
               <input className="input" value={contraparte} onChange={(e) => { marcarSucio(); setContraparte(e.target.value); }} placeholder="Razón social" />
@@ -2156,12 +2150,12 @@ export function RegistrarFacturaRetencion({ semilla: s = {}, actor, actorName, o
               value={rif}
               onChange={(e) => { marcarSucio(); setRif(e.target.value); }}
               placeholder="J-XXXXXXXX-X"
-              readOnly={direccion === 'practicada' && Boolean(proveedorId) && tieneRetencionesPrevias !== false}
+              readOnly={direccion === 'practicada' && Boolean(proveedorId)}
             />
             {textoRif && (
               <small className="hint" style={{ color: 'var(--danger)' }}>
                 {textoRif.hint}
-                {direccion === 'practicada' && proveedorId && verProveedores && <> <a href={`#${rutaFichaProveedor(proveedorId)}`}>Abrir la ficha</a></>}
+                {direccion === 'practicada' && proveedorId && verProveedores && <> <a href={rutaFichaProveedor(proveedorId)}>Abrir la ficha</a></>}
               </small>
             )}
           </div>
@@ -2897,7 +2891,7 @@ export function RegistrarFacturaRetencion({ semilla: s = {}, actor, actorName, o
                         && baseNetaGravable > 0
                         ? numeroATexto(baseNetaGravable)
                         : l.baseStr;
-                      const sujetoVal = sugerirSujetoPorRif(rif)?.sujeto ?? l.sujeto;
+                      const sujetoVal = sujetoDelProveedor ?? sugerirSujetoPorRif(rif)?.sujeto ?? l.sujeto;
                       const conceptoAjustado = sugerirConceptoParaLinea(conceptos, nuevoTipo, sujetoVal);
                       setLinea(l.id, { tipo: nuevoTipo, baseStr: baseAjustada, conceptoId: conceptoAjustado });
                     }}

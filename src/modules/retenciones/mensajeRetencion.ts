@@ -22,6 +22,8 @@ function fechaCorta(f: string | null | undefined): string {
 
 export interface RetencionAplicada {
   tipo: TipoImpuesto;
+  comprobante?: string | null;
+  periodo?: string | null;
   montoRetenido: number;
   montoBs: number | null;
   moneda: string;
@@ -74,7 +76,7 @@ export function mensajeRetencion(d: DatosMensajeRetencion): string {
     for (const a of d.aplicadas) {
       const enBs = a.montoBs != null && a.montoBs > 0;
       const monto = enBs ? `Bs ${montoVe(a.montoBs as number)}` : `${sig(a.moneda)} ${montoVe(a.montoRetenido)}`;
-      lineas.push(`   • ${rotuloCortoImpuesto(a.tipo)}: ${monto}`);
+      lineas.push(`   • ${rotuloCortoImpuesto(a.tipo)}: ${monto}${a.comprobante ? ` · Comprobante ${a.comprobante}` : ''}${a.periodo && /^\d{6}$/.test(a.periodo) ? ` · Período ${a.periodo.slice(4)}/${a.periodo.slice(0, 4)}` : ''}`);
     }
   }
   const noAplic = (d.noAplicadas ?? []).filter((t) => !d.aplicadas.some((a) => a.tipo === t));
@@ -95,6 +97,7 @@ export function datosMensajeDeRetenciones(
   lineas: RetencionPracticada[],
   extra: {
     empresaAgente: string;
+    ocNumero?: string | null;
     aplicables?: readonly TipoImpuesto[];
     pagada?: boolean;
     montoPagado?: number | null;
@@ -103,7 +106,7 @@ export function datosMensajeDeRetenciones(
 ): DatosMensajeRetencion {
   const primera = lineas[0];
   const aplicadas: RetencionAplicada[] = lineas.map((l) => ({
-    tipo: l.tipo, montoRetenido: l.montoRetenido, montoBs: l.montoBs, moneda: l.moneda,
+    tipo: l.tipo, comprobante: l.numeroComprobante, periodo: l.periodo, montoRetenido: l.montoRetenido, montoBs: l.montoBs, moneda: l.moneda,
   }));
   const tiposAplicados = new Set(aplicadas.map((a) => a.tipo));
   const noAplicadas = (extra.aplicables ?? []).filter((t) => !tiposAplicados.has(t));
@@ -111,7 +114,7 @@ export function datosMensajeDeRetenciones(
     empresaAgente: extra.empresaAgente,
     proveedorNombre: primera?.contraparteNombre ?? '—',
     proveedorRif: primera?.contraparteRif ?? null,
-    ocNumero: primera?.docCodigo ?? null,
+    ocNumero: extra.ocNumero ?? primera?.docCodigo ?? null,
     facturaNumero: primera?.facturaNumero ?? null,
     facturaControl: primera?.facturaControl ?? null,
     facturaFecha: primera?.facturaFecha ?? null,
