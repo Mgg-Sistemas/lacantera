@@ -158,8 +158,23 @@ type ModalKind =
   ubico»). En «✉ Solicitud de Pedido» va con las aprobadas, nombrando sus OC;
   en «🧾 Órdenes de Compra» la representan sus hijas, cada una en su columna.
 */
-const columnaDe = (scope: Scope, estado: EstadoOrden): EstadoOrden =>
-  scope === 'pedidos' && estado === 'asignada' ? 'aprobada' : estado
+/*
+  01/12/2026 (la dueña): «cuando se elija la cotización que ya no se muestren
+  más en aprobada». La SP repartida va a su propia columna «Cotización
+  elegida» mientras alguna de sus OC sigue en curso, y desaparece del tablero
+  de solicitudes cuando todas terminaron (finalizadas, anuladas o desistidas):
+  ahí ya la representan sus OC en sus columnas.
+*/
+const ESTADOS_OC_CERRADOS = new Set<EstadoOrden>(['finalizada', 'cancelada', 'anulada', 'desistida_proveedor'])
+
+const columnaDe = (scope: Scope, o: Orden, hijas: Orden[] | undefined): EstadoOrden | null => {
+  if (scope === 'pedidos' && o.estado === 'asignada') {
+    const lista = hijas ?? []
+    if (lista.length > 0 && lista.every((h) => ESTADOS_OC_CERRADOS.has(h.estado))) return null
+    return 'asignada'
+  }
+  return o.estado
+}
 
 const ACENTO: Record<TonoEstado, string> = {
   info: 'bg-info',
@@ -282,11 +297,11 @@ function Pagina({ permisos, pedidos }: { permisos: PermisosPedidos; pedidos: Ret
     [ordenesDePestana, filterEstado, filterCreador, filterText, nombreProveedor, hijasDe],
   )
 
-  const columna = useCallback((e: EstadoOrden) => columnaDe(scope, e), [scope])
+  const columna = useCallback((o: Orden) => columnaDe(scope, o, hijasDe.get(o.id)), [scope, hijasDe])
   const columnas = scope === 'oc' ? KANBAN_COLS_OC : scope === 'servicio' ? KANBAN_COLS_SERVICIO : KANBAN_COLS_PEDIDOS
   const kanbanCols =
-    filterEstado && columnas.some((c) => c.key === columnaDe(scope, filterEstado))
-      ? columnas.filter((c) => c.key === columnaDe(scope, filterEstado))
+    filterEstado && columnas.some((c) => c.key === filterEstado)
+      ? columnas.filter((c) => c.key === filterEstado)
       : columnas
 
   // ?detalle=ID abre el detalle (avisos y búsqueda global). Se consume de la URL.
@@ -503,8 +518,8 @@ function Pagina({ permisos, pedidos }: { permisos: PermisosPedidos; pedidos: Ret
               <option value="">Todos los estados</option>
               <option value="revision_almacen">En revisión de almacén</option>
               <option value="pendiente">Pendientes</option>
-              <option value="aprobada">Aprobadas (OP)</option>
-              <option value="asignada">Repartidas entre proveedores</option>
+              <option value="aprobada">Aprobadas · en espera de cotización</option>
+              <option value="asignada">Cotización elegida (repartidas en OC)</option>
               {!soloSolicitud ? (
                 <>
                   <option value="oc_creada">OC creada</option>
@@ -918,8 +933,8 @@ function KanbanBoard({
 }: {
   ordenes: Orden[]
   cols: { key: EstadoOrden; label: string }[]
-  /** La columna de cada estado (la SP repartida va con las aprobadas). */
-  columna: (estado: EstadoOrden) => EstadoOrden
+  /** La columna de cada orden (null = no se muestra en este tablero). */
+  columna: (orden: Orden) => EstadoOrden | null
   hijasDe: Map<number, Orden[]>
   /** 10 tarjetas por columna, con scroll; las demás, en el Histórico (la dueña, 10/11/2026). */
   tope: number | null
@@ -932,7 +947,10 @@ function KanbanBoard({
   const byState = useMemo(() => {
     const map = new Map<EstadoOrden, Orden[]>()
     cols.forEach((c) => map.set(c.key, []))
-    ordenes.forEach((o) => map.get(columna(o.estado))?.push(o))
+    ordenes.forEach((o) => {
+      const col = columna(o)
+      if (col) map.get(col)?.push(o)
+    })
     return map
   }, [ordenes, cols, columna])
 

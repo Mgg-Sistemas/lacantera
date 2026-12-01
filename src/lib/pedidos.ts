@@ -52,7 +52,14 @@ export const etiquetaEstado = (e: string | null | undefined): string =>
 export const KANBAN_COLS_PEDIDOS: { key: EstadoOrden; label: string }[] = [
   { key: 'revision_almacen', label: 'En revisión de almacén' },
   { key: 'pendiente', label: 'Pendiente' },
-  { key: 'aprobada', label: 'Aprobada' },
+  /*
+    01/12/2026: la SP aprobada espera a que Compras cargue ofertas y elija
+    una; se dice así en vez de «Aprobada». Cuando se elige la cotización
+    (SP repartida en OC) sale de aquí y pasa a «Cotización elegida»; y cuando
+    todas sus OC terminan, la SP se oculta: la representan sus OC.
+  */
+  { key: 'aprobada', label: 'En espera de cotización' },
+  { key: 'asignada', label: 'Cotización elegida (en compra)' },
   { key: 'recibida', label: 'Recibida' },
   { key: 'finalizada', label: 'Finalizada' },
   { key: 'atendida_almacen', label: 'Atendida por almacén' },
@@ -120,6 +127,7 @@ export const ESTADOS_FASES_SP = new Set<EstadoOrden>([...KANBAN_COLS_PEDIDOS.map
 export const ACENTO_COLUMNA: Partial<Record<EstadoOrden, TonoEstado>> = {
   pendiente: 'warning',
   aprobada: 'success',
+  asignada: 'royal',
   desistida_proveedor: 'warning',
   cancelada: 'danger',
   anulada: 'danger',
