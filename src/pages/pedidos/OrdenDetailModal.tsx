@@ -511,7 +511,6 @@ export function OrdenDetailModal({
     const oc = o.oc_codigo ?? o.codigo
     switch (o.estado) {
       case 'oc_aprobada':
-        return { titulo: `Avisar por WhatsApp · OC ${oc} aprobada`, texto: textoOcAprobada(o, datosMensaje) }
       case 'confirmada_metodo':
       case 'cuenta_abierta':
         return { titulo: `Avisar para pagar · ${oc}`, texto: textoPago() }
