@@ -19,6 +19,7 @@
 import type { Orden, Proveedor } from '@/shared/lib/types';
 import type { ActividadEconomica } from './actividadesEconomicas';
 import { textoActividad } from './actividadesEconomicas';
+import { descripcionDatosPago, etiquetaMetodoPago } from './datosPagoProveedor';
 
 /* ───────────── Tipos de configuración ───────────── */
 
@@ -103,6 +104,8 @@ export interface FilaReporteProveedor {
   estado: string;              // Activo / Inactivo
   actividad: string;           // «5110 · Comercio…» o «—»
   numero_administracion: string;
+  metodo_pago_preferido: string; // cómo suele cobrar
+  datos_pago: string;            // cuentas guardadas, una por línea
   // Histórico de compras (solo si el ámbito está activo; si no, null)
   num_ordenes: number | null;
   monto_comprado: number | null;  // en $ USD
@@ -139,6 +142,8 @@ export const CAMPOS_REPORTE_PROVEEDOR: CampoReporteProveedor[] = [
   { clave: 'origen', etiqueta: 'Origen', anchoPdf: 13, anchoExcel: 14, alineacion: 'center', formato: 'texto', descripcion: 'Nacional o internacional' },
   { clave: 'actividad', etiqueta: 'Actividad económica', anchoPdf: 30, anchoExcel: 32, alineacion: 'left', formato: 'texto', descripcion: 'Actividad económica (código CIIU · SENIAT)' },
   { clave: 'numero_administracion', etiqueta: 'N° administración', anchoPdf: 16, anchoExcel: 18, alineacion: 'left', formato: 'texto', descripcion: 'Número de administración' },
+  { clave: 'metodo_pago_preferido', etiqueta: 'Método preferido', anchoPdf: 20, anchoExcel: 22, alineacion: 'left', formato: 'texto', descripcion: 'Cómo suele cobrar el proveedor' },
+  { clave: 'datos_pago', etiqueta: 'Datos de pago', anchoPdf: 44, anchoExcel: 46, alineacion: 'left', formato: 'texto', descripcion: 'Cuentas y datos bancarios guardados para pagarle' },
   { clave: 'estado', etiqueta: 'Estado', anchoPdf: 11, anchoExcel: 12, alineacion: 'center', formato: 'texto', descripcion: 'Activo o inactivo' },
   { clave: 'total_proveedores', etiqueta: 'N° proveedores', anchoPdf: 14, anchoExcel: 14, alineacion: 'right', formato: 'numero', soloGrupo: true, descripcion: 'Cantidad de proveedores del grupo' },
   { clave: 'num_ordenes', etiqueta: 'N° de compras', anchoPdf: 13, anchoExcel: 14, alineacion: 'right', formato: 'numero', soloCompras: true, descripcion: 'Órdenes efectivas (histórico)' },
@@ -194,6 +199,10 @@ export interface MetricaFichaProveedor {
 export interface OpcionesNormalizarProveedor {
   listaActividades?: ActividadEconomica[];
   comprasPorProveedor?: Map<string, ResumenCompras>;
+  /** Cuentas de pago guardadas por proveedor (clave = id del proveedor). */
+  datosPagoPorProveedor?: Map<string, import('./datosPagoProveedor').CuentaPagoProveedor[]>;
+  /** Etiquetas legibles para códigos de método de pago. */
+  etiquetasMetodoPago?: Record<string, string>;
 }
 
 /** Normaliza los proveedores a filas del reporte, ordenadas por razón social. */
@@ -206,6 +215,12 @@ export function normalizarProveedores(
   const filas = lista.map((p) => {
     const cats = (p.categorias ?? []).map(txt).filter(Boolean);
     const resumenCompras = compras?.get(p.id) ?? null;
+    const cuentasPago = opts.datosPagoPorProveedor?.get(String(p.id)) ?? [];
+    const datosPago = cuentasPago
+      .map((cuenta) => descripcionDatosPago(cuenta, opts.etiquetasMetodoPago))
+      .filter(Boolean)
+      .join('\n');
+
     return {
       id: p.id,
       rif: txt(p.rif),
@@ -220,6 +235,8 @@ export function normalizarProveedores(
       estado: p.estado === 'activo' ? 'Activo' : 'Inactivo',
       actividad: textoActividad(p.actividad_economica, actividades),
       numero_administracion: txt(p.numero_administracion),
+      metodo_pago_preferido: etiquetaMetodoPago(p.metodo_pago_preferido, opts.etiquetasMetodoPago),
+      datos_pago: datosPago,
       num_ordenes: compras ? (resumenCompras?.ordenes ?? 0) : null,
       monto_comprado: compras ? (resumenCompras?.montoUsd ?? 0) : null,
     } satisfies FilaReporteProveedor;
@@ -356,6 +373,8 @@ export function procesarFilasReporteProveedor(
     estado: agrupacion === 'estado' ? g.etiqueta : '',
     actividad: agrupacion === 'actividad' ? g.etiqueta : '',
     numero_administracion: '',
+    metodo_pago_preferido: '',
+    datos_pago: '',
     num_ordenes: g.conCompras ? g.ordenes : null,
     monto_comprado: g.conCompras ? round2(g.monto) : null,
     total_proveedores: g.proveedores,
@@ -448,6 +467,8 @@ export function textoColumnaProveedor(f: FilaReporteProveedor, clave: string): s
     case 'origen': return f.origen;
     case 'actividad': return f.actividad;
     case 'numero_administracion': return f.numero_administracion;
+    case 'metodo_pago_preferido': return f.metodo_pago_preferido;
+    case 'datos_pago': return f.datos_pago;
     case 'estado': return f.estado;
     case 'total_proveedores': return f.total_proveedores != null ? String(f.total_proveedores) : '';
     case 'num_ordenes': return f.num_ordenes != null ? String(f.num_ordenes) : '';
