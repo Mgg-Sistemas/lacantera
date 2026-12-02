@@ -82,6 +82,16 @@ const texto = (v: unknown) => (v == null ? '' : String(v))
 const FUENTES: Fuente[] = [
   {
     modulo: 'COMPRAS',
+    tabla: 'compras_ordenes',
+    columnas: ['oc_codigo', 'codigo'],
+    seleccion: 'id, codigo, oc_codigo',
+    tipo: 'Compras',
+    titulo: (f) => texto(f.oc_codigo || f.codigo),
+    detalle: (f) => f.oc_codigo && f.codigo !== f.oc_codigo ? texto(f.codigo) : null,
+    to: (f) => `/app/pedidos?detalle=${f.id}`,
+  },
+  {
+    modulo: 'COMPRAS',
     tabla: 'ordenes_compra',
     columnas: ['numero'],
     seleccion: 'id, numero, estado',
@@ -208,9 +218,10 @@ const FUENTES: Fuente[] = [
  */
 export function useBusquedaDocumentos(consulta: string, puedeLeer: (modulo: string) => boolean) {
   const limpio = consulta.trim()
+  const permitidas = FUENTES.filter((f) => puedeLeer(f.modulo))
 
   return useQuery({
-    queryKey: ['busqueda', limpio],
+    queryKey: ['busqueda', limpio, permitidas.map((f) => f.tabla)],
     // Con una sola letra respondería media base y no serviría de nada. Dos ya
     // acota, y es lo mínimo que alguien escribe a propósito.
     enabled: limpio.length >= 2,
@@ -220,8 +231,6 @@ export function useBusquedaDocumentos(consulta: string, puedeLeer: (modulo: stri
       // Las comas y los paréntesis rompen la sintaxis del `or` de PostgREST.
       const seguro = aguja.replace(/[,()]/g, ' ').trim()
       if (!seguro) return []
-
-      const permitidas = FUENTES.filter((f) => puedeLeer(f.modulo))
 
       const respuestas = await Promise.all(
         permitidas.map(async (f) => {
