@@ -110,13 +110,15 @@ export function CamposDatosPago({
 }) {
   const set = (k: string, v: string) => onChange({ ...value, [k]: v })
   const soloNumeros = (v: string, max: number) => v.replace(/\D/g, '').slice(0, max)
+  const bancos: readonly string[] = BANCOS
+  const opcionesBanco = value.banco && !bancos.includes(value.banco) ? [value.banco, ...bancos] : bancos
   const banco = (
     <Select
       label="Banco *"
       vacio="— elegí el banco —"
       value={value.banco ?? ''}
       onChange={(e) => set('banco', e.target.value)}
-      opciones={BANCOS.map((b) => ({ valor: b, etiqueta: b }))}
+      opciones={opcionesBanco.map((b) => ({ valor: b, etiqueta: b }))}
     />
   )
   if (metodo === 'pago_movil') {

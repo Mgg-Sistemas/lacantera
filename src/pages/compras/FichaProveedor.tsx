@@ -15,6 +15,7 @@ import {
   useResumenProveedor,
 } from '@/lib/api/proveedorFicha'
 import { enlaceDelPapel, TIPOS_DE_PAPEL } from '@/lib/api/papelesDeCompra'
+import { DatosBancariosProveedor } from './DatosBancariosProveedor'
 import { SaldosDelProveedor } from './SaldosDelProveedor'
 import { RetencionesDelProveedor } from './RetencionesDelProveedor'
 import { dolares, enteros, fecha, fechaHora } from '@/lib/formato'
@@ -112,6 +113,8 @@ export function FichaProveedor() {
           </>
         }
       />
+
+      <DatosBancariosProveedor key={proveedorId} proveedorId={proveedorId} />
 
       {nunca ? (
         <Card>
