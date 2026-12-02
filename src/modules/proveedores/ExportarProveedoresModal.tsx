@@ -33,6 +33,8 @@ import {
   type ResumenCompras,
   type FilaReporteProveedor,
 } from './proveedoresMoldeable';
+import { cargarDatosPagoProveedores, type MapaDatosPagoProveedor } from './datosPagoProveedor';
+import { useMetodosPago } from '@/lib/api/metodosPago';
 import {
   descargarProveedoresCsv,
   descargarProveedoresExcel,
@@ -74,16 +76,39 @@ function leerPrefs() {
 
 const fmtMonto = (v: number | null | undefined) => `$ ${(Number(v) || 0).toLocaleString('es-VE', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
 
+type ProveedorEntrada = Proveedor & {
+  nombre?: string | null;
+  correo?: string | null;
+  activo?: boolean | null;
+};
+
+function aProveedorReporte(p: ProveedorEntrada): Proveedor {
+  const razon = (p.razon_social ?? p.nombre ?? '').trim();
+  const estado = p.estado ?? (p.activo === false ? 'inactivo' : 'activo');
+  return {
+    ...p,
+    id: String(p.id),
+    rif: p.rif ?? '',
+    razon_social: razon,
+    email: p.email ?? p.correo ?? null,
+    estado,
+    categorias: Array.isArray(p.categorias) ? p.categorias : [],
+    origen: p.origen ?? 'nacional',
+    created_at: p.created_at ?? new Date(0).toISOString(),
+  } as Proveedor;
+}
+
 interface Props {
-  proveedores: Proveedor[];
+  proveedores: ProveedorEntrada[];
   /** Cuántos hay en total en el módulo (para indicar si hay filtros activos). */
   total: number;
   filtro?: string;
   onClose: () => void;
 }
 
-export function ExportarProveedoresModal({ proveedores, total, filtro, onClose }: Props) {
+export function ExportarProveedoresModal({ proveedores: proveedoresEntrada, total, filtro, onClose }: Props) {
   const prefs = useMemo(() => leerPrefs(), []);
+  const proveedores = useMemo(() => proveedoresEntrada.map(aProveedorReporte), [proveedoresEntrada]);
 
   const [agrupacion, setAgrupacion] = useState<ModoAgrupacionProveedor>(prefs.agrupacion);
   const [marcados, setMarcados] = useState<string[]>(prefs.campos);
@@ -96,10 +121,22 @@ export function ExportarProveedoresModal({ proveedores, total, filtro, onClose }
   const [actividades, setActividades] = useState<ActividadEconomica[]>([]);
   useEffect(() => { listActividades().then(setActividades).catch(() => undefined); }, []);
 
+  // Catálogo de métodos de pago (para mostrar nombre legible en el reporte).
+  const { data: metodosPago = [] } = useMetodosPago();
+  const etiquetasMetodoPago = useMemo(
+    () => Object.fromEntries(metodosPago.map((m) => [m.codigo, m.nombre])),
+    [metodosPago],
+  );
+
   // Ámbito «histórico de compras»: apagado por defecto (más liviano).
   const [incluirCompras, setIncluirCompras] = useState(false);
   const [cargandoCompras, setCargandoCompras] = useState(false);
   const [comprasMap, setComprasMap] = useState<Map<string, ResumenCompras> | null>(null);
+
+  // Ámbito «datos de pago»: apagado por defecto (dato sensible, solo si se pide).
+  const [incluirDatosPago, setIncluirDatosPago] = useState(false);
+  const [cargandoDatosPago, setCargandoDatosPago] = useState(false);
+  const [datosPagoMap, setDatosPagoMap] = useState<MapaDatosPagoProveedor | null>(null);
 
   // Al activar el histórico, se traen las órdenes de cada proveedor visible.
   useEffect(() => {
@@ -127,22 +164,53 @@ export function ExportarProveedoresModal({ proveedores, total, filtro, onClose }
     return () => { cancelado = true; };
   }, [incluirCompras, proveedores]);
 
+  // Al activar datos de pago, se traen las cuentas guardadas de los proveedores visibles.
+  useEffect(() => {
+    if (!incluirDatosPago) { setDatosPagoMap(null); return; }
+    let cancelado = false;
+    setCargandoDatosPago(true);
+    (async () => {
+      try {
+        const mapa = await cargarDatosPagoProveedores(proveedores.map((p) => p.id));
+        if (!cancelado) setDatosPagoMap(mapa);
+      } catch {
+        if (!cancelado) {
+          toast('No se pudieron cargar los datos de pago de los proveedores.', 'error');
+          setIncluirDatosPago(false);
+        }
+      } finally {
+        if (!cancelado) setCargandoDatosPago(false);
+      }
+    })();
+    return () => { cancelado = true; };
+  }, [incluirDatosPago, proveedores]);
+
   const conCompras = incluirCompras && !!comprasMap;
+  const conDatosPago = incluirDatosPago && !!datosPagoMap;
 
   // Normalización → agrupación → KPIs (todo con el motor puro).
   const filasDetalle = useMemo(
-    () => normalizarProveedores(proveedores, { listaActividades: actividades, comprasPorProveedor: comprasMap ?? undefined }),
-    [proveedores, actividades, comprasMap],
+    () => normalizarProveedores(proveedores, {
+      listaActividades: actividades,
+      comprasPorProveedor: comprasMap ?? undefined,
+      datosPagoPorProveedor: datosPagoMap ?? undefined,
+      etiquetasMetodoPago,
+    }),
+    [proveedores, actividades, comprasMap, datosPagoMap, etiquetasMetodoPago],
   );
   const { filas, resumen } = useMemo(
     () => procesarFilasReporteProveedor(filasDetalle, agrupacion, { ordenarPor: conCompras && agrupacion === 'detallado' ? 'monto' : undefined }),
     [filasDetalle, agrupacion, conCompras],
   );
 
-  // Columnas disponibles: se ocultan las de compras si el ámbito está apagado.
+  // Columnas disponibles: compras solo si el ámbito está activo; datos de pago si se cargaron.
   const columnasDisponibles = useMemo(
-    () => CAMPOS_REPORTE_PROVEEDOR.filter((c) => (c.soloCompras ? conCompras : true)),
-    [conCompras],
+    () => CAMPOS_REPORTE_PROVEEDOR.filter((c) => {
+      if (c.soloCompras && !conCompras) return false;
+      if ((c.clave === 'datos_pago') && !conDatosPago) return false;
+      return true;
+    }),
+    [conCompras, conDatosPago],
   );
   // Columnas visibles (en orden del catálogo), descartando las no disponibles.
   const columnasVisibles = useMemo(() => {
@@ -203,7 +271,9 @@ export function ExportarProveedoresModal({ proveedores, total, filtro, onClose }
       onClose={onClose}
       footer={
         <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', width: '100%', gap: '.5rem', flexWrap: 'wrap' }}>
-          <div className="muted" style={{ fontSize: '.8rem' }}>{cargandoCompras ? 'Cargando compras…' : `${filas.length} fila(s) a exportar`}</div>
+          <div className="muted" style={{ fontSize: '.8rem' }}>
+            {cargandoCompras ? 'Cargando compras…' : cargandoDatosPago ? 'Cargando datos de pago…' : `${filas.length} fila(s) a exportar`}
+          </div>
           <div style={{ display: 'flex', gap: '.4rem', alignItems: 'center', flexWrap: 'wrap' }}>
             <button className="btn btn-ghost" onClick={onClose} disabled={!!ocupado}>Cerrar</button>
             <button className="btn btn-ghost" onClick={() => void descargar('csv')} disabled={!!ocupado || sinColumnas || !filas.length}>{ocupado === 'csv' ? 'Generando…' : '📝 CSV'}</button>
@@ -251,6 +321,24 @@ export function ExportarProveedoresModal({ proveedores, total, filtro, onClose }
           {incluirCompras && (
             <p className="muted" style={{ fontSize: '.73rem', margin: '.35rem 0 0', fontStyle: 'italic' }}>
               {cargandoCompras ? 'Trayendo las órdenes de cada proveedor…' : 'Cruza con Compras: montos en $ de las órdenes que se concretaron (no cuenta canceladas ni rechazadas). Las cotizadas en Bs se cuentan pero no suman al monto en $.'}
+            </p>
+          )}
+          <label style={{ display: 'flex', alignItems: 'center', gap: '.45rem', fontSize: '.82rem', cursor: cargandoDatosPago ? 'wait' : 'pointer', marginTop: '.55rem' }}>
+            <input
+              type="checkbox"
+              checked={incluirDatosPago}
+              disabled={cargandoDatosPago}
+              onChange={(e) => {
+                const activo = e.target.checked;
+                setIncluirDatosPago(activo);
+                if (activo) setMarcados((prev) => (prev.includes('datos_pago') ? prev : [...prev, 'datos_pago']));
+              }}
+            />
+            <span><strong>Incluir datos de pago</strong> (cuentas bancarias y métodos guardados para pagarle)</span>
+          </label>
+          {incluirDatosPago && (
+            <p className="muted" style={{ fontSize: '.73rem', margin: '.35rem 0 0', fontStyle: 'italic' }}>
+              {cargandoDatosPago ? 'Cargando datos de pago guardados…' : 'Incluye cuentas guardadas en Compras (banco, cuenta, teléfono, titular, CI/RIF o correo, según el método). Son datos sensibles: descárgalo solo si lo necesitas.'}
             </p>
           )}
         </div>
@@ -370,7 +458,18 @@ export function ExportarProveedoresModal({ proveedores, total, filtro, onClose }
                   {filas.map((f, idx) => (
                     <tr key={f.id || idx} style={{ borderBottom: '1px solid rgba(255,255,255,0.05)', background: idx % 2 === 1 ? 'rgba(255,255,255,0.02)' : 'transparent' }}>
                       {columnasVisibles.map((c) => (
-                        <td key={c.clave} style={{ padding: '.35rem .55rem', textAlign: c.alineacion, whiteSpace: 'nowrap', color: c.clave === 'monto_comprado' ? '#22c55e' : '#f1f5f9' }}>{textoColumnaProveedor(f, c.clave) || '—'}</td>
+                        <td
+                          key={c.clave}
+                          style={{
+                            padding: '.35rem .55rem',
+                            textAlign: c.alineacion,
+                            whiteSpace: c.clave === 'datos_pago' ? 'pre-line' : 'nowrap',
+                            color: c.clave === 'monto_comprado' ? '#22c55e' : '#f1f5f9',
+                            minWidth: c.clave === 'datos_pago' ? '220px' : undefined,
+                          }}
+                        >
+                          {textoColumnaProveedor(f, c.clave) || '—'}
+                        </td>
                       ))}
                     </tr>
                   ))}

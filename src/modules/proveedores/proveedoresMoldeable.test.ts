@@ -13,6 +13,7 @@ import {
   numeroColumnaProveedor,
   type ResumenCompras,
 } from './proveedoresMoldeable';
+import { descripcionDatosPago, etiquetaMetodoPago } from './datosPagoProveedor';
 
 /* ───────────── Fixtures ───────────── */
 

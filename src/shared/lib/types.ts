@@ -1143,6 +1143,8 @@ export interface Proveedor {
   /** Número de administración del proveedor: se pide la primera vez al indicar el método
    *  de pago y queda aquí; las siguientes OC lo traen solo (14/10/2026). */
   numero_administracion?: string | null;
+  /** Cómo suele cobrar (código del método de pago). Se propone al pagarle; no obliga. */
+  metodo_pago_preferido?: string | null;
   created_at: string;
   updated_at?: string | null;
 }

@@ -1,10 +1,11 @@
 import { useMemo, useState } from 'react'
 import { Link, useNavigate } from 'react-router'
-import { Plus, Search, Truck, Upload } from 'lucide-react'
+import { Download, Plus, Search, Truck, Upload } from 'lucide-react'
 import { PageHeader } from '@/components/PageHeader'
 import { Pestanas } from '@/components/Pestanas'
 import { PESTANAS_PROVEEDORES } from '@/components/pestanasDeModulos'
 import { Card } from '@/components/ui/Card'
+import { ExportarProveedoresModal } from '@/modules/proveedores/ExportarProveedoresModal'
 import { Button } from '@/components/ui/Button'
 import { Chip } from '@/components/ui/Chip'
 import { Input } from '@/components/ui/Input'
@@ -69,6 +70,7 @@ export function Proveedores() {
   const { data: metodos } = useMetodosPago()
   const guardar = useGuardarProveedor()
   const [edicion, setEdicion] = useState<(typeof vacio & { id?: number }) | null>(null)
+  const [modalDescarga, setModalDescarga] = useState(false)
 
   const abrir = (p?: Proveedor) =>
     setEdicion(
@@ -98,21 +100,30 @@ export function Proveedores() {
       <PageHeader
         title="Proveedores"
         description="Registro de proveedores. El RIF y la condición de pago se usan al emitir la orden de compra."
-        actions={puedeEscribir ? (
-          <>
-            {/* La carga por planilla vive donde se necesita, no en el menú:
-                quien va a dar de alta a treinta personas está mirando esta
-                lista, no buscándola en el riel. */}
-            <Link to="/app/compras/proveedores/carga">
-              <Button variant="outline" icon={<Upload />}>
-                Cargar por planilla
+        actions={
+          <div className="flex flex-wrap gap-2">
+            {data && data.length > 0 ? (
+              <Button variant="outline" icon={<Download />} onClick={() => setModalDescarga(true)}>
+                Descargar datos
               </Button>
-            </Link>
-            <Button icon={<Plus />} onClick={() => abrir()}>
-              Nuevo proveedor
-            </Button>
-          </>
-        ) : undefined}
+            ) : null}
+            {puedeEscribir ? (
+              <>
+                {/* La carga por planilla vive donde se necesita, no en el menú:
+                    quien va a dar de alta a treinta personas está mirando esta
+                    lista, no buscándola en el riel. */}
+                <Link to="/app/compras/proveedores/carga">
+                  <Button variant="outline" icon={<Upload />}>
+                    Cargar por planilla
+                  </Button>
+                </Link>
+                <Button icon={<Plus />} onClick={() => abrir()}>
+                  Nuevo proveedor
+                </Button>
+              </>
+            ) : null}
+          </div>
+        }
       />
 
       <Pestanas pestanas={PESTANAS_PROVEEDORES} />
@@ -240,6 +251,22 @@ export function Proveedores() {
             </table>
           </div>
         </Card>
+      ) : null}
+
+      {modalDescarga && data ? (
+        <ExportarProveedoresModal
+          proveedores={filtrados.map((p) => ({
+            ...p,
+            razon_social: p.nombre,
+            categorias: p.categorias ?? [],
+            origen: 'LA_CANTERA',
+            estado: p.activo ? 'ACTIVO' : 'INACTIVO',
+            created_at: '',
+          }))}
+          total={data.length}
+          filtro={busqueda.trim() ? `Búsqueda: ${busqueda.trim()}` : undefined}
+          onClose={() => setModalDescarga(false)}
+        />
       ) : null}
 
       {edicion ? (

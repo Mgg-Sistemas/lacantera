@@ -68,6 +68,8 @@ export const CAMPOS_PROVEEDOR: CampoProveedor[] = [
   { clave: 'categorias', etiqueta: 'Categorías', ancho: 26, valor: (p) => (p.categorias ?? []).map(txt).filter(Boolean).join(', ') },
   { clave: 'origen', etiqueta: 'Origen', ancho: 14, valor: (p) => ORIGEN[p.origen] ?? txt(p.origen) },
   { clave: 'numero_administracion', etiqueta: 'N° administración', ancho: 18, valor: (p) => txt(p.numero_administracion) },
+  { clave: 'metodo_pago_preferido', etiqueta: 'Método preferido', ancho: 22, valor: (p) => txt(p.metodo_pago_preferido) },
+  { clave: 'datos_pago', etiqueta: 'Datos de pago', ancho: 46, valor: (p) => txt((p as Proveedor & { datos_pago_resumen?: string | null }).datos_pago_resumen) },
   { clave: 'estado', etiqueta: 'Estado', ancho: 11, valor: (p) => (p.estado === 'activo' ? 'Activo' : 'Inactivo') },
 ];
 
@@ -127,6 +129,8 @@ export interface FilaProveedor {
   categorias: string;
   origen: string;
   numeroAdm: string;
+  metodoPago: string;
+  datosPago: string;
   estado: string;
 }
 
@@ -141,6 +145,8 @@ export function filasProveedores(lista: readonly Proveedor[]): FilaProveedor[] {
     categorias: (p.categorias ?? []).map(txt).filter(Boolean).join(', '),
     origen: ORIGEN[p.origen] ?? txt(p.origen),
     numeroAdm: txt(p.numero_administracion),
+    metodoPago: txt(p.metodo_pago_preferido),
+    datosPago: txt((p as Proveedor & { datos_pago_resumen?: string | null }).datos_pago_resumen),
     estado: p.estado === 'activo' ? 'Activo' : 'Inactivo',
   }));
 }
@@ -322,9 +328,9 @@ export async function construirProveedoresExcel(
       c.font = { name: 'Arial', size: 10, bold: col === 3 };
       c.border = bordes;
       c.alignment = {
-        vertical: 'middle',
+        vertical: 'top',
         wrapText: true,
-        horizontal: col === 1 || (campos[col - 2]?.clave === 'estado') ? 'center' : 'left',
+        horizontal: col === 1 || (campos[col - 2]?.clave === 'estado') || (campos[col - 2]?.clave === 'origen') ? 'center' : 'left',
       };
       if (i % 2 === 1) c.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: PASTEL_XLS.cebra } };
     });
