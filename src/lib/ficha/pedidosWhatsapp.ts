@@ -311,10 +311,11 @@ export function textoOrdenPago(o: Orden, d: DatosMensajePago): string {
   }
   if (!credito) {
     const metodos = o.metodo_pago ?? []
-    if (!metodos.length) L.push('💳 *Pago:* (todavía sin método de pago indicado)')
+    if (!metodos.length) L.push('💳 *Método de pago:* Pendiente de indicar')
     for (const m of metodos) {
-      const conMonto = Number(m.monto) > 0 && !(metodos.length === 1 && Math.abs(Number(m.monto) - aPagar) < 0.01)
-      L.push(`💳 *${nombreMetodoPago(m.metodo, m.detalle)}:*${conMonto ? ` ${montoTxt(m.monto, m.moneda === 'USD' ? '$' : m.moneda)}` : ''}`)
+      const monto = Number(m.monto)
+      const importe = monto > 0 ? ` · ${montoTxt(monto, m.moneda === 'USD' ? '$' : m.moneda)}` : ''
+      L.push(`💳 *Método de pago:* ${nombreMetodoPago(m.metodo, m.detalle)}${importe}`)
       L.push(...lineasDatosPago(m.metodo, m.datos))
     }
   }
