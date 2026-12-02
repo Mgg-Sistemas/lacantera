@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { Modal } from '@/components/ui/Modal'
 import { Button } from '@/components/ui/Button'
+import { Cargando, ErrorDeCarga } from '@/components/ui/Estado'
 import { Select } from '@/components/ui/Select'
 import { SelectBuscable } from '@/components/ui/SelectBuscable'
 import { Textarea } from '@/components/ui/Textarea'
@@ -123,7 +124,8 @@ export function ModalTraslado({
     que se entra, y la pantalla de detrás no necesita el mapa entero para
     pintarse.
   */
-  const { data: existencias } = useExistencias(undefined, abierto)
+  const existenciasQ = useExistencias(undefined, abierto)
+  const existencias = existenciasQ.data
   /*
     LAS DOS LISTAS SE FILTRAN LA UNA A LA OTRA.
 
@@ -301,21 +303,20 @@ export function ModalTraslado({
   )
 
   const cantidad = Number(form.cantidad.replace(',', '.'))
-  const listo =
-    form.forma &&
-    !porQueNo[form.forma] &&
-    form.origen &&
-    origenSirve(Number(form.origen)) &&
-    form.destino &&
-    destinoSirve(Number(form.destino)) &&
-    form.origen !== form.destino &&
-    form.articulo &&
-    cantidad > 0 &&
-    (disponible === null || cantidad <= disponible) &&
-    form.motivo.trim().length >= 4 &&
-    // Con mezcla en el origen hay que decir de quién sale. La base también lo
-    // para, pero enterarse al pulsar con el formulario lleno llega tarde.
-    (!hayMezcla || Boolean(form.propietario))
+  const bloqueo = existenciasQ.isPending ? 'Cargando existencias…'
+    : existenciasQ.isError ? 'Reintente la consulta de existencias.'
+    : conAlgo.length === 0 ? 'No hay existencias para trasladar.'
+    : !form.forma ? 'Elija cómo quiere hacer el traslado.'
+    : porQueNo[form.forma] ? porQueNo[form.forma]
+    : !form.origen || !origenSirve(Number(form.origen)) ? 'Seleccione un almacén de origen válido.'
+    : !form.destino || !destinoSirve(Number(form.destino)) || form.origen === form.destino
+      ? 'Seleccione un almacén de destino distinto al origen.'
+    : !form.articulo ? 'Seleccione un artículo.'
+    : !(cantidad > 0) ? 'Indique una cantidad mayor que cero.'
+    : disponible !== null && cantidad > disponible ? 'La cantidad supera lo disponible.'
+    : form.motivo.trim().length < 4 ? 'Escriba un motivo de al menos 4 caracteres.'
+    : hayMezcla && !form.propietario ? 'Seleccione de quién sale el material.'
+    : null
 
   const cerrar = () => {
     setError('')
@@ -324,7 +325,7 @@ export function ModalTraslado({
   }
 
   const enviar = async () => {
-    if (!form.forma) return
+    if (!form.forma || bloqueo || solicitar.isPending) return
     setError('')
     try {
       const forma = form.forma
@@ -379,10 +380,11 @@ export function ModalTraslado({
           </>
         ) : (
           <>
-            <Button variant="ghost" onClick={cerrar}>
+            {bloqueo && !solicitar.isPending ? <span role="status" className="text-ink/65 mr-auto text-xs">{bloqueo}</span> : null}
+            <Button variant="ghost" onClick={cerrar} disabled={solicitar.isPending}>
               Cancelar
             </Button>
-            <Button onClick={enviar} disabled={!listo || solicitar.isPending}>
+            <Button onClick={enviar} disabled={Boolean(bloqueo) || solicitar.isPending}>
               {solicitar.isPending
                 ? 'Guardando…'
                 : form.forma
@@ -401,6 +403,13 @@ export function ModalTraslado({
         </p>
       ) : (
       <>
+      {existenciasQ.isPending ? <Cargando texto="Cargando existencias…" /> : null}
+      {existenciasQ.isError ? (
+        <div className="mb-3">
+          <ErrorDeCarga error={existenciasQ.error} />
+          <Button variant="ghost" onClick={() => void existenciasQ.refetch()}>Reintentar existencias</Button>
+        </div>
+      ) : null}
       <fieldset>
         <legend className="text-ink/80 mb-2 text-sm font-medium">¿Qué quiere hacer?</legend>
         <div className="grid gap-2">

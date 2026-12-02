@@ -860,10 +860,10 @@ export function Solicitudes() {
           setPidiendo(false)
           setDesdeFila({})
         }}
-        onRegistrada={(_numero, _motivo, aviso) => {
+        onAvisoAdjuntos={setFallo}
+        onRegistrada={() => {
           setPidiendo(false)
           setDesdeFila({})
-          if (aviso) setFallo(aviso)
         }}
       />
 

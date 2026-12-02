@@ -6,7 +6,7 @@ import { Select } from '@/components/ui/Select'
 import { SelectBuscable } from '@/components/ui/SelectBuscable'
 import { Input } from '@/components/ui/Input'
 import { Textarea } from '@/components/ui/Textarea'
-import { ErrorDeCarga } from '@/components/ui/Estado'
+import { Cargando, ErrorDeCarga } from '@/components/ui/Estado'
 import { CantidadDeArticulo } from '@/components/CantidadDeArticulo'
 import { DeQuienSale } from '@/components/DeQuienSale'
 import { ElegirArchivosDeCarga } from '@/components/FotosDeCarga'
@@ -17,7 +17,7 @@ import { useMisPermisos } from '@/lib/api/usuarios'
 import { palabraDeVenta, usePedirSalida, usePersonasDeLaEmpresa } from '@/lib/api/salidas'
 import type { PersonaDeLaEmpresa } from '@/lib/api/salidas'
 import { useMiFirma } from '@/lib/api/firmas'
-import { subirFotosDeCarga } from '@/lib/api/fotosDeCarga'
+import { useSubirFotosDeCarga } from '@/lib/api/fotosDeCarga'
 import {
   grupoEnCorto,
   useBorrarClaseDeSalida,
@@ -332,6 +332,7 @@ export function ModalSalida({
   almacenInicial,
   onCerrar,
   onRegistrada,
+  onAvisoAdjuntos,
 }: {
   abierto: boolean
   /*
@@ -358,8 +359,8 @@ export function ModalSalida({
   articuloInicial?: string
   almacenInicial?: string
   onCerrar: () => void
-  /** `aviso`: la salida se creó, pero algo menor falló (hoy, subir las fotos). */
-  onRegistrada: (numero: string, motivo: string, aviso?: string) => void
+  onRegistrada: (numero: string, motivo: string) => void
+  onAvisoAdjuntos?: (aviso: string) => void
 }) {
   const { puede: alcanza } = useMisPermisos()
   const salidas = useRegistrarSalidas()
@@ -392,7 +393,7 @@ export function ModalSalida({
   const { data: vehiculos } = useVehiculos()
   // Las fotos del vehículo que se lo lleva: suben en cuanto la solicitud tiene número.
   const [archivos, setArchivos] = useState<File[]>([])
-  const [subiendo, setSubiendo] = useState(false)
+  const fotosDeCarga = useSubirFotosDeCarga()
   useEffect(() => {
     if (!abierto) setArchivos([])
   }, [abierto])
@@ -556,6 +557,19 @@ export function ModalSalida({
     (ambito === 'EMPRESA' && modo === 'registrar' && !grupo) ||
     (ambito === 'FUERA' && (externo.trim().length < 3 || responsable.trim().length < 3))
 
+  const bloqueo = todas.isPending ? 'Cargando existencias…'
+    : todas.isError ? 'Reintente la consulta de existencias.'
+    : !todas.data?.some((e) => Number(e.disponibles) > 0) ? 'No hay existencias disponibles para esta salida.'
+    : modo === 'pedir' && materialSinAlmacen ? 'Seleccione el almacén de cada renglón.'
+    : buenos.length === 0 ? 'Agregue un artículo, un almacén y una cantidad mayor que cero.'
+    : !enPie ? 'Revise las cantidades. Uno o más renglones superan lo disponible.'
+    : modo === 'registrar' && !clase ? 'Seleccione la clase de salida.'
+    : faltaDecirParaQuien ? 'Indique quién recibe el material.'
+    : ventaEnElMotivo ? 'Revise el motivo de la solicitud.'
+    : faltaElDetalle || motivo.trim().length < 4 ? `Escriba un motivo de al menos ${modo === 'pedir' || faltaElDetalle ? 10 : 4} caracteres.`
+    : null
+  const guardando = salidas.isPending || pedido.isPending
+
   const pedir = async () => {
     const numeros = (await pedido.mutateAsync({
       renglones: buenos.map((r) => ({
@@ -582,18 +596,13 @@ export function ModalSalida({
         : {}),
     })) as string[]
 
-    let aviso: string | undefined
+    const referencia = numeros.join(', ')
     if (archivos.length > 0) {
-      setSubiendo(true)
-      try {
-        await subirFotosDeCarga('SALIDA', numeros, archivos)
-      } catch (e) {
-        aviso = `La solicitud ${numeros.join(', ')} quedó hecha, pero las fotos no subieron${porQueNoSubio(e)} Añádalas desde su tarjeta.`
-      } finally {
-        setSubiendo(false)
-      }
+      void fotosDeCarga.mutateAsync({ origen: 'SALIDA', referencias: numeros, archivos }).catch((e: unknown) => {
+        onAvisoAdjuntos?.(`La solicitud ${referencia} quedó guardada, pero no se completó la carga de fotos${porQueNoSubio(e)} Añada las que falten desde su tarjeta.`)
+      })
     }
-    onRegistrada(numeros.join(', '), motivo, aviso)
+    onRegistrada(referencia, motivo)
   }
 
   const registrar = async () => {
@@ -635,23 +644,15 @@ export function ModalSalida({
           ancho="lg"
           acciones={
             <>
-              <Button variant="ghost" onClick={onCerrar}>
+              {bloqueo && !guardando ? <span role="status" className="text-ink/65 mr-auto text-xs">{bloqueo}</span> : null}
+              <Button variant="ghost" onClick={onCerrar} disabled={guardando}>
                 Cancelar
               </Button>
               <Button
-                disabled={
-                  !enPie ||
-                  (modo === 'registrar' && !clase) ||
-                  (modo === 'pedir' && materialSinAlmacen) ||
-                  faltaDecirParaQuien ||
-                  faltaElDetalle ||
-                  ventaEnElMotivo !== null ||
-                  motivo.trim().length < 4 ||
-                  salidas.isPending ||
-                  pedido.isPending ||
-                  subiendo
-                }
-                onClick={() => void (modo === 'pedir' ? pedir() : registrar())}
+                disabled={Boolean(bloqueo) || guardando}
+                onClick={() => void (modo === 'pedir' ? pedir() : registrar()).catch(() => {
+                  // La mutación conserva el error para mostrarlo en el formulario.
+                })}
               >
                 {salidas.isPending || pedido.isPending
                   ? 'Guardando…'
@@ -664,6 +665,13 @@ export function ModalSalida({
             </>
           }
         >
+          {todas.isPending ? <Cargando texto="Cargando existencias…" /> : null}
+          {todas.isError ? (
+            <div className="mb-3">
+              <ErrorDeCarga error={todas.error} />
+              <Button variant="ghost" onClick={() => void todas.refetch()}>Reintentar existencias</Button>
+            </div>
+          ) : null}
           {modo === 'pedir' ? (
             <div className="mb-4">
               <SelectBuscable
