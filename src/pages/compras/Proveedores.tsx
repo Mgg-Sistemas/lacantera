@@ -258,11 +258,11 @@ export function Proveedores() {
           proveedores={filtrados.map((p) => ({
             ...p,
             razon_social: p.nombre,
-            categorias: p.categorias ?? [],
+            categorias: (p as { categorias?: string[] }).categorias ?? [],
             origen: 'LA_CANTERA',
             estado: p.activo ? 'ACTIVO' : 'INACTIVO',
             created_at: '',
-          }))}
+          })) as never}
           total={data.length}
           filtro={busqueda.trim() ? `Búsqueda: ${busqueda.trim()}` : undefined}
           onClose={() => setModalDescarga(false)}
