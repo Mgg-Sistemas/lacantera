@@ -789,8 +789,8 @@ function ModalDestinatario({ onCerrar, hay }: { onCerrar: () => void; hay: boole
     <Modal
       abierto
       onCerrar={onCerrar}
-      titulo={hay ? 'Cambiar el destinatario' : 'Destinatario del respaldo'}
-      descripcion="Una sola dirección a la vez. La anterior deja de recibirlo, y queda guardada con su motivo."
+      titulo={hay ? 'Añadir otro destinatario' : 'Destinatario del respaldo'}
+      descripcion="Se suma a las direcciones activas sin quitar las que ya están configuradas. Queda guardado con su motivo."
       ancho="md"
       acciones={
         <>

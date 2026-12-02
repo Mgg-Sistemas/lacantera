@@ -147,14 +147,25 @@ async function anotarFalloDeFondo(
       .select('id')
       .single()
 
-    await sistema.from('correos_enviados').insert({
+    const { error: errCorreo } = await sistema.from('correos_enviados').insert({
       usuario_id: null,
       funcion: `${FUNCION}-programado`,
       destinatarios: 0,
-      asunto: 'Respaldo mensual de la base',
+      asunto: 'Respaldo automático de la base',
       auditoria_id: aud?.id ?? null,
       motivo_fallo: motivo,
     })
+    if (errCorreo) {
+      // Respaldo compatible si la restricción de motivo_fallo aún no incluye un código nuevo.
+      await sistema.from('correos_enviados').insert({
+        usuario_id: null,
+        funcion: `${FUNCION}-programado`,
+        destinatarios: 0,
+        asunto: 'Respaldo automático de la base',
+        auditoria_id: aud?.id ?? null,
+        motivo_fallo: 'DESCONOCIDO',
+      })
+    }
   } catch (e) {
     // Si ni esto se puede anotar, que al menos quede en el log de la función.
     console.error(
@@ -356,22 +367,21 @@ async function enviarElProgramado(sistema: NonNullable<ReturnType<typeof comoElS
       usuarioId: null,
       admin: sistema,
       to: correos,
-      subject: `Respaldo mensual de la base · ${hoy}`,
+      subject: `Respaldo automático de la base · ${hoy}`,
       permitirRespaldo: true,
       adjunto: {
         nombre: `respaldo-lacantera-${hoy}.sql.zip`,
         base64: await comprimirABase64(`respaldo-lacantera-${hoy}.sql`, String(sql)),
       },
       html: plantillaHtml(
-        'Respaldo mensual de la base de datos',
-        `<p>Va adjunto el respaldo automático del <strong>${escaparHtml(hoy)}</strong>. Lo manda el
-        sistema solo, una vez al mes; nadie lo pidió.</p>
+        'Respaldo automático de la base de datos',
+        `<p>Va adjunto el respaldo automático del <strong>${escaparHtml(hoy)}</strong>, enviado según la frecuencia programada en el sistema.</p>
         <p style="background:#fdf2ec;border-left:4px solid #CC3F00;padding:12px 14px;margin:20px 0">
           <strong>Lleva las cédulas, los sueldos y las cuentas bancarias de todo el personal.</strong>
-          Guárdalo donde guardarías el libro de nómina en papel.
+          Guárdelo donde guardaría el libro de nómina en papel.
         </p>
-        <p style="color:#8a8079;font-size:13px">Si esta dirección ya no debe recibirlo, se cambia en
-        el sistema, en Respaldo de la base — y hay que decir por qué.</p>`,
+        <p style="color:#8a8079;font-size:13px">Si esta dirección ya no debe recibirlo, se gestiona en
+        el sistema, en Configuración › Respaldo de la base.</p>`,
       ),
     })
   } catch (e) {
