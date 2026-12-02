@@ -324,8 +324,6 @@ const PlantasYRutas = pagina(() =>
 const ControlDeAsistencia = pagina(() =>
   import('@/pages/asistencia/ControlDeAsistencia').then((m) => ({ default: m.ControlDeAsistencia })),
 )
-// Contactos apagado el 12/11/2026 (ver su ruta, abajo).
-// const Contactos = pagina(() => import('@/pages/contactos/Contactos').then((m) => ({ default: m.Contactos })))
 const Gastos = pagina(() => import('@/pages/gastos/Gastos').then((m) => ({ default: m.Gastos })))
 const CategoriasDeGasto = pagina(() =>
   import('@/pages/gastos/Categorias').then((m) => ({ default: m.Categorias })),
@@ -405,12 +403,9 @@ const paginas: Record<string, ReactNode> = {
   // dirección guardada cae en el Panel. Los datos siguen en la base; para
   // encenderlo, volver a `<CentroDeCosto />` y a su entrada del menú.
   '/app/costos': <Navigate to="/app" replace />,
-  // CONTROL DE DESPACHO Y CONTACTOS APAGADOS (12/11/2026), hasta nuevo aviso:
-  // la dirección guardada cae en el Panel. Para encenderlos, volver a
-  // `<ControlDespacho />` y `<Contactos />` y a sus entradas del menú.
+  // Control de despacho está fuera del menú. Su ruta anterior lleva al Panel.
   '/app/control-despacho': <Navigate to="/app" replace />,
   '/app/asistencia': <ControlDeAsistencia />,
-  '/app/contactos': <Navigate to="/app" replace />,
   '/app/gastos': <Gastos />,
   '/app/gastos/categorias': <CategoriasDeGasto />,
   '/app/gastos/por-pagar': <PendientePorPagar />,

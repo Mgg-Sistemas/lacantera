@@ -1,6 +1,5 @@
 import {
   ScanLine,
-  // BookUser, (era el icono de Contactos, apagado el 12/11/2026)
   Banknote,
   Fuel,
   HandHelping,
@@ -156,7 +155,6 @@ const MODULO_POR_PREFIJO: [string, string][] = [
   // guías): quien lleva esta planilla no tiene por qué ver el pesaje.
   ['/app/control-despacho', 'CONTROL_DESPACHO'],
   ['/app/asistencia', 'ASISTENCIA'],
-  ['/app/contactos', 'CONTACTOS'],
   ['/app/config/respaldo', 'RESPALDO'],
   ['/app/config/usuarios', 'USUARIOS'],
   ['/app/explotacion', 'EXPLOTACION'],
@@ -381,8 +379,6 @@ export const CLAVES_DE_BUSQUEDA: Record<string, string> = {
     'control despacho planilla excel nota entrega salida cliente rif material m3 precio monto status contado cruce autorizado observaciones correlativo',
   '/app/asistencia':
     'asistencia carnet qr escanear entrada salida hora jornada calendario presente marcar turno noche dia horas trabajadas visitantes visita visitante garita gente de afuera',
-  '/app/contactos':
-    'contactos directorio agenda telefono celular whatsapp correo email empresa persona cargo direccion etiqueta cliente proveedor prospecto socio importar exportar excel vcard duplicados',
   '/app/costos':
     'caja costo por m3 metro cubico fondo entregado deuda casa matriz socio gastos fijos cerrar caja tasa referencial precio',
   '/app/gastos/por-pagar':
@@ -901,17 +897,6 @@ export const navigation: NavSection[] = [
         icon: ScanLine,
         to: '/app/asistencia',
       },
-      /*
-        CONTACTOS APAGADO (12/11/2026), hasta nuevo aviso. Sale del menú para
-        todos y su dirección lleva al Panel (App.tsx). La libreta sigue en la
-        base y Asistencia › Visitantes la sigue usando para elegir a quién
-        viene. Para encenderlo, devolver esta entrada y la ruta. Era:
-
-        { label: 'Contactos', icon: BookUser, to: '/app/contactos' },
-
-        CONTACTOS, 24/09/2026. El directorio general: personas y empresas
-        con sus canales, dirección, etiquetas y quién los atiende.
-      */
       {
         /*
           ALIMENTACIÓN, 05/10/2026. Traída de MGG a los rieles de la casa: cada
