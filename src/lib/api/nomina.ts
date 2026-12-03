@@ -1412,6 +1412,9 @@ export interface FamiliarDeEmpleado {
   depende: boolean
   nota: string | null
   creado_en: string
+  genero: 'MASCULINO' | 'FEMENINO' | null
+  estudia: boolean
+  discapacidad: boolean
 }
 
 export interface CondicionDeSalud {
@@ -1500,8 +1503,11 @@ export function useGuardarFamiliar() {
     cedula?: string | null
     depende?: boolean
     nota?: string | null
+    genero?: string | null
+    estudia?: boolean
+    discapacidad?: boolean
   }) =>
-    rpc<number>('guardar_familiar_de_empleado', {
+    rpc<number>('guardar_familiar_de_empleado_completo', {
       p_id: f.id ?? null,
       p_empleado_id: f.empleado_id,
       p_nombres: f.nombres,
@@ -1511,6 +1517,9 @@ export function useGuardarFamiliar() {
       p_cedula: f.cedula || null,
       p_depende: f.depende ?? false,
       p_nota: f.nota || null,
+      p_genero: f.genero || null,
+      p_estudia: f.estudia ?? false,
+      p_discapacidad: f.discapacidad ?? false,
     }),
   )
 }

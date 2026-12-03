@@ -50,6 +50,9 @@ const vacioFamiliar = {
   fecha_nacimiento: '',
   cedula: '',
   depende: false,
+  genero: '',
+  estudia: false,
+  discapacidad: false,
   nota: '',
 }
 
@@ -108,6 +111,9 @@ function LaCargaFamiliar({
       fecha_nacimiento: f.fecha_nacimiento ?? '',
       cedula: f.cedula ?? '',
       depende: f.depende,
+      genero: f.genero ?? '',
+      estudia: f.estudia,
+      discapacidad: f.discapacidad,
       nota: f.nota ?? '',
     })
 
@@ -165,6 +171,9 @@ function LaCargaFamiliar({
                           anios !== null ? `${anios} años` : null,
                           f.fecha_nacimiento ? `n. ${fmtFecha(f.fecha_nacimiento)}` : null,
                           f.cedula,
+                          f.genero === 'MASCULINO' ? 'Masculino' : f.genero === 'FEMENINO' ? 'Femenino' : null,
+                          f.estudia ? 'Estudia' : null,
+                          f.discapacidad ? 'Discapacidad declarada' : null,
                         ]
                           .filter(Boolean)
                           .join(' · ') || 'Sin más datos'}
@@ -266,6 +275,9 @@ function LaCargaFamiliar({
                       fecha_nacimiento: editando.fecha_nacimiento || null,
                       cedula: editando.cedula || null,
                       depende: editando.depende,
+                      genero: editando.genero || null,
+                      estudia: editando.estudia,
+                      discapacidad: editando.discapacidad,
                       nota: editando.nota || null,
                     },
                     { onSuccess: () => setEditando(null) },
@@ -277,6 +289,16 @@ function LaCargaFamiliar({
             </>
           }
         >
+          <div className="mb-4 flex flex-wrap gap-4">
+            <label className="flex gap-2">
+              <input type="checkbox" checked={editando.estudia} onChange={(e) => setEditando({ ...editando, estudia: e.target.checked })} />
+              Estudia
+            </label>
+            <label className="flex gap-2">
+              <input type="checkbox" checked={editando.discapacidad} onChange={(e) => setEditando({ ...editando, discapacidad: e.target.checked })} />
+              Discapacidad declarada
+            </label>
+          </div>
           <div className="grid gap-4 sm:grid-cols-2">
             <Input
               label="Nombres"
@@ -300,6 +322,13 @@ function LaCargaFamiliar({
                 valor: p.codigo,
                 etiqueta: p.nombre,
               }))}
+            />
+            <Select
+              label="Género"
+              vacio="Sin indicar"
+              value={editando.genero}
+              onChange={(e) => setEditando({ ...editando, genero: e.target.value })}
+              opciones={[{ valor: 'MASCULINO', etiqueta: 'Masculino' }, { valor: 'FEMENINO', etiqueta: 'Femenino' }]}
             />
             <Input
               label="Fecha de nacimiento"
