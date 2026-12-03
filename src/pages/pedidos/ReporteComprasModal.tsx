@@ -95,6 +95,7 @@ export function ReporteComprasModal({ onClose, ordenes }: { onClose: () => void;
   const filas = useMemo(() => q.data ?? [], [q.data])
   const grupos = useMemo(() => agruparReporte(filas), [filas])
   const total = useMemo(() => totalesPorMoneda(filas), [filas])
+  const pendientesResumen = useMemo(() => resumenOc(filas), [filas])
   const cargando = q.isPending
   const vacio = !cargando && filas.length === 0
 
@@ -143,7 +144,7 @@ export function ReporteComprasModal({ onClose, ordenes }: { onClose: () => void;
       <Modal
         abierto
         onCerrar={onClose}
-        titulo="Reporte de compras por renglón"
+        titulo="Reporte de Compras"
         ancho="lg"
         acciones={
           <>
@@ -152,10 +153,6 @@ export function ReporteComprasModal({ onClose, ordenes }: { onClose: () => void;
             </Button>
             <Button variant="ghost" onClick={() => void verPdf()} disabled={genPdf || vacio || cargando}>
               {genPdf ? 'Generando…' : '📄 PDF (vista previa)'}
-            </Button>
-            <Button variant="ghost" onClick={() => void verPdf(true)}
-              disabled={genPdf || cargando || !!q.error || resumenOc(filas).length === 0}>
-              📄 Resumen de OC y servicios
             </Button>
             <Button variant="ghost" onClick={verExcel} disabled={vacio || cargando}>
               📊 Excel
@@ -169,6 +166,25 @@ export function ReporteComprasModal({ onClose, ordenes }: { onClose: () => void;
           </>
         }
       >
+        <section aria-labelledby="formato-reporte-compras" className="border-hairline bg-surface mb-4 rounded-lg border p-3">
+          <h2 id="formato-reporte-compras" className="mb-2 text-sm font-semibold">Formato</h2>
+          <div className="flex flex-wrap gap-2">
+            <Button variant="outline" onClick={() => void verPdf()} disabled={genPdf || vacio || cargando || !!q.error}>
+              📊 Reporte por renglón
+            </Button>
+            <Button variant="outline" onClick={() => void verPdf(true)}
+              disabled={genPdf || cargando || !!q.error || pendientesResumen.length === 0}>
+              📄 Resumen de OC y servicios
+            </Button>
+          </div>
+          {!cargando && !q.error && (
+            <p className="text-ink/60 mt-2 text-xs">
+              {pendientesResumen.length
+                ? `${pendientesResumen.length} órdenes y servicios con saldo pendiente de pago.`
+                : 'El resumen se habilita cuando hay órdenes o servicios pendientes de pago.'}
+            </p>
+          )}
+        </section>
         <p className="text-ink/60 mb-3 text-[13px]">
           Pendiente por aprobar · Cuentas a crédito · Por indicar método de pago · Por pagar · <strong>{filas.length}</strong>{' '}
           renglón(es) · se actualiza en vivo

@@ -359,8 +359,8 @@ function Pagina({ permisos, pedidos }: { permisos: PermisosPedidos; pedidos: Ret
               <Link to="/app/pedidos/historico" title="Todas las órdenes, en lista y con buscador, con su PDF y su WhatsApp">
                 <Button variant="outline">📚 Ver histórico</Button>
               </Link>
-              <Button variant="ghost" onClick={() => setModal({ kind: 'reporte' })}>
-                📊 Reporte por renglón
+              <Button variant="outline" onClick={() => setModal({ kind: 'reporte' })}>
+                📄 Reporte
               </Button>
               <Button variant="ghost" onClick={() => setModal({ kind: 'cierre' })}>
                 📆 Cierre diario
