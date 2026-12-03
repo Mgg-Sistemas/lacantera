@@ -55,6 +55,7 @@ import type { Empleado } from '@/lib/api/nomina'
 import { TarjetaFirma } from '@/components/TarjetaFirma'
 import { useMisRoles } from '@/lib/api/catalogo'
 import { PapelesDelTrabajador } from './PapelesDelTrabajador'
+import { DatosBancariosPersona } from './DatosBancariosPersona'
 import { CargaFamiliarYSalud } from './CargaFamiliarYSalud'
 import { PrestamosDelTrabajador } from './PrestamosDelTrabajador'
 import { useMisAcciones, useRoles } from '@/lib/api/usuarios'
@@ -812,6 +813,11 @@ export function FichaTrabajador() {
                   </div>
                 ))}
               </dl>
+              {s.titulo === 'Datos bancarios' && (
+                <div className="mt-4">
+                  <DatosBancariosPersona key={e.id} personalId={e.id} canWrite={puedeRRHH} />
+                </div>
+              )}
             </Card>
           ))}
 
