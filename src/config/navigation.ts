@@ -156,6 +156,7 @@ const MODULO_POR_PREFIJO: [string, string][] = [
   ['/app/control-despacho', 'CONTROL_DESPACHO'],
   ['/app/asistencia', 'ASISTENCIA'],
   ['/app/config/respaldo', 'RESPALDO'],
+  ['/app/config/esquema', 'RESPALDO'],
   ['/app/config/usuarios', 'USUARIOS'],
   ['/app/explotacion', 'EXPLOTACION'],
   ['/app/maquinaria', 'MAQUINARIA'],
@@ -1067,6 +1068,7 @@ export const navigation: NavSection[] = [
           { label: 'Documentos legales', to: '/app/config/documentos' },
           { label: 'Auditoría', to: '/app/config/auditoria', soloAdmin: true },
           { label: 'Respaldo de la base', to: '/app/config/respaldo' },
+          { label: 'Diagrama de la base de datos', to: '/app/config/esquema' },
         ],
       },
       {

@@ -99,6 +99,9 @@ const Usuarios = pagina(() => import('@/pages/config/Usuarios').then((m) => ({ d
 const Auditoria = pagina(() =>
   import('@/pages/config/Auditoria').then((m) => ({ default: m.Auditoria })),
 )
+const EsquemaRespaldo = pagina(() =>
+  import('@/pages/config/EsquemaRespaldo').then((m) => ({ default: m.EsquemaRespaldo })),
+)
 const Respaldo = pagina(() =>
   import('@/pages/config/Respaldo').then((m) => ({ default: m.Respaldo })),
 )
@@ -564,6 +567,7 @@ const paginas: Record<string, ReactNode> = {
   '/app/config/documentos': <Documentos />,
   '/app/config/auditoria': <Auditoria />,
   '/app/config/respaldo': <Respaldo />,
+  '/app/config/esquema': <EsquemaRespaldo />,
   '/app/tasas': <Tasas />,
   '/app/manual': <Manual />,
 }
