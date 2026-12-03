@@ -3,7 +3,7 @@ import { Modal } from '@/components/ui/Modal'
 import { Button } from '@/components/ui/Button'
 import { Visor } from '@/components/Visor'
 import { useEmpresa, empresaDelPapel } from '@/lib/api/empresa'
-import { useReporteCompras } from '@/lib/api/pedidos'
+import { type Orden, useReporteCompras } from '@/lib/api/pedidos'
 import {
   COLOR_TOTAL,
   COLOR_TOTAL_TEXTO,
@@ -19,6 +19,7 @@ import type { ArchivoArmado } from '@/lib/ficha/armado'
 import { bajarArchivo, escribirXlsx } from '@/lib/xlsx'
 import { mensajeDe, toast } from '@/lib/avisosFlotantes'
 import { ModalWhatsappCompra } from '@/pages/compras/ModalWhatsappCompra'
+import { resumenOc } from '@/lib/ficha/resumenOcPdf'
 import { imprimirPdf } from './imprimirPdf'
 
 /*
@@ -80,11 +81,12 @@ function libroExcel(filas: FilaReporteCompras[]): Blob {
   })
 }
 
-export function ReporteComprasModal({ onClose }: { onClose: () => void }) {
+export function ReporteComprasModal({ onClose, ordenes }: { onClose: () => void; ordenes: readonly Orden[] }) {
   const q = useReporteCompras()
   const { data: empresa } = useEmpresa()
   const papel = empresaDelPapel(empresa)
   const [pdf, setPdf] = useState<ArchivoArmado | null>(null)
+  const [esResumen, setEsResumen] = useState(false)
   const [errorPdf, setErrorPdf] = useState<string | null>(null)
   const [genPdf, setGenPdf] = useState(false)
   const [imprimiendo, setImprimiendo] = useState(false)
@@ -96,11 +98,20 @@ export function ReporteComprasModal({ onClose }: { onClose: () => void }) {
   const cargando = q.isPending
   const vacio = !cargando && filas.length === 0
 
-  async function verPdf() {
+  async function verPdf(resumen = false) {
     setGenPdf(true)
     try {
       setErrorPdf(null)
-      setPdf(await armarReporteComprasPdf(filas, papel))
+      if (resumen) {
+        const { armarResumenOcPdf } = await import('@/lib/ficha/resumenOcPdf')
+        setPdf(await armarResumenOcPdf(
+          filas, 'Pendientes por pagar al ' + new Date().toLocaleDateString('es-VE', { timeZone: 'America/Caracas' }),
+          papel, ordenes,
+        ))
+      } else {
+        setPdf(await armarReporteComprasPdf(filas, papel))
+      }
+      setEsResumen(resumen)
     } catch (e) {
       setErrorPdf(mensajeDe(e, 'No se pudo generar el PDF'))
     } finally {
@@ -141,6 +152,10 @@ export function ReporteComprasModal({ onClose }: { onClose: () => void }) {
             </Button>
             <Button variant="ghost" onClick={() => void verPdf()} disabled={genPdf || vacio || cargando}>
               {genPdf ? 'Generando…' : '📄 PDF (vista previa)'}
+            </Button>
+            <Button variant="ghost" onClick={() => void verPdf(true)}
+              disabled={genPdf || cargando || !!q.error || resumenOc(filas).length === 0}>
+              📄 Resumen de OC y servicios
             </Button>
             <Button variant="ghost" onClick={verExcel} disabled={vacio || cargando}>
               📊 Excel
@@ -268,7 +283,7 @@ export function ReporteComprasModal({ onClose }: { onClose: () => void }) {
         }}
         blob={pdf?.blob ?? null}
         nombreArchivo={pdf?.nombre ?? 'reporte-compras-por-renglon.pdf'}
-        titulo="Reporte de compras por renglón"
+        titulo={esResumen ? "Resumen de OC y servicios" : "Reporte de compras por renglón"}
         descripcion={papel.razonSocial}
       />
     </>
