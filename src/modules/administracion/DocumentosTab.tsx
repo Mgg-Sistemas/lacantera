@@ -1,3 +1,4 @@
+import { supabase } from '@/shared/lib/supabase';
 /* ============================================================
    La Cantera · Administración · Pestaña «Documentos y Permisos»
    (05/11/2026)
@@ -369,7 +370,20 @@ export function DocumentosTab({
         const u = await listUsuarios();
         if (u && u.length > 0) {
           setUsuariosResp(u);
+          return;
         }
+      } catch { /* intentar el directorio autorizado */ }
+      try {
+        const { data, error } = await supabase.rpc('obtener_directorio_personas');
+        if (error || !data) return;
+        setUsuariosResp(data.map((persona: { email: string; nombre: string; apellido?: string }) => ({
+          id: persona.email,
+          email: persona.email,
+          nombre: [persona.nombre, persona.apellido].filter(Boolean).join(' '),
+          role: 'OPERATIVO',
+          estado: 'activo',
+          created_at: '',
+        })));
       } catch { /* sin conexión */ }
     }
     void cargarUsuarios();

@@ -16,7 +16,7 @@ import { useMiPerfil, useMisPermisos } from '@/lib/api/usuarios';
 import { useSesion } from '@/lib/sesion';
 import { fuePushEmitidoLocalmente } from '@/shared/lib/notify';
 import { playNotificationSound } from '@/shared/lib/sound';
-import { emitirWebPush, isPushHabilitado, type ModuloNotifKey } from '@/shared/lib/webpush';
+import { configurarPermisosPush, emitirWebPush, isPushHabilitado, type ModuloNotifKey } from '@/shared/lib/webpush';
 import { useRecordatorioJornada } from '@/shared/ui/RecordatorioJornada';
 import { crearRepoSupabase } from '@/modules/administracion/admin.repository';
 import {
@@ -69,6 +69,11 @@ export function useNotificacionesGlobalesPush(): void {
   const { roles } = useMisRoles();
   const { puede, resuelto } = useMisPermisos();
   const { data: notificaciones } = useNotificaciones();
+
+  useEffect(() => {
+    configurarPermisosPush(session && resuelto ? (modulo) => puede(modulo, 'LECTURA') : null);
+    return () => configurarPermisosPush(null);
+  }, [session, resuelto, puede]);
 
   const isAdmin = roles.includes('ADMIN');
   const puedeVerCompras = resuelto && puede('COMPRAS', 'LECTURA');

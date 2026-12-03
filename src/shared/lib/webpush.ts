@@ -6,6 +6,8 @@
    dispositivo en `public.push_subscriptions`.
    ============================================================ */
 import { supabase } from '@/shared/lib/supabase';
+import { normalizarRutaPush } from './rutaPush';
+export { normalizarRutaPush } from './rutaPush';
 
 const VAPID_PUBLIC = (import.meta.env.VITE_VAPID_PUBLIC_KEY ?? '').trim();
 const SW_URL = '/sw.js';
@@ -29,10 +31,11 @@ let registro: Promise<ServiceWorkerRegistration | null> | null = null;
 /** Registra el service worker de push (idempotente, best-effort). Solo registra;
  *  NO pide permiso ni suscribe (eso va tras una acción del usuario). */
 export function registrarServiceWorkerPush(): Promise<ServiceWorkerRegistration | null> {
-  if (!soportaPush()) return Promise.resolve(null);
+  if (typeof navigator === 'undefined' || !('serviceWorker' in navigator)) return Promise.resolve(null);
   if (!registro) {
     registro = navigator.serviceWorker.register(SW_URL).catch((e) => {
       console.warn('No se pudo registrar el service worker de push:', e);
+      registro = null;
       return null;
     });
   }
@@ -85,6 +88,29 @@ export const MODULOS_NOTIFICACION: readonly ModuloNotifConfig[] = [
   { key: 'retenciones', label: 'Retenciones / Facturas', icono: '🧾', hint: 'Facturas en buzón móvil, retenciones pendientes y reporte diario' },
   { key: 'acopio', label: 'Centro de Costo', icono: '🪨', hint: 'Movimientos de caja, recepciones y reporte diario de jornada' },
 ];
+
+/** Equivalencias de los avisos de GT con los permisos propios de La Cantera. */
+export const MODULO_PERMISO_PUSH: Record<ModuloNotifKey, string> = {
+  administracion: 'COMPRAS', contabilidad: 'CONTABILIDAD', delivery: 'DELIVERY',
+  inventario: 'INVENTARIO', maquinaria: 'MAQUINARIA', combustible: 'COMBUSTIBLE',
+  tesoreria: 'TESORERIA', cocina: 'ALIMENTACION', compras: 'COMPRAS',
+  retenciones: 'RETENCIONES', acopio: 'COSTOS',
+};
+
+export function modulosNotifDisponibles(puede: (modulo: string) => boolean): ModuloNotifConfig[] {
+  return MODULOS_NOTIFICACION.filter(({ key }) => puede(MODULO_PERMISO_PUSH[key]));
+}
+
+let permisoPushSesion: ((modulo: string) => boolean) | null = null;
+
+export function configurarPermisosPush(puede: ((modulo: string) => boolean) | null): void {
+  permisoPushSesion = puede;
+}
+
+export function permitePushModulo(modulo?: ModuloNotifKey): boolean {
+  if (!permisoPushSesion) return false;
+  return !modulo || permisoPushSesion(MODULO_PERMISO_PUSH[modulo]);
+}
 
 const STORAGE_KEY_MODULOS_NOTIF = 'lacantera.notif_modulos_activos';
 const MODULOS_DEFECTO: Record<ModuloNotifKey, boolean> = {
@@ -161,7 +187,7 @@ export interface OpcionesWebPush {
  */
 export async function emitirWebPush(opciones: OpcionesWebPush): Promise<boolean> {
   if (typeof window === 'undefined') return false;
-  if (!('Notification' in window)) return false;
+  if (!('Notification' in window) || !permitePushModulo(opciones.modulo)) return false;
 
   // Si se especifica un módulo, verificar si el usuario tiene activas sus alertas
   if (opciones.modulo && !isModuloNotifActivo(opciones.modulo)) {
@@ -170,7 +196,7 @@ export async function emitirWebPush(opciones: OpcionesWebPush): Promise<boolean>
 
   if (Notification.permission === 'granted' && isPushHabilitado()) {
     try {
-      const url = opciones.url || '/app';
+      const url = normalizarRutaPush(opciones.url);
       const tag = opciones.tag || (opciones.modulo ? `lacantera-${opciones.modulo}` : 'lacantera-alerta');
       const notificationOptions: NotificationOptions & { renotify?: boolean } = {
         body: opciones.cuerpo,
@@ -192,7 +218,12 @@ export async function emitirWebPush(opciones: OpcionesWebPush): Promise<boolean>
         }
       }
 
-      new Notification(opciones.titulo, notificationOptions);
+      const notif = new Notification(opciones.titulo, notificationOptions);
+      notif.onclick = () => {
+        window.focus();
+        window.location.assign(url);
+        notif.close();
+      };
       if (opciones.vibrar !== false && 'vibrate' in navigator && typeof navigator.vibrate === 'function') {
         try { navigator.vibrate([200, 100, 200]); } catch { /* ignore */ }
       }
@@ -279,7 +310,7 @@ export async function probarNotificacionPush(): Promise<ResultadoActivar> {
       icon: '/favicon-192.png',
       badge: '/favicon-32.png',
       tag: 'lacantera-push-test',
-      data: { url: '/app/cuenta' },
+      data: { url: normalizarRutaPush('/app/cuenta') },
     };
 
     if (reg && 'showNotification' in reg) {

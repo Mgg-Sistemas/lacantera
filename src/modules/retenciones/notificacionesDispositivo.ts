@@ -1,5 +1,5 @@
 /* ============================================================
-   Golden Touch · Retenciones · Notificaciones en Pantalla / Móvil
+   La Cantera · Retenciones · Notificaciones en Pantalla / Móvil
    (Web Notifications API + Vibración + Sonido + Título de Pestaña)
 
    100% Web Nativo: NO requiere instalar ninguna app ni archivo
@@ -9,9 +9,35 @@
 
 import { reproducirSonidoFacturaNueva } from './soundRetenciones';
 import type { FacturaExternaBuzon } from './facturasBuzon.repository';
-import { registrarServiceWorkerPush } from '@/shared/lib/webpush';
+import { permitePushModulo, isModuloNotifActivo, isPushHabilitado, normalizarRutaPush, registrarServiceWorkerPush } from '@/shared/lib/webpush';
 
-const PREF_AVISOS_PANTALLA = 'gt.retenciones.avisos_pantalla';
+const PREF_AVISOS_PANTALLA = 'lacantera.retenciones.avisos_pantalla';
+const SESSION_AVISADAS = 'lacantera.retenciones.buzon_avisadas';
+
+export function yaFueAvisadaFactura(facId?: string | null): boolean {
+  if (!facId || typeof window === 'undefined') return false;
+  try {
+    const raw = sessionStorage.getItem(SESSION_AVISADAS);
+    if (!raw) return false;
+    const set = new Set<string>(JSON.parse(raw));
+    return set.has(facId);
+  } catch {
+    return false;
+  }
+}
+
+export function marcarFacturaAvisada(facId?: string | null): void {
+  if (!facId || typeof window === 'undefined') return;
+  try {
+    const raw = sessionStorage.getItem(SESSION_AVISADAS);
+    const list: string[] = raw ? JSON.parse(raw) : [];
+    if (!list.includes(facId)) {
+      list.push(facId);
+      if (list.length > 100) list.splice(0, list.length - 100);
+      sessionStorage.setItem(SESSION_AVISADAS, JSON.stringify(list));
+    }
+  } catch { /* ignore */ }
+}
 
 let _avisosMemoria = true;
 let _intervaloTitulo: number | null = null;
@@ -36,7 +62,7 @@ export function getEstadoPermisoNotificacion(): 'granted' | 'denied' | 'default'
 /** Comprueba si el usuario tiene activados los avisos en pantalla en este equipo */
 export function isAvisosPantallaHabilitados(): boolean {
   if (typeof window === 'undefined') return _avisosMemoria;
-  const v = localStorage.getItem(PREF_AVISOS_PANTALLA);
+  const v = localStorage.getItem(PREF_AVISOS_PANTALLA) ?? localStorage.getItem('gt.retenciones.avisos_pantalla');
   return v === null ? true : v === '1';
 }
 
@@ -119,6 +145,9 @@ export function lanzarAvisoFactura(
   fac: Partial<FacturaExternaBuzon> & { id?: string },
   opciones?: { conSonido?: boolean }
 ): void {
+  if (yaFueAvisadaFactura(fac.id)) return;
+  marcarFacturaAvisada(fac.id);
+
   // 1. Sonido distintivo (si aplica)
   if (opciones?.conSonido !== false) {
     reproducirSonidoFacturaNueva();
@@ -151,13 +180,15 @@ export function lanzarAvisoFactura(
   activarAlertaTitulo(`(1) 🧾 ${empresa}: ${proveedor}`);
 
   // 5. Notificación nativa del sistema operativo (móvil y escritorio)
-  if (isNotificacionesSoportadas() && Notification.permission === 'granted') {
+  if (permitePushModulo('retenciones') && isPushHabilitado() && isModuloNotifActivo('retenciones') &&
+      isNotificacionesSoportadas() && Notification.permission === 'granted') {
+    const urlDestino = normalizarRutaPush('/app/retenciones');
     const notifOptions: NotificationOptions = {
       body: cuerpo,
-      icon: '/android-chrome-192x192.png',
-      badge: '/favicon-32x32.png',
-      tag: fac.id ? `gt-factura-${fac.id}` : 'gt-factura-nueva',
-      data: { url: '/retenciones' },
+      icon: '/favicon-192.png',
+      badge: '/favicon-32.png',
+      tag: fac.id ? `lacantera-factura-${fac.id}` : 'lacantera-factura-nueva',
+      data: { url: urlDestino },
     };
 
     // Vía Service Worker (imprescindible en Chrome Android y PWA móviles donde new Notification() es ilegal)
@@ -168,7 +199,10 @@ export function lanzarAvisoFactura(
           try {
             const notif = new Notification(titulo, notifOptions);
             notif.onclick = () => {
-              if (typeof window !== 'undefined') window.focus();
+              if (typeof window !== 'undefined') {
+                window.focus();
+                window.location.assign(urlDestino);
+              }
               notif.close();
             };
           } catch {
@@ -179,7 +213,10 @@ export function lanzarAvisoFactura(
       try {
         const notif = new Notification(titulo, notifOptions);
         notif.onclick = () => {
-          if (typeof window !== 'undefined') window.focus();
+          if (typeof window !== 'undefined') {
+            window.focus();
+            window.location.assign(urlDestino);
+          }
           notif.close();
         };
       } catch {

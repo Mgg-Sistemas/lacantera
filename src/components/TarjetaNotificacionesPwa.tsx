@@ -1,3 +1,4 @@
+import { useMisPermisos } from '@/lib/api/usuarios'
 import { useState } from 'react'
 import { Bell, BellOff, BellRing, CheckCircle2, Smartphone, TriangleAlert } from 'lucide-react'
 import { Card, CardHeader } from '@/components/ui/Card'
@@ -5,7 +6,7 @@ import { Button } from '@/components/ui/Button'
 import { Chip } from '@/components/ui/Chip'
 import { usePwaInstall } from '@/shared/hooks/usePwaInstall'
 import {
-  MODULOS_NOTIFICACION,
+  modulosNotifDisponibles,
   estadoPermisoNotif,
   getModulosNotifActivos,
   isPushHabilitado,
@@ -21,6 +22,8 @@ import {
  */
 export function TarjetaNotificacionesPwa() {
   const { isInstallable, isInstalled, promptInstall } = usePwaInstall()
+  const { puede, resuelto } = useMisPermisos()
+  const modulosDisponibles = modulosNotifDisponibles((modulo) => resuelto && puede(modulo, 'LECTURA'))
   const soportado = soportaPush()
   const [permiso, setPermiso] = useState(() => estadoPermisoNotif())
   const [pushActivo, setPushActivo] = useState(() => isPushHabilitado())
@@ -167,7 +170,7 @@ export function TarjetaNotificacionesPwa() {
           Módulos habilitados para avisos push en este equipo
         </p>
         <div className="grid gap-2 sm:grid-cols-2 lg:grid-cols-3">
-          {MODULOS_NOTIFICACION.map((m) => {
+          {modulosDisponibles.map((m) => {
             const activo = modulos[m.key] ?? true
             return (
               <button

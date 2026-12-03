@@ -48,3 +48,15 @@ describe('mensajeRetencion', () => {
     expect(txt).toContain('IVA: $ 15,00');
   });
 });
+
+it('informa el reintegro explícito en Bs y USD sin convertir el importe Bs en dólares', () => {
+  const d = datosMensajeDeRetenciones([linea({ moneda: 'USD', montoRetenido: 10, montoBs: 500 })], {
+    empresaAgente: 'MITS', esperaReintegro: true, montoAReintegrar: 500, montoAReintegrarUsd: 10,
+  });
+  expect(mensajeRetencion(d)).toContain('Monto a reintegrar:* Bs 500,00 ($ 10,00)');
+});
+
+it('no supone que un pago neto genera una deuda por reintegro', () => {
+  const d = datosMensajeDeRetenciones([linea()], { empresaAgente: 'MITS', pagada: true });
+  expect(mensajeRetencion(d)).not.toContain('Monto a reintegrar');
+});

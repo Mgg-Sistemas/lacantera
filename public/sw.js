@@ -15,24 +15,19 @@ self.addEventListener('activate', (event) => {
 function normalizarDestino(url) {
   const raw = String(url || '').trim();
   if (!raw || raw === '/') return '/app';
-  if (/^https?:\/\//i.test(raw)) return raw;
+  if (/^[a-z][a-z\d+.-]*:/i.test(raw) || raw.startsWith('//') || raw.includes('\\')) return '/app';
   const sinHash = raw.replace(/^\/?#/, '');
   const path = sinHash.startsWith('/') ? sinHash : '/' + sinHash;
-  if (
-    path === '/entrar'
-    || path.startsWith('/v')
-    || path.startsWith('/app')
-  ) {
-    return path;
-  }
+  if (/^\/(?:app|v)(?:[/?#]|$)/.test(path) || /^\/entrar(?:[?#]|$)/.test(path)) return path;
   return '/app' + path;
 }
 
 self.addEventListener('push', (event) => {
   let data = {};
   try {
-    data = event.data ? event.data.json() : {};
-  } catch (_e) {
+    const payload = event.data ? event.data.json() : {};
+    data = payload && typeof payload === 'object' ? payload : {};
+  } catch {
     data = { body: event.data ? event.data.text() : '' };
   }
   const title = data.title || 'Minería Internacional TS · La Cantera';
@@ -58,7 +53,7 @@ self.addEventListener('notificationclick', (event) => {
           await cliente.focus();
           if (url && 'navigate' in cliente) await cliente.navigate(url);
           return;
-        } catch (_e) {
+        } catch {
           /* si el navegador no permite navegar, al menos enfoca la ventana */
         }
       }
