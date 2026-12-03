@@ -22,7 +22,7 @@ export async function exportarReportePersonal({
 }): Promise<Blob> {
   const agrupado = filas.some((f) => f.grupo)
   const campos = agrupado ? [{ clave: '__grupo', titulo: 'Grupo' }, ...columnas] : columnas
-  const datos = agrupado ? filas.map((f) => ({ ...f, valores: { ...f.valores, __grupo: f.grupo } })) : filas
+  const datos: FilaReporte[] = agrupado ? filas.map((f) => ({ ...f, valores: { ...f.valores, __grupo: f.grupo } })) : filas
   if (formato === 'csv' || formato === 'txt') {
     return new Blob(['\uFEFF', textoDelimitado(campos, datos, formato === 'csv' ? ';' : '\t')], { type: 'text/plain;charset=utf-8' })
   }
