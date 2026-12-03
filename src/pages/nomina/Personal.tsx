@@ -2,15 +2,13 @@ import { Fragment, useMemo, useState } from 'react'
 import { Link } from 'react-router'
 import {
   ClipboardList,
-  FileSpreadsheet,
   IdCard,
   Images,
-  Landmark,
+  History,
   Pencil,
   FileText,
   Plus,
   Search,
-  Upload,
   UserMinus,
   UserRound,
   Users,
@@ -38,13 +36,13 @@ import {
   useEgresarEmpleado,
   useACargoDe,
   useEmpleados,
-  usePeriodos,
 } from '@/lib/api/nomina'
 import type { ACargoDe, CargasDeEmpleado, Empleado } from '@/lib/api/nomina'
 import { useTabulador } from '@/lib/api/tabulador'
 import { useMisRoles } from '@/lib/api/catalogo'
 import { empresaDelPapel, useEmpresa } from '@/lib/api/empresa'
 import { useSesion } from '@/lib/sesion'
+import { mensajeDe, toast } from '@/lib/avisosFlotantes'
 import { Visor } from '@/components/Visor'
 import { armarInformeDePersonal } from '@/lib/ficha/informePersonalPdf'
 import {
@@ -56,8 +54,6 @@ import { armarPlanillaDeIngreso } from '@/lib/ficha/planillaIngresoPdf'
 import type { ApartadoImpreso } from '@/lib/ficha/planillaIngresoPdf'
 import { fotoRecortada } from '@/lib/ficha/encuadre'
 import { ModalPlanillaDeIngreso } from './ModalPlanillaDeIngreso'
-import { ModalPagoBancario } from './ModalPagoBancario'
-import { ModalCargaMasivaBanco } from './ModalCargaMasivaBanco'
 import type { PdfArmado } from '@/lib/ficha/reciboPdf'
 import { dinero, documento, fecha } from '@/lib/formato'
 
@@ -146,19 +142,7 @@ export function Personal() {
     total: number
   } | null>(null)
 
-  /*
-    EL PERÍODO ACTIVO, PARA EL PAGO BANCARIO.
-
-    No hay un estado que diga literalmente «activo»: el que importa aquí es el
-    que ya se calculó y todavía no se pagó —CALCULADA (por aprobar) o APROBADA
-    (por pagar)—, que es cuando de verdad hace falta la planilla para el banco.
-    `usePeriodos` ya llega ordenado del más reciente al más viejo.
-  */
-  const periodos = usePeriodos()
-  const periodoActivo =
-    periodos.data?.find((p) => p.estado === 'CALCULADA' || p.estado === 'APROBADA') ?? null
-  const [abiertoPagoBancario, setAbiertoPagoBancario] = useState(false)
-  const [abiertoCargaMasiva, setAbiertoCargaMasiva] = useState(false)
+  const [generandoCargos, setGenerandoCargos] = useState(false)
 
   /*
     LOS FILTROS DE RRHH
@@ -555,89 +539,39 @@ export function Personal() {
         title="Personal"
         actions={
           <>
-            {/*
-              EL INFORME NO VA DETRAS DEL ROL DE RRHH, y los otros dos sí.
-
-              `puede('RRHH')` mira el ROL, no el nivel de permiso: es la puerta
-              de dar de alta a alguien y de cargar treinta fichas de golpe, que
-              son escrituras. Sacar un papel con lo que ya está en la tabla que
-              se está mirando no lo es.
-
-              Quien llega a esta pantalla tiene al menos NOMINA:LECTURA y está
-              viendo ficha, nombre, cédula, cargo y fecha de ingreso de todo el
-              mundo. El informe no enseña ni un dato más — menos, de hecho: no
-              lleva el salario, que la tabla sí. Esconderlo obligaba a quien
-              solo consulta a copiar la lista a mano.
-            */}
-            <Button
-              variant="outline"
-              icon={<ClipboardList />}
-              disabled={armando || filtrados.length === 0}
-              onClick={() => void sacarInforme(filtrados)}
-            >
-              {armando ? 'Preparando…' : 'Descargar datos'}
-            </Button>
-
-            {puedeAdmin ? (
-              <Button
-                variant="outline"
-                icon={<Images />}
-                disabled={armandoDirectorio !== null || filtrados.length === 0}
-                onClick={() => void sacarDirectorio(filtrados)}
-              >
-                {armandoDirectorio
-                  ? `Cargando fotos… ${armandoDirectorio.hechos}/${armandoDirectorio.total}`
-                  : 'Directorio con fotos'}
-              </Button>
-            ) : null}
-
-            {/*
-              LA PLANILLA NO PIDE EL ROL DE RRHH, por lo mismo que el informe: es
-              un papel EN BLANCO. No enseña ni un dato de nadie, así que pedir
-              permiso para imprimirlo sería pedir permiso para gastar papel.
-            */}
-            <Button
-              variant="outline"
-              icon={<FileText />}
-              disabled={armando}
-              onClick={() => setPreguntandoHuella(true)}
-            >
+            <Button variant="outline" icon={<FileText />} disabled={armando}
+              onClick={() => setPreguntandoHuella(true)}>
               Hoja de ingreso (PDF)
             </Button>
-
-            {puedeRRHH ? (
-              <>
-                <Button
-                  variant="outline"
-                  icon={<Landmark />}
-                  disabled={armando}
-                  onClick={() => setAbiertoPagoBancario(true)}
-                >
-                  Pago bancario
-                </Button>
-
-                <Button
-                  variant="outline"
-                  icon={<FileSpreadsheet />}
-                  disabled={armando}
-                  onClick={() => setAbiertoCargaMasiva(true)}
-                >
-                  Carga masiva banco
-                </Button>
-
-                {/* La carga por planilla vive donde se necesita, no en el menú:
-                    quien va a dar de alta a treinta personas está mirando esta
-                    lista, no buscándola en el riel. */}
-                <Link to="/app/nomina/personal/carga">
-                  <Button variant="outline" icon={<Upload />}>
-                    Cargar por planilla
-                  </Button>
-                </Link>
-                <Link to="/app/nomina/personal/nuevo">
-                  <Button icon={<Plus />}>Ingresar registro de personal</Button>
-                </Link>
-              </>
-            ) : null}
+            <Button variant="outline" icon={<ClipboardList />} disabled={armando || !filtrados.length}
+              onClick={() => void sacarInforme(filtrados)}>
+              {armando ? 'Preparando…' : 'Descargar datos'}
+            </Button>
+            {puedeAdmin && (
+              <Button variant="outline" icon={<Images />} disabled={armandoDirectorio !== null || !filtrados.length}
+                onClick={() => void sacarDirectorio(filtrados)}>
+                {armandoDirectorio ? `Cargando fotos… ${armandoDirectorio.hechos}/${armandoDirectorio.total}` : 'Directorio de fotos'}
+              </Button>
+            )}
+            <Button variant="outline" icon={<History />} disabled={generandoCargos || !filtrados.length}
+              onClick={async () => {
+                setGenerandoCargos(true)
+                try {
+                  const { armarHistoricoCargos } = await import('@/lib/ficha/historicoCargosPdf')
+                  setVista(await armarHistoricoCargos(filtrados, empresaDelPapel(empresa).razonSocial))
+                } catch (error) {
+                  toast(mensajeDe(error, 'No se pudo generar el histórico de cargos.'), 'error')
+                } finally {
+                  setGenerandoCargos(false)
+                }
+              }}>
+              {generandoCargos ? 'Generando…' : 'Histórico de cargos'}
+            </Button>
+            {puedeRRHH && (
+              <Link to="/app/nomina/personal/nuevo">
+                <Button icon={<Plus />}>Ingresar registro de personal</Button>
+              </Link>
+            )}
           </>
         }
       />
@@ -1102,20 +1036,6 @@ export function Personal() {
         abierto={preguntandoHuella}
         onCerrar={() => setPreguntandoHuella(false)}
         onEmitir={(conHuella, requisitos) => void sacarPlanilla(conHuella, requisitos)}
-      />
-
-      <ModalPagoBancario
-        abierto={abiertoPagoBancario}
-        onCerrar={() => setAbiertoPagoBancario(false)}
-        periodoInicialId={periodoActivo?.id ?? null}
-        onVerPdf={(pdf) => setVista(pdf)}
-      />
-
-      <ModalCargaMasivaBanco
-        abierto={abiertoCargaMasiva}
-        onCerrar={() => setAbiertoCargaMasiva(false)}
-        filtradosActuales={filtrados}
-        onVerPdf={(pdf) => setVista(pdf)}
       />
 
       <Visor
