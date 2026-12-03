@@ -104,11 +104,10 @@ const QUE_HACER: GrupoDeAcciones[] = [
         exige: 'ESCRITURA',
       },
       {
-        titulo: 'Contratar o corregir una ficha',
-        detalle: 'Datos, cargo, cuenta donde cobra, y lo que se le ha entregado.',
+        titulo: 'Fichas del personal',
+        detalle: 'Hoja de ingreso, carga familiar, alergias y datos bancarios.',
         icono: Users,
         a: '/app/nomina/personal',
-        exige: 'ESCRITURA',
       },
       {
         titulo: 'Ajustar el tabulador',
@@ -196,7 +195,7 @@ export function TableroNomina() {
   return (
     <>
       <PageHeader
-        title="Nómina"
+        title="RRHH · Nómina"
         description="Estado del período en curso y lo pendiente para su cierre."
         actions={
           <Link to="/app/nomina/procesos">
@@ -249,7 +248,7 @@ export function TableroNomina() {
             <Cifra
               titulo="Personal activo"
               valor={activos.length}
-              nota="Trabajadores que entran en la nómina"
+              nota="Trabajadores con ficha activa"
             />
 
             {/* El desglose va debajo del total y no a su lado: primero cuántos
@@ -272,7 +271,7 @@ export function TableroNomina() {
             <PrimeraVez>
               <p>
                 La nómina va por períodos. Se abre uno, se cargan las novedades del que trabajó, se
-                calcula, se aprueba y <strong>tesorería lo paga</strong>. Después empieza otro igual.
+                calcula, se aprueba y se registra el pago. Después se abre el siguiente período.
               </p>
               <p className="text-ink/50">
                 El sueldo base no se escribe por persona: sale del tabulador según el cargo. Si a
