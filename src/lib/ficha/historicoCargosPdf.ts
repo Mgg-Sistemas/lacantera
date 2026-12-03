@@ -43,5 +43,5 @@ export async function armarHistoricoCargos(gente: Empleado[], empresa: string) {
     }
     y += 4
   }
-  return { blob: pdf.output('blob'), nombre: 'historico-de-cargos.pdf', titulo: 'Histórico de cargos' }
+  return { blob: pdf.output('blob'), nombre: 'historico-de-cargos.pdf', titulo: 'Histórico de cargos', descripcion: 'Cambios de cargo del personal filtrado.' }
 }
