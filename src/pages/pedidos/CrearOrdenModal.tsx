@@ -106,9 +106,8 @@ export function CrearOrdenModal({
   const { data: medidas } = useUnidades()
   const proximo = useProximoCodigo(!esEdicion)
 
-  // 30-10-2026 en MGG: la SP va con nombres generales salvo que la haga un
-  // analista de Compras (o un administrador).
-  const soloNombreGeneral = !permisos.gestiona && !compraFija
+  // El catálogo directo se muestra a quien gestiona Compras o carga una compra fija.
+  const soloAltaProducto = !permisos.gestiona && !compraFija
 
   const [filas, setFilas] = useState<Fila[]>(() =>
     (orden?.items ?? []).map((it) => ({
@@ -203,9 +202,8 @@ export function CrearOrdenModal({
 
   // Un servicio no se pide aquí: va por «Nuevo servicio».
   const categoriasOpciones = (categorias ?? [])
-    .filter((c) => c.activa && c.codigo !== 'SERVICIO')
+    .filter((c) => c.activa && c.codigo !== 'SERVICIO' && c.codigo.toUpperCase() !== 'GENERAL' && c.etiqueta.trim().toUpperCase() !== 'GENERAL')
     .map((c) => ({ valor: c.codigo, etiqueta: `${c.etiqueta} · ${c.prefijo}-…` }))
-  const prefijoElegido = (categorias ?? []).find((c) => c.codigo === nuevoCategoria)?.prefijo ?? '…'
 
   async function handleAddUnidad() {
     const n = enMayuscula(nuevaUnidad.trim())
@@ -259,14 +257,10 @@ export function CrearOrdenModal({
     toast(`"${a.nombre}" agregado a la solicitud`, 'success')
   }
 
-  /**
-   * Lo que no está en el inventario. Sin categoría, un renglón con NOMBRE
-   * GENERAL y no se crea nada; con categoría, la ficha nueva con su código.
-   */
-  async function agregarNombreGeneral() {
+  async function agregarProductoNuevo() {
     const nombre = enMayuscula(nuevoNombre.trim())
     if (!nombre) {
-      toast('Escribí el nombre general de lo que se pide', 'error')
+      toast('Escribe el nombre del producto', 'error')
       return
     }
     const cantidad = numero(generalCant)
@@ -280,64 +274,44 @@ export function CrearOrdenModal({
     }
     const und = nuevoUnidad.trim() || 'UND'
 
-    if (nuevoCategoria) {
-      let ficha
-      try {
-        ficha = await fichaDesdeSolicitud.mutateAsync({ nombre, categoria: nuevoCategoria, unidad: und })
-      } catch (e) {
-        toast(mensajeDe(e, 'No se pudo crear el producto en el inventario'), 'error')
-        return
-      }
-      const undFicha = ficha.unidad || und
-      if (filas.some((f) => f.articulo_id === ficha.id)) {
-        toast(`"${ficha.nombre}" (${ficha.codigo}) ya está en la solicitud: cambiá su cantidad en la lista.`, 'warning')
-        return
-      }
-      setFilas((prev) => [
-        ...prev,
-        {
-          clave: clave(),
-          sku: ficha.codigo,
-          nombre: ficha.nombre,
-          cantidad: String(cantidad),
-          unidad: undFicha,
-          comprar: true,
-          finalidad: '',
-          general: false,
-          articulo_id: ficha.id,
-          entregado: false,
-          fichaPropia: ficha.creada ? 'creada' : 'existente',
-        },
-      ])
-      toast(
-        ficha.creada
-          ? `"${ficha.nombre}" creado en el inventario con el código ${ficha.codigo} · ${fmtCant(cantidad)} ${undFicha}`
-          : `"${ficha.nombre}" ya estaba en el inventario como ${ficha.codigo}: se agregó ese · ${fmtCant(cantidad)} ${undFicha}`,
-        'success',
-      )
-      setNuevoNombre('')
-      setGeneralCant('1')
-      setNuevoOpen(false)
+    if (!categoriasOpciones.some((c) => c.valor === nuevoCategoria)) {
+      toast('Selecciona una categoría de inventario.', 'error')
       return
     }
-
+    let ficha
+    try {
+      ficha = await fichaDesdeSolicitud.mutateAsync({ nombre, categoria: nuevoCategoria, unidad: und })
+    } catch (e) {
+      toast(mensajeDe(e, 'No se pudo crear el producto en el inventario'), 'error')
+      return
+    }
+    const undFicha = ficha.unidad || und
+    if (filas.some((f) => f.articulo_id === ficha.id)) {
+      toast(`"${ficha.nombre}" (${ficha.codigo}) ya está en la solicitud: cambiá su cantidad en la lista.`, 'warning')
+      return
+    }
     setFilas((prev) => [
       ...prev,
       {
         clave: clave(),
-        sku: `GEN-${Date.now().toString(36).toUpperCase()}-${prev.length}`,
-        nombre,
+        sku: ficha.codigo,
+        nombre: ficha.nombre,
         cantidad: String(cantidad),
-        unidad: und,
+        unidad: undFicha,
         comprar: true,
         finalidad: '',
-        general: true,
-        articulo_id: null,
+        general: false,
+        articulo_id: ficha.id,
         entregado: false,
-        fichaPropia: null,
+        fichaPropia: ficha.creada ? 'creada' : 'existente',
       },
     ])
-    toast(`"${nombre}" agregado con nombre general · ${fmtCant(cantidad)} ${und}`, 'success')
+    toast(
+      ficha.creada
+        ? `"${ficha.nombre}" creado en el inventario con el código ${ficha.codigo} · ${fmtCant(cantidad)} ${undFicha}`
+        : `"${ficha.nombre}" ya estaba en el inventario como ${ficha.codigo}: se agregó ese · ${fmtCant(cantidad)} ${undFicha}`,
+      'success',
+    )
     setNuevoNombre('')
     setGeneralCant('1')
     setNuevoOpen(false)
@@ -370,8 +344,8 @@ export function CrearOrdenModal({
       return
     }
     const previos = new Set((orden?.items ?? []).map((i) => i.sku))
-    if (soloNombreGeneral && filas.some((f) => f.articulo_id && !previos.has(f.sku) && !f.fichaPropia)) {
-      toast('La solicitud va con nombres generales: el analista de Compras pone el nombre de inventario al cotizar.', 'error')
+    if (soloAltaProducto && filas.some((f) => f.articulo_id && !previos.has(f.sku) && !f.fichaPropia)) {
+      toast('Agrega el producto desde el formulario de alta con su categoría.', 'error')
       return
     }
     // Cero solo vale en lo que el almacén ya entregó entero.
@@ -558,14 +532,11 @@ export function CrearOrdenModal({
             solicitud pero no se cotizan.
           </p>
 
-          {soloNombreGeneral ? (
+          {soloAltaProducto ? (
             <div className="border-info/30 bg-info/8 text-ink/75 mb-3 flex gap-2 rounded-[6px] border px-3 py-2 text-sm">
               <span aria-hidden="true">ℹ</span>
               <span>
-                Escribe lo que necesitas con un <strong className="font-semibold">nombre general</strong> (ej.
-                «TORNILLO 1/2»). Sin categoría no se guarda en el inventario: el analista de Compras le pone el nombre
-                correcto al cargar la cotización. Si sabés su categoría, elegila en «+ No está en inventario» y se crea
-                en el inventario con su código.
+                Agrega el producto e indica su categoría para registrarlo en el inventario.
               </span>
             </div>
           ) : (
@@ -675,37 +646,25 @@ export function CrearOrdenModal({
           ) : null}
 
           <Button variant="soft" size="sm" className="mt-3" onClick={() => setNuevoOpen((v) => !v)}>
-            {nuevoOpen ? '× Cerrar' : '+ No está en inventario (pedir con nombre general)'}
+            {nuevoOpen ? '× Cerrar' : '+ Registrar producto'}
           </Button>
 
           {nuevoOpen ? (
             <div className="border-hairline mt-3 space-y-3 rounded-[6px] border border-dashed p-3">
               <p className="text-ink/60 text-xs">
-                {nuevoCategoria ? (
-                  <>
-                    Con categoría <strong className="font-semibold">se crea el producto en el inventario</strong> con su
-                    código ({prefijoElegido}-0001, {prefijoElegido}-0002…) y entra a la solicitud como cualquier producto
-                    del inventario. Si ya hay uno con ese nombre en la categoría, se usa ese.
-                  </>
-                ) : (
-                  <>
-                    Sin categoría va con nombre general (Compras fija el nombre de inventario al cotizar) y{' '}
-                    <strong className="font-semibold">no se crea</strong> ningún producto en el inventario. Si elegís la
-                    categoría, sí se crea con su código.
-                  </>
-                )}
+                El producto se registra en la categoría elegida. Si ya existe con ese nombre, se usa su código.
               </p>
               <Input
-                label="Nombre general de lo que se pide *"
+                label="Nombre del producto *"
                 maxLength={150}
                 value={nuevoNombre}
                 onChange={(e) => setNuevoNombre(e.target.value)}
               />
               <Select
-                label="Categoría"
+                label="Categoría *"
                 value={nuevoCategoria}
                 onChange={(e) => setNuevoCategoria(e.target.value)}
-                vacio="Sin categoría (nombre general)"
+                vacio="Selecciona una categoría"
                 opciones={categoriasOpciones}
               />
               <div className="grid grid-cols-2 gap-3">
@@ -726,14 +685,12 @@ export function CrearOrdenModal({
               </div>
               <Button
                 variant="outline"
-                onClick={() => void agregarNombreGeneral()}
-                disabled={fichaDesdeSolicitud.isPending}
+                onClick={() => void agregarProductoNuevo()}
+                disabled={fichaDesdeSolicitud.isPending || !nuevoCategoria || !nuevoNombre.trim()}
               >
                 {fichaDesdeSolicitud.isPending
                   ? 'Creando en el inventario…'
-                  : nuevoCategoria
-                    ? 'Crear en el inventario y añadir'
-                    : 'Añadir a la solicitud con nombre general'}
+                  : 'Registrar y añadir'}
               </Button>
             </div>
           ) : null}

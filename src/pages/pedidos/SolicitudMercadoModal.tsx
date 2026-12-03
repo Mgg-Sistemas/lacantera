@@ -45,13 +45,6 @@ interface Marca {
   cant: string
 }
 
-interface General {
-  sku: string
-  nombre: string
-  cantidad: string
-  unidad: string
-}
-
 const numero = (s: string) => Number(String(s).replace(',', '.'))
 
 export function SolicitudMercadoModal({ onClose, onCreated }: { onClose: () => void; onCreated: (id: number) => void }) {
@@ -68,7 +61,6 @@ export function SolicitudMercadoModal({ onClose, onCreated }: { onClose: () => v
   const [nota, setNota] = useState('')
   const [sel, setSel] = useState<Record<number, Marca>>({})
   const [extras, setExtras] = useState<Articulo[]>([])
-  const [generales, setGenerales] = useState<General[]>([])
   const [filtro, setFiltro] = useState('')
   const [agregarId, setAgregarId] = useState('')
   const [agregarCant, setAgregarCant] = useState('1')
@@ -80,9 +72,8 @@ export function SolicitudMercadoModal({ onClose, onCreated }: { onClose: () => v
 
   // Un servicio no se pide aquí.
   const categoriasOpciones = (categoriasInv.data ?? [])
-    .filter((c) => c.activa && c.codigo !== 'SERVICIO')
+    .filter((c) => c.activa && c.codigo !== 'SERVICIO' && c.codigo.toUpperCase() !== 'GENERAL' && c.etiqueta.trim().toUpperCase() !== 'GENERAL')
     .map((c) => ({ valor: c.codigo, etiqueta: `${c.etiqueta} · ${c.prefijo}-…` }))
-  const prefijoElegido = (categoriasInv.data ?? []).find((c) => c.codigo === nuevoCategoria)?.prefijo ?? '…'
 
   const deCocina = useMemo(
     () => new Set((categorias.data ?? []).filter((c) => c.de_cocina).map((c) => c.codigo)),
@@ -129,7 +120,7 @@ export function SolicitudMercadoModal({ onClose, onCreated }: { onClose: () => v
   }, [lista, filtro])
 
   const marcados = lista.filter((a) => sel[a.id]?.check)
-  const totalPedido = marcados.length + generales.length
+  const totalPedido = marcados.length
 
   const opcionesAgregar = useMemo(() => {
     const ya = new Set(lista.map((a) => a.id))
@@ -159,10 +150,10 @@ export function SolicitudMercadoModal({ onClose, onCreated }: { onClose: () => v
     setAgregarCant('1')
   }
 
-  async function agregarGeneral() {
+  async function agregarProductoNuevo() {
     const nombre = enMayuscula(nuevoNombre.trim())
     if (!nombre) {
-      toast('Escribí el nombre general de lo que se pide', 'error')
+      toast('Escribe el nombre del producto', 'error')
       return
     }
     const n = numero(nuevoCant)
@@ -170,48 +161,34 @@ export function SolicitudMercadoModal({ onClose, onCreated }: { onClose: () => v
       toast('Indicá una cantidad mayor que 0', 'error')
       return
     }
-    if (generales.some((g) => g.nombre === nombre)) {
-      toast(`"${nombre}" ya está en la solicitud: cambiá su cantidad en la lista.`, 'warning')
+    if (!categoriasOpciones.some((c) => c.valor === nuevoCategoria)) {
+      toast('Selecciona una categoría de inventario.', 'error')
       return
     }
-
-    // Con categoría: la ficha en el inventario, con su código, y a la lista.
-    if (nuevoCategoria) {
-      try {
-        const ficha = await fichaDesdeSolicitud.mutateAsync({
-          nombre,
-          categoria: nuevoCategoria,
-          unidad: nuevoUnd.trim() || 'UND',
-        })
-        const recargados = await articulos.refetch()
-        const a = (recargados.data ?? []).find((x) => x.id === ficha.id)
-        if (!a) {
-          toast(`"${ficha.nombre}" quedó en el inventario como ${ficha.codigo}, pero no se pudo traer a la lista. Buscalo arriba.`, 'warning')
-          return
-        }
-        if (!lista.some((x) => x.id === a.id)) setExtras((xs) => [...xs, a])
-        setSel((m) => ({ ...m, [a.id]: { check: true, cant: String(n) } }))
-        toast(
-          ficha.creada
-            ? `"${a.nombre}" creado en el inventario con el código ${a.codigo} · ${fmtCant(n)} ${a.unidad}`
-            : `"${a.nombre}" ya estaba en el inventario como ${a.codigo}: se marcó ese · ${fmtCant(n)} ${a.unidad}`,
-          'success',
-        )
-      } catch (e) {
-        toast(mensajeDe(e, 'No se pudo crear el producto en el inventario'), 'error')
+    try {
+      const ficha = await fichaDesdeSolicitud.mutateAsync({
+        nombre,
+        categoria: nuevoCategoria,
+        unidad: nuevoUnd.trim() || 'UND',
+      })
+      const recargados = await articulos.refetch()
+      const a = (recargados.data ?? []).find((x) => x.id === ficha.id)
+      if (!a) {
+        toast(`"${ficha.nombre}" quedó en el inventario como ${ficha.codigo}, pero no se pudo traer a la lista. Buscalo arriba.`, 'warning')
         return
       }
-      setNuevoNombre('')
-      setNuevoCant('1')
-      setNuevoOpen(false)
+      if (!lista.some((x) => x.id === a.id)) setExtras((xs) => [...xs, a])
+      setSel((m) => ({ ...m, [a.id]: { check: true, cant: String(n) } }))
+      toast(
+        ficha.creada
+          ? `"${a.nombre}" creado en el inventario con el código ${a.codigo} · ${fmtCant(n)} ${a.unidad}`
+          : `"${a.nombre}" ya estaba en el inventario como ${a.codigo}: se marcó ese · ${fmtCant(n)} ${a.unidad}`,
+        'success',
+      )
+    } catch (e) {
+      toast(mensajeDe(e, 'No se pudo crear el producto en el inventario'), 'error')
       return
     }
-
-    setGenerales((gs) => [
-      ...gs,
-      { sku: `GEN-${Date.now().toString(36).toUpperCase()}-${gs.length}`, nombre, cantidad: String(n), unidad: nuevoUnd.trim() || 'UND' },
-    ])
-    toast(`"${nombre}" agregado con nombre general · ${fmtCant(n)} ${nuevoUnd.trim() || 'UND'}`, 'success')
     setNuevoNombre('')
     setNuevoCant('1')
     setNuevoOpen(false)
@@ -231,12 +208,6 @@ export function SolicitudMercadoModal({ onClose, onCreated }: { onClose: () => v
         return
       }
     }
-    for (const g of generales) {
-      if (!(numero(g.cantidad) > 0)) {
-        toast(`Indicá una cantidad válida para "${g.nombre}"`, 'error')
-        return
-      }
-    }
     if (totalPedido === 0) {
       toast('Marcá al menos un producto', 'error')
       return
@@ -249,7 +220,6 @@ export function SolicitudMercadoModal({ onClose, onCreated }: { onClose: () => v
       const r = await crear.mutateAsync({
         items: [
           ...marcados.map((a) => ({ nombre: a.nombre, cantidad: numero(sel[a.id].cant), unidad: a.unidad, articulo_id: a.id })),
-          ...generales.map((g) => ({ sku: g.sku, nombre: g.nombre, cantidad: numero(g.cantidad), unidad: g.unidad, articulo_id: null })),
         ],
         notas: nota.trim() || null,
         unidad_solicitante: enMayuscula(unidad.trim()),
@@ -355,34 +325,22 @@ export function SolicitudMercadoModal({ onClose, onCreated }: { onClose: () => v
               ) : null}
 
               <Button variant="soft" size="sm" className="mt-2" onClick={() => setNuevoOpen((v) => !v)}>
-                {nuevoOpen ? '× Cerrar' : '+ No está en inventario (pedir con nombre general)'}
+                {nuevoOpen ? '× Cerrar' : '+ Registrar producto'}
               </Button>
               {nuevoOpen ? (
                 <div className="border-hairline mt-2 space-y-2 rounded-[6px] border border-dashed p-3">
                   <p className="text-ink/60 text-xs">
-                    {nuevoCategoria ? (
-                      <>
-                        Con categoría <strong>se crea el producto en el inventario</strong> con su código ({prefijoElegido}-0001,{' '}
-                        {prefijoElegido}-0002…) y entra a la lista como cualquier producto del inventario. Si ya hay uno con ese
-                        nombre en la categoría, se usa ese.
-                      </>
-                    ) : (
-                      <>
-                        Sin categoría va con nombre general (Compras fija el nombre de inventario al cotizar) y{' '}
-                        <strong>no se crea</strong> ningún producto en el inventario. Si elegís la categoría, sí se crea con su
-                        código.
-                      </>
-                    )}
+                    El producto se registra en la categoría elegida. Si ya existe con ese nombre, se usa su código.
                   </p>
                   <Select
-                    label="Categoría"
+                    label="Categoría *"
                     value={nuevoCategoria}
                     onChange={(e) => setNuevoCategoria(e.target.value)}
-                    vacio="Sin categoría (nombre general)"
+                    vacio="Selecciona una categoría"
                     opciones={categoriasOpciones}
                   />
                   <div className="grid gap-2 sm:grid-cols-[1fr_6rem_6rem_auto]">
-                    <Input maxLength={150} label="Nombre general de lo que se pide *" value={nuevoNombre} onChange={(e) => setNuevoNombre(e.target.value)} />
+                    <Input maxLength={150} label="Nombre del producto *" value={nuevoNombre} onChange={(e) => setNuevoNombre(e.target.value)} />
                     <Input
                       label="Cantidad *"
                       type="number"
@@ -396,8 +354,8 @@ export function SolicitudMercadoModal({ onClose, onCreated }: { onClose: () => v
                     <div className="flex items-end pb-0.5">
                       <Button
                         variant="outline"
-                        onClick={() => void agregarGeneral()}
-                        disabled={fichaDesdeSolicitud.isPending}
+                        onClick={() => void agregarProductoNuevo()}
+                        disabled={fichaDesdeSolicitud.isPending || !nuevoCategoria || !nuevoNombre.trim()}
                       >
                         {fichaDesdeSolicitud.isPending ? 'Creando…' : 'Añadir'}
                       </Button>
@@ -407,7 +365,7 @@ export function SolicitudMercadoModal({ onClose, onCreated }: { onClose: () => v
               ) : null}
             </div>
 
-            {lista.length === 0 && generales.length === 0 ? (
+            {lista.length === 0 ? (
               <Vacio
                 icono={<span className="text-3xl">🛒</span>}
                 titulo="No hay productos activos en las categorías de cocina."
@@ -514,39 +472,6 @@ export function SolicitudMercadoModal({ onClose, onCreated }: { onClose: () => v
                           </tr>
                         )
                       })}
-                      {generales.map((g) => (
-                        <tr key={g.sku} className="border-hairline bg-safety/8 border-t">
-                          <td className="px-3 py-1.5">✓</td>
-                          <td className="px-3 py-1.5">
-                            {g.nombre}
-                            <button
-                              type="button"
-                              className="text-danger ml-1.5 text-xs"
-                              title="Quitar de la lista"
-                              onClick={() => setGenerales((gs) => gs.filter((x) => x.sku !== g.sku))}
-                            >
-                              ✕
-                            </button>
-                            <div className="text-warning text-[11px]">nombre general</div>
-                          </td>
-                          <td className="text-ink/40 px-3 py-1.5 text-right text-xs">—</td>
-                          <td className="px-3 py-1.5 text-right whitespace-nowrap">
-                            <input
-                              type="number"
-                              min={0}
-                              step="any"
-                              inputMode="decimal"
-                              aria-label={`Cantidad de ${g.nombre}`}
-                              value={g.cantidad}
-                              onChange={(e) =>
-                                setGenerales((gs) => gs.map((x) => (x.sku === g.sku ? { ...x, cantidad: comoNumero(e.target.value, { maxDecimales: 4, sinNegativos: true }) } : x)))
-                              }
-                              className="border-ink/20 bg-surface w-20 rounded border px-1.5 py-0.5 text-right font-mono"
-                            />{' '}
-                            <span className="text-ink/45 text-xs">{g.unidad}</span>
-                          </td>
-                        </tr>
-                      ))}
                       {visibles.length === 0 && filtro ? (
                         <tr>
                           <td colSpan={4} className="text-ink/50 px-3 py-4 text-center text-sm">
