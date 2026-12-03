@@ -31,7 +31,6 @@ import {
   FRECUENCIAS,
   GENEROS,
   cargarFoto,
-  fichaDelInforme,
   useCargasDeEmpleados,
   useEgresarEmpleado,
   useACargoDe,
@@ -44,7 +43,6 @@ import { empresaDelPapel, useEmpresa } from '@/lib/api/empresa'
 import { useSesion } from '@/lib/sesion'
 import { mensajeDe, toast } from '@/lib/avisosFlotantes'
 import { Visor } from '@/components/Visor'
-import { armarInformeDePersonal } from '@/lib/ficha/informePersonalPdf'
 import {
   armarDirectorioPersonal,
   type PersonaDelDirectorio,
@@ -53,6 +51,8 @@ import {
 import { armarPlanillaDeIngreso } from '@/lib/ficha/planillaIngresoPdf'
 import type { ApartadoImpreso } from '@/lib/ficha/planillaIngresoPdf'
 import { fotoRecortada } from '@/lib/ficha/encuadre'
+import { ReporteDinamicoPersonal } from './ReporteDinamicoPersonal'
+import { ModalCargaMasivaBanco } from './ModalCargaMasivaBanco'
 import { ModalPlanillaDeIngreso } from './ModalPlanillaDeIngreso'
 import type { PdfArmado } from '@/lib/ficha/reciboPdf'
 import { dinero, documento, fecha } from '@/lib/formato'
@@ -142,6 +142,8 @@ export function Personal() {
     total: number
   } | null>(null)
 
+  const [reporteAbierto, setReporteAbierto] = useState(false)
+  const [cargaAbierta, setCargaAbierta] = useState(false)
   const [generandoCargos, setGenerandoCargos] = useState(false)
 
   /*
@@ -352,28 +354,6 @@ export function Personal() {
     }
   }
 
-  const sacarInforme = async (gente: Empleado[]) => {
-    if (gente.length === 0) return
-    setArmando(true)
-    try {
-      const pdf = await armarInformeDePersonal({
-        conMontos: false,
-        personas: gente.map(fichaDelInforme),
-        filtro: filtroDelPapel,
-        empresa: empresaDelPapel(empresa),
-        emitidoPor: nombre,
-        momento: new Date(),
-      })
-      setVista({
-        ...pdf,
-        titulo: 'Informe de personal',
-        descripcion: `${gente.length} ${gente.length === 1 ? 'persona' : 'personas'} · sin montos, para enseñar fuera de administración`,
-      })
-    } finally {
-      setArmando(false)
-    }
-  }
-
   /*
     EL DIRECTORIO CON FOTOS.
 
@@ -551,8 +531,8 @@ export function Personal() {
               Hoja de ingreso (PDF)
             </Button>
             <Button variant="outline" icon={<ClipboardList />} disabled={armando || !filtrados.length}
-              onClick={() => void sacarInforme(filtrados)}>
-              {armando ? 'Preparando…' : 'Descargar datos'}
+              onClick={() => setReporteAbierto(true)}>
+              Descargar datos
             </Button>
             {puedeAdmin && (
               <Button variant="outline" icon={<Images />} disabled={armandoDirectorio !== null || !filtrados.length}
@@ -1053,6 +1033,14 @@ export function Personal() {
         onEmitir={(conHuella, requisitos) => void sacarPlanilla(conHuella, requisitos)}
       />
 
+      {reporteAbierto && <ReporteDinamicoPersonal personal={filtrados} total={data?.length ?? 0}
+        cargas={cargaDe} empresa={empresaDelPapel(empresa).razonSocial} puedeRRHH={puedeRRHH}
+        cerrar={() => setReporteAbierto(false)} abrirCarga={() => {
+          setReporteAbierto(false)
+          setCargaAbierta(true)
+        }} />}
+      {cargaAbierta && <ModalCargaMasivaBanco abierto filtradosActuales={filtrados}
+        onCerrar={() => setCargaAbierta(false)} onVerPdf={setVista} />}
       <Visor
         abierto={vista !== null}
         onCerrar={() => setVista(null)}
