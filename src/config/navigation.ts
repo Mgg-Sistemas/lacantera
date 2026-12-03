@@ -958,14 +958,10 @@ export const navigation: NavSection[] = [
         ],
       },
       {
-        label: 'RRHH',
+        label: 'RRHH / Nómina',
         icon: Users,
-        children: [
-          { label: 'Personal', to: '/app/nomina/personal' },
-          { label: 'Nómina del período', to: '/app/nomina/asistencia' },
-          { label: 'Prestaciones y parámetros', to: '/app/nomina/prestaciones' },
-          { label: 'Tablero', to: '/app/nomina' },
-        ],
+        to: '/app/nomina/personal',
+        activoBajo: '/app/nomina',
       },
       {
         /*

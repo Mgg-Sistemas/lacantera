@@ -1,5 +1,6 @@
 import { Component, Suspense, useEffect, useState, type ReactNode } from 'react'
 import { Outlet, useLocation } from 'react-router'
+import { NavegacionRrhh } from '@/pages/nomina/NavegacionRrhh'
 import { Sidebar } from './Sidebar'
 import { Topbar } from './Topbar'
 import { Card } from '@/components/ui/Card'
@@ -151,6 +152,7 @@ export function AppLayout() {
             */}
             <div key={pathname} className="anim-surgir [animation-duration:400ms]">
               <FronteraDePantalla>
+                {(pathname === '/app/nomina' || pathname.startsWith('/app/nomina/')) && <NavegacionRrhh />}
                 <Outlet />
               </FronteraDePantalla>
             </div>

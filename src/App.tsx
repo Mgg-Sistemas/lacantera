@@ -190,6 +190,12 @@ const AlmacenExistencias = pagina(() =>
 const AlmacenMovimientos = pagina(() =>
   import('@/pages/inventario/AlmacenMovimientos').then((m) => ({ default: m.AlmacenMovimientos })),
 )
+const AnticiposRrhh = pagina(() =>
+  import('@/pages/nomina/OperacionesRrhh').then((m) => ({ default: m.AnticiposRrhh })),
+)
+const VacacionesRrhh = pagina(() =>
+  import('@/pages/nomina/OperacionesRrhh').then((m) => ({ default: m.VacacionesRrhh })),
+)
 const TableroNomina = pagina(() =>
   import('@/pages/nomina/Tablero').then((m) => ({ default: m.TableroNomina })),
 )
@@ -498,6 +504,8 @@ const paginas: Record<string, ReactNode> = {
   '/app/asignaciones/dotacion': <Dotacion />,
   '/app/nomina/carnets': <CarnetsDelPersonal />,
   '/app/nomina': <TableroNomina />,
+  '/app/nomina/anticipos': <AnticiposRrhh />,
+  '/app/nomina/vacaciones': <VacacionesRrhh />,
   '/app/nomina/personal': <Personal />,
   '/app/nomina/tabulador': <Tabulador />,
   '/app/nomina/asistencia': <Asistencia />,

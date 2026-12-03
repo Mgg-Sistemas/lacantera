@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react'
+import { Fragment, useMemo, useState } from 'react'
 import { Link } from 'react-router'
 import {
   ClipboardList,
@@ -29,6 +29,7 @@ import { Select } from '@/components/ui/Select'
 import {
   BASES_SALARIO,
   ESTADOS_CIVILES,
+  edadEnAnios,
   FRECUENCIAS,
   GENEROS,
   cargarFoto,
@@ -91,8 +92,11 @@ function resumenACargo(c: ACargoDe) {
 }
 
 export function Personal() {
-  const [verInactivos, setVerInactivos] = useState(false)
-  const { data, isPending, error } = useEmpleados(!verInactivos)
+  const [verInactivos, setVerInactivos] = useState(true)
+  const { data, isPending, error } = useEmpleados(false)
+  const [estado, setEstado] = useState<'ACTIVO' | 'INACTIVO' | ''>('')
+  const [agrupar, setAgrupar] = useState('')
+  const [masFiltros, setMasFiltros] = useState(false)
   const { data: empresa } = useEmpresa()
   const { data: cargos } = useACargoDe()
   const { data: nivelesTabulador } = useTabulador()
@@ -199,6 +203,7 @@ export function Personal() {
     const t = busca.trim().toLowerCase()
 
     return (e: Empleado) => {
+      if (estado ? e.activo !== (estado === 'ACTIVO') : !verInactivos && !e.activo) return false
       if (
         t &&
         !`${e.nombres} ${e.apellidos} ${e.cedula} ${documento(e.cedula)} ${e.cargo} ${e.ficha}`
@@ -232,9 +237,17 @@ export function Personal() {
 
       return true
     }
-  }, [busca, genero, estadoCivil, carga, dependientes, salud, condicion, cargaDe])
+  }, [busca, genero, estadoCivil, carga, dependientes, salud, condicion, cargaDe, estado, verInactivos])
 
-  const filtrados = useMemo(() => (data ?? []).filter(pasaElFiltro), [data, pasaElFiltro])
+  const grupoDe = (e: Empleado) =>
+    agrupar === 'departamento' ? e.departamento || 'Sin departamento' : e.cargo || 'Sin cargo'
+
+  const filtrados = useMemo(() => {
+    const lista = (data ?? []).filter(pasaElFiltro)
+    if (agrupar === 'departamento') lista.sort((a, b) => (a.departamento ?? '').localeCompare(b.departamento ?? '', 'es'))
+    if (agrupar === 'cargo') lista.sort((a, b) => (a.cargo ?? '').localeCompare(b.cargo ?? '', 'es'))
+    return lista
+  }, [data, pasaElFiltro, agrupar])
 
   /*
     EL CRITERIO, DICHO EN PALABRAS PARA EL PAPEL.
@@ -278,8 +291,9 @@ export function Personal() {
     if (condicion) {
       partes.push(condicion === 'SI' ? 'eventuales' : 'de nómina ordinaria')
     }
+    if (estado) partes.push(estado === 'ACTIVO' ? 'activos' : 'inactivos')
     return partes.length > 0 ? partes.join(' · ') : null
-  }, [busca, genero, estadoCivil, carga, dependientes, salud, condicion])
+  }, [busca, genero, estadoCivil, carga, dependientes, salud, condicion, estado])
 
   const hayFiltro = criterio !== null
 
@@ -538,7 +552,7 @@ export function Personal() {
   return (
     <>
       <PageHeader
-        title="RRHH · Personal"
+        title="Personal"
         actions={
           <>
             {/*
@@ -561,7 +575,7 @@ export function Personal() {
               disabled={armando || filtrados.length === 0}
               onClick={() => void sacarInforme(filtrados)}
             >
-              {armando ? 'Preparando…' : 'Informe'}
+              {armando ? 'Preparando…' : 'Descargar datos'}
             </Button>
 
             {puedeAdmin ? (
@@ -588,7 +602,7 @@ export function Personal() {
               disabled={armando}
               onClick={() => setPreguntandoHuella(true)}
             >
-              Hoja de ingreso
+              Hoja de ingreso (PDF)
             </Button>
 
             {puedeRRHH ? (
@@ -620,7 +634,7 @@ export function Personal() {
                   </Button>
                 </Link>
                 <Link to="/app/nomina/personal/nuevo">
-                  <Button icon={<Plus />}>Nuevo trabajador</Button>
+                  <Button icon={<Plus />}>Ingresar registro de personal</Button>
                 </Link>
               </>
             ) : null}
@@ -629,6 +643,39 @@ export function Personal() {
       />
 
       <Pestanas pestanas={PESTANAS_PERSONAL} />
+
+      {data && (
+        <div className="mb-4 grid grid-cols-2 gap-2 sm:grid-cols-4 xl:grid-cols-8">
+          {[
+            { nombre: 'Personal', cuenta: data.length, activo: verInactivos && !estado && !genero && !carga && !estadoCivil, elegir: () => setVerInactivos(true) },
+            { nombre: 'Hombres', cuenta: data.filter((e) => e.genero === 'MASCULINO').length, activo: genero === 'MASCULINO', elegir: () => setGenero('MASCULINO') },
+            { nombre: 'Mujeres', cuenta: data.filter((e) => e.genero === 'FEMENINO').length, activo: genero === 'FEMENINO', elegir: () => setGenero('FEMENINO') },
+            { nombre: 'Activos', cuenta: data.filter((e) => e.activo).length, activo: estado === 'ACTIVO', elegir: () => setEstado('ACTIVO') },
+            { nombre: 'Inactivos', cuenta: data.filter((e) => !e.activo).length, activo: estado === 'INACTIVO', elegir: () => setEstado('INACTIVO') },
+            { nombre: 'Carga familiar', cuenta: data.filter((e) => cargaDe.get(e.id)?.tiene_carga_familiar).length, activo: carga === 'SI', elegir: () => setCarga('SI') },
+            { nombre: 'Solteros', cuenta: data.filter((e) => e.estado_civil === 'SOLTERO').length, activo: estadoCivil === 'SOLTERO', elegir: () => setEstadoCivil('SOLTERO') },
+            { nombre: 'Sin género cargado', cuenta: data.filter((e) => e.genero == null).length, activo: genero === 'SIN', elegir: () => setGenero('SIN') },
+          ].map(({ nombre, cuenta, activo, elegir }) => (
+            <button key={nombre} type="button" aria-pressed={activo}
+              className="border-hairline bg-surface hover:bg-ink/5 aria-pressed:border-royal-600 rounded-lg border px-3 py-2 text-left"
+              onClick={() => {
+                setVerInactivos(true)
+                setEstado('')
+                setGenero('')
+                setCarga('')
+                setEstadoCivil('')
+                setBusca('')
+                setDependientes('')
+                setSalud('')
+                setCondicion('')
+                if (!activo) elegir()
+              }}>
+              <span className="text-ink/65 block text-xs">{nombre}</span>
+              <span className="text-xl font-semibold">{cuenta}</span>
+            </button>
+          ))}
+        </div>
+      )}
 
       <Card className="mb-4">
         <div className="flex flex-wrap items-end gap-4">
@@ -654,14 +701,15 @@ export function Personal() {
               onChange={(e) => setBusca(e.target.value)}
             />
           </div>
-          {/*
-            LOS CINCO FILTROS DE RRHH.
+          <Select label="Agrupar" className="w-48" vacio="Sin agrupar"
+            value={agrupar} onChange={(e) => setAgrupar(e.target.value)}
+            opciones={[{ valor: 'departamento', etiqueta: 'Departamento' }, { valor: 'cargo', etiqueta: 'Cargo' }]} />
 
-            Van en la misma tarjeta que la búsqueda y no escondidos tras un
-            «filtros avanzados»: son la forma de trabajar que se pidió, no una
-            rareza. `w-40` los mantiene en una fila en pantalla ancha y los
-            apila solos en el teléfono.
-          */}
+          <Button variant="outline" aria-expanded={masFiltros} aria-controls="filtros-personal"
+            onClick={() => setMasFiltros((abierto) => !abierto)}>
+            {masFiltros ? 'Menos filtros' : 'Más filtros'}
+          </Button>
+          <div id="filtros-personal" hidden={!masFiltros} className={masFiltros ? 'flex w-full flex-wrap items-end gap-4' : undefined}>
           <Select
             label="Género"
             className="w-40"
@@ -728,10 +776,12 @@ export function Personal() {
               type="checkbox"
               className="accent-royal-600 size-4"
               checked={verInactivos}
-              onChange={(e) => setVerInactivos(e.target.checked)}
+              onChange={(e) => { setEstado(''); setVerInactivos(e.target.checked) }}
             />
             Incluir a los desincorporados
           </label>
+
+          </div>
 
           {/* Con cinco filtros, volver a «todos» a mano son cinco gestos. Y un
               filtro olvidado es la causa más común de «faltan personas en la
@@ -741,6 +791,7 @@ export function Personal() {
               type="button"
               className="text-royal-600 hover:text-royal-700 pb-2 text-sm underline-offset-4 hover:underline"
               onClick={() => {
+                setEstado('')
                 setBusca('')
                 setGenero('')
                 setEstadoCivil('')
@@ -790,16 +841,23 @@ export function Personal() {
             <table className="w-full min-w-[760px] text-sm">
               <thead>
                 <tr className="text-ink/45 border-hairline border-b text-left text-xs">
-                  <th className="px-5 py-3 font-medium">Trabajador</th>
+                  <th className="px-5 py-3 font-medium">Persona</th>
+                  <th className="px-3 py-3 font-medium">Departamento</th>
                   <th className="px-3 py-3 font-medium">Cargo</th>
                   <th className="px-3 py-3 font-medium">Ingreso</th>
-                  <th className="px-3 py-3 text-right font-medium">Salario</th>
-                  <th className="px-5 py-3 text-right font-medium"></th>
+                  <th className="px-3 py-3 font-medium">Edad</th>
+                  <th className="px-3 py-3 text-right font-medium">Sueldo base</th>
+                  <th className="px-3 py-3 font-medium">Estado</th>
+                  <th className="px-5 py-3 text-right font-medium">Acciones</th>
                 </tr>
               </thead>
               <tbody>
-                {filtrados.map((e) => (
-                  <tr key={e.id} className="border-hairline border-b last:border-0">
+                {filtrados.map((e, i) => (
+                  <Fragment key={e.id}>
+                  {agrupar && (i === 0 || grupoDe(filtrados[i - 1]) !== grupoDe(e)) && (
+                    <tr className="bg-ink/5"><th colSpan={8} scope="rowgroup" className="px-5 py-2 text-left">{grupoDe(e)}</th></tr>
+                  )}
+                  <tr className="border-hairline border-b last:border-0">
                     <td className="px-5 py-3">
                       {/* El nombre lleva a la ficha, no al formulario: mirar a
                           alguien es mucho más frecuente que corregirle un dato.
@@ -857,11 +915,9 @@ export function Personal() {
                         <p className="text-ink/40 mt-0.5 text-xs italic">{e.motivo_egreso}</p>
                       ) : null}
                     </td>
+                    <td className="text-ink/70 px-3 py-3">{e.departamento || '—'}</td>
                     <td className="text-ink/70 px-3 py-3">
                       {e.cargo}
-                      {e.departamento ? (
-                        <span className="text-ink/45 block text-xs">{e.departamento}</span>
-                      ) : null}
 
                       {/*
                         DE QUÉ RESPONDE, DEBAJO DEL CARGO.
@@ -902,6 +958,7 @@ export function Personal() {
                         </Chip>
                       )}
                     </td>
+                    <td className="text-ink/70 px-3 py-3">{edadEnAnios(e.fecha_nacimiento) ?? '—'}</td>
                     <td className="px-3 py-3 text-right">
                       <span className="text-ink/85 tabular font-medium whitespace-nowrap">
                         {dinero(e.moneda_salario, e.salario_base)}
@@ -911,6 +968,7 @@ export function Personal() {
                         {FRECUENCIAS.find((f) => f.valor === e.frecuencia)?.etiqueta.toLowerCase()}
                       </span>
                     </td>
+                    <td className="px-3 py-3"><Chip tone={e.activo ? 'success' : 'neutral'}>{e.activo ? 'Activo' : 'Inactivo'}</Chip></td>
                     <td className="px-5 py-3 text-right">
                       <div className="flex justify-end gap-1">
                         {/* Primero, y con su nombre escrito: es la puerta al
@@ -961,6 +1019,7 @@ export function Personal() {
                       </div>
                     </td>
                   </tr>
+                  </Fragment>
                 ))}
               </tbody>
             </table>
