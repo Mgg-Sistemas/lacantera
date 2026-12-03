@@ -7,6 +7,8 @@ import { Logo } from '@/components/Logo'
 import { cn } from '@/lib/cn'
 import { useSesion } from '@/lib/sesion'
 import { useMisAcciones, useMisPermisos, useSoloTelefono } from '@/lib/api/usuarios'
+import { useAlmacenes } from '@/lib/api/inventario'
+import { almacenesDeInventario, enlaceInventarioActivo, rutaDeAlmacen } from '@/pages/inventario/depositos'
 import { useMisRoles } from '@/lib/api/catalogo'
 
 interface SidebarProps {
@@ -115,10 +117,23 @@ export function Sidebar({ collapsed, mobileOpen, onCloseMobile }: SidebarProps) 
     (m === 'ASISTENCIA' && puedeAccion('ASISTENCIA.ESCANEAR')) ||
     (m === 'COMPRAS' && (puede('TESORERIA') || esAdmin))
   const { soloTelefono, resuelto: telefonoResuelto } = useSoloTelefono()
+  const inventarioVisible = (permisosResueltos || esAdmin) && puedeVerModulo('INVENTARIO') && !soloTelefono
+  const { data: almacenes } = useAlmacenes(true, false, inventarioVisible)
   const secciones =
     telefonoResuelto && soloTelefono
       ? seccionesSoloTelefono(puedeAccion)
       : menuVisible(puedeVerModulo, (permisosResueltos || esAdmin) && (accionesResueltas || esAdmin), esAdmin)
+          .map((seccion) => ({
+            ...seccion,
+            items: seccion.items.map((item) => {
+              const hijos = item.children
+              if (!hijos?.some((hijo) => hijo.to === '/app/inventario')) return item
+              const enlaces = almacenesDeInventario(almacenes ?? []).map((a) => ({ label: a.nombre, to: rutaDeAlmacen(a.id) }))
+              return { ...item, children: hijos.flatMap((hijo) =>
+                hijo.to === '/app/inventario' ? [hijo, ...enlaces] : [hijo],
+              ) }
+            }),
+          }))
 
   // Un grupo abierto a la vez: con ocho módulos, permitir varios abiertos
   // convierte el riel en una lista de cuarenta líneas.
@@ -295,7 +310,10 @@ function tableroDelGrupo(hijos: NavChild[]): string | null {
 }
 
 function SidebarItem({ item, collapsed, open, onToggle, onNavigate }: SidebarItemProps) {
-  const { pathname } = useLocation()
+  const { pathname, search } = useLocation()
+  const inventarioActivo = pathname === '/app/inventario' ? enlaceInventarioActivo(search) : null
+  const hijoActivo = item.children?.some((hijo) => hijo.to === inventarioActivo)
+    ? inventarioActivo : ramaActiva(item.children ?? [], pathname)
   const Icon = item.icon
   const isGroupActive = item.children?.some((child) => pathname.startsWith(child.to)) ?? false
   // 08/11/2026, fase 7: el enlace directo que cubre una rama entera.
@@ -422,7 +440,7 @@ function SidebarItem({ item, collapsed, open, onToggle, onNavigate }: SidebarIte
                 onClick={onNavigate}
                 className={cn(
                   'block truncate rounded-md px-3 py-2 text-sm transition-colors',
-                  ramaActiva(item.children ?? [], pathname) === child.to
+                  hijoActivo === child.to
                     ? 'bg-royal-600/12 text-royal-700 dark:text-royal-300 font-medium'
                     : 'text-ink/60 hover:bg-ink/5 hover:text-ink/90',
                 )}

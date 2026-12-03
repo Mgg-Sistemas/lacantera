@@ -48,6 +48,7 @@ export function RecepcionesPorRecibir({
   canWrite,
   abrirId,
   onAbierta,
+  soloHistorico = false,
 }: {
   filas: PorRecibir[]
   cargando: boolean
@@ -56,6 +57,7 @@ export function RecepcionesPorRecibir({
   /** La orden que pidió abrir el aviso de la campana (?detalle=ID). */
   abrirId: number | null
   onAbierta: () => void
+  soloHistorico?: boolean
 }) {
   const { data: empresa } = useEmpresa()
   const empresaNombre = empresaDelPapel(empresa).razonSocial
@@ -76,6 +78,7 @@ export function RecepcionesPorRecibir({
 
   return (
     <div className="space-y-6">
+      {!soloHistorico && (
       <section>
         <h2 className="text-ink/85 mb-2 font-semibold">
           Recepciones por recibir <span className="text-ink/50 text-sm font-normal">({filas.length} órdenes)</span>
@@ -135,6 +138,7 @@ export function RecepcionesPorRecibir({
           <small className="text-ink/50 mt-1 block">Tu rol solo puede ver: para recepcionar hace falta escritura en Inventario.</small>
         ) : null}
       </section>
+      )}
 
       <HistoricoRecepciones
         onWhatsapp={(r) => setMensaje({ titulo: `📥 Recepción ${r.codigo}`, texto: mensajeRecepcion(r, { empresa: empresaNombre }) })}

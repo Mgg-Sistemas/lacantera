@@ -1,3 +1,5 @@
+import { almacenesDeInventario } from './depositos'
+import { ResumenInventario } from './principal/ResumenInventario'
 import { useEffect, useMemo, useState } from 'react'
 import { Link, useNavigate, useSearchParams } from 'react-router'
 import { Boxes, ChevronDown, Search } from 'lucide-react'
@@ -177,7 +179,13 @@ export function InventarioPrincipal() {
   */
   const [texto, setTexto] = useState('')
   const [cats, setCats] = useState<string[]>([])
-  const [almacenSel, setAlmacenSel] = useState(() => parametros.get('almacen') ?? '')
+  const almacenSel = parametros.get('almacen') ?? ''
+  const setAlmacenSel = (id: string) => setParametros((actuales) => {
+    const siguientes = new URLSearchParams(actuales)
+    if (id) siguientes.set('almacen', id)
+    else siguientes.delete('almacen')
+    return siguientes
+  })
   const [dueno, setDueno] = useState(() => parametros.get('dueno') ?? '')
   const [clase, setClase] = useState<'' | AbcClass>('')
   const [filtroStock, setFiltroStock] = useState<FiltroStock>(() => {
@@ -216,7 +224,7 @@ export function InventarioPrincipal() {
   const notaDeTraslado = useNotaDeTraslado()
   const [categoriasAbiertas, setCategoriasAbiertas] = useState(false)
   // Los modales de la cabecera de MGG (fase 4).
-  const [cabecera, setCabecera] = useState<'' | 'exportar' | 'importar' | 'sinCosto' | 'deshabilitados' | 'nuevo'>('')
+  const [cabecera, setCabecera] = useState<'' | 'exportar' | 'importar' | 'sinCosto' | 'deshabilitados' | 'nuevo' | 'resumen'>('')
 
   // «Ver dónde está» usa el modal de siempre (`ModalesDeExistencias`), que pide la fila total.
   const totales = useExistenciasTotales(desgloseDe !== null)
@@ -237,7 +245,7 @@ export function InventarioPrincipal() {
   }, [todosLosAlmacenes, existenciasQ.data])
 
   const almacenesUsables = useMemo(
-    () => (almacenes ?? []).filter((a) => !FUERA.includes(a.tipo)),
+    () => almacenesDeInventario(almacenes ?? []),
     [almacenes],
   )
 
@@ -421,7 +429,7 @@ export function InventarioPrincipal() {
     }),
     [productosScope],
   )
-  const movHoy = (movimientosHoy.data ?? []).filter((m) => !idsFuera.has(m.almacen_id)).length
+  const movHoy = (movimientosHoy.data ?? []).filter((m) => !idsFuera.has(m.almacen_id) && (!almacenSel || String(m.almacen_id) === almacenSel)).length
   const sinCosto = productosScope.filter((p) => p.sinValorar > 0).length
   const deshabilitados = (articulosQ.data ?? []).filter((a) => !a.activo && a.inventariable).length
   const recepciones = porRecibir.data?.length ?? 0
@@ -549,11 +557,24 @@ export function InventarioPrincipal() {
     <>
       {/* ------------------------------------------------ cabecera de MGG */}
       <div className="border-hairline mb-6 border-b pt-6 pb-5">
-        <h1 className="text-ink/90 text-2xl font-semibold tracking-tight">⬢ Inventario</h1>
+        <h1 className="text-ink/90 text-2xl font-semibold tracking-tight">{nombreAlmacenSel ?? 'Inventario general'}</h1>
         <p className="text-ink/55 mt-1 text-base">
-          Catálogo de productos.{' '}
+          {nombreAlmacenSel ? 'Existencias y movimientos del almacén.' : 'Catálogo y existencias de La Cantera.'}{' '}
           <span className="text-ink/40">Política ABC · A 120% · B 100% · C 80% del stock mínimo</span>
         </p>
+
+        <nav aria-label="Almacenes del inventario" className="mt-4 flex flex-wrap items-center gap-2">
+          <Button variant={almacenSel ? 'outline' : 'primary'} size="sm" aria-pressed={!almacenSel}
+            onClick={() => setAlmacenSel('')}>Inventario general</Button>
+          {almacenesUsables.map((almacen) => (
+            <Button key={almacen.id} size="sm" aria-pressed={almacenSel === String(almacen.id)}
+              variant={almacenSel === String(almacen.id) ? 'primary' : 'outline'}
+              onClick={() => setAlmacenSel(String(almacen.id))}>{almacen.nombre}</Button>
+          ))}
+          {(escribe || puedeAccion('INVENTARIO.GUARDAR_ALMACEN')) && (
+            <Link to="/app/inventario/almacenes?nuevo=1"><Button size="sm">+ Crear depósito</Button></Link>
+          )}
+        </nav>
 
         <div className="mt-4 flex flex-wrap items-center gap-2">
           <Link
@@ -677,6 +698,10 @@ export function InventarioPrincipal() {
               🗄 PRODUCTOS DESHABILITADOS <Chip tone="neutral">{deshabilitados}</Chip>
             </Button>
           ) : null}
+          {veValor && <Button variant="ghost" size="sm" onClick={() => setCabecera('resumen')}>Resumen</Button>}
+          <Link to="/app/solicitudes-pedido?pestana=recepciones&historico=1">
+            <Button variant="ghost" size="sm">Histórico de recepciones</Button>
+          </Link>
           <Button variant="ghost" size="sm" title="Exportar inventario filtrado" onClick={() => setCabecera('exportar')}>
             ↓ Exportar
           </Button>
@@ -1084,6 +1109,8 @@ export function InventarioPrincipal() {
           inicial={{ texto, categorias: cats, almacen: almacenSel }}
         />
       ) : null}
+      {cabecera === 'resumen' && veValor && <ResumenInventario almacenId={Number(almacenSel) || undefined} onCerrar={() => setCabecera('')}
+        onVerProducto={(id) => { setCabecera(''); verFicha(id) }} />}
       {cabecera === 'importar' ? <ImportarExcel onCerrar={() => setCabecera('')} /> : null}
       {cabecera === 'nuevo' ? <ModalArticuloNuevo onCerrar={() => setCabecera('')} /> : null}
       {cabecera === 'sinCosto' ? <SinCosto onCerrar={() => setCabecera('')} /> : null}

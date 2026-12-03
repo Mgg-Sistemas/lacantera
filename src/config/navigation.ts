@@ -603,7 +603,7 @@ export const navigation: NavSection[] = [
         // encontraba quien los usa: los mantiene el almacenista, no quien
         // administra el sistema. Lo que se guarda y dónde se guarda es
         // inventario, aunque no se mueva todos los días.
-        label: 'Inventario',
+        label: 'Inventario / Almacenes',
         icon: Boxes,
         /*
           CUATRO ENTRADAS DONDE HABÍA OCHO
@@ -634,7 +634,7 @@ export const navigation: NavSection[] = [
         */
         children: [
           // 08/11/2026: ya no es el Tablero, es la pantalla de inventario de MGG.
-          { label: 'Inventario', to: '/app/inventario' },
+          { label: 'Inventario general', to: '/app/inventario' },
           { label: 'Almacenes y talleres', to: '/app/inventario/almacenes' },
           // El almacén general revisa cada solicitud de pedido antes de Compras.
           { label: 'Solicitudes de pedido', to: '/app/solicitudes-pedido' },

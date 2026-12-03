@@ -160,7 +160,16 @@ export function SolicitudesAlmacenPage() {
             type="button"
             role="tab"
             aria-selected={pestana === p}
-            onClick={() => setPestana(p)}
+            onClick={() => {
+              setPestana(p)
+              setSearchParams((actuales) => {
+                const siguientes = new URLSearchParams(actuales)
+                if (p === 'recepciones') siguientes.set('pestana', p)
+                else siguientes.delete('pestana')
+                siguientes.delete('historico')
+                return siguientes
+              }, { replace: true })
+            }}
             className={cn(
               'rounded-[8px] px-3 py-1.5 text-sm font-medium transition-colors',
               pestana === p ? 'bg-royal-600/12 text-royal-700 dark:text-royal-300' : 'text-ink/60 hover:bg-ink/5',
@@ -173,6 +182,7 @@ export function SolicitudesAlmacenPage() {
 
       {pestana === 'recepciones' ? (
         <RecepcionesPorRecibir
+          soloHistorico={searchParams.get('historico') === '1' && recepcionAbrir === null}
           filas={porRecibir}
           cargando={porRecibirQ.isPending}
           error={porRecibirQ.error}

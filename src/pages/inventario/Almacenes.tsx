@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react'
+import { useEffect, useMemo, useState } from 'react'
 import { useNavigate, useSearchParams } from 'react-router'
 import { Plus, Warehouse } from 'lucide-react'
 import { PageHeader } from '@/components/PageHeader'
@@ -152,6 +152,16 @@ export function Almacenes() {
         : { ...vacio },
     )
   }
+
+  useEffect(() => {
+    if (params.get('nuevo') !== '1' || !escribe) return
+    setEdicion({ ...vacio })
+    setParams((actuales) => {
+      const siguientes = new URLSearchParams(actuales)
+      siguientes.delete('nuevo')
+      return siguientes
+    }, { replace: true })
+  }, [params, setParams, escribe])
 
   const cambiar = (c: Partial<typeof vacio>) => setEdicion((e) => (e ? { ...e, ...c } : e))
 

@@ -148,9 +148,10 @@ export const SITIOS_DEL_SISTEMA = ['TRANSITO']
  * máquina— los piden a propósito. Al revés habría hecho falta acordarse de
  * filtrar en diecinueve sitios, y de eso uno se olvida.
  */
-export function useAlmacenes(soloActivos = true, conSitiosSinMaterial = false) {
+export function useAlmacenes(soloActivos = true, conSitiosSinMaterial = false, activa = true) {
   return useQuery({
     queryKey: ['almacenes', soloActivos, conSitiosSinMaterial],
+    enabled: activa,
     queryFn: async () => {
       let q = supabase.from('almacenes').select('*').order('nombre')
       if (soloActivos) q = q.eq('activo', true)

@@ -61,9 +61,11 @@ function correr(fecha: string, dias: number): string {
 export function ResumenInventario({
   onCerrar,
   onVerProducto,
+  almacenId,
 }: {
   onCerrar: () => void
   onVerProducto: (articuloId: number) => void
+  almacenId?: number
 }) {
   const hoy = hoyEnCaracas()
   const [desde, setDesde] = useState(`${hoy.slice(0, 8)}01`)
@@ -73,7 +75,7 @@ export function ResumenInventario({
   const [pdf, setPdf] = useState<ArchivoArmado | null>(null)
   const [armando, setArmando] = useState(false)
 
-  const existenciasQ = useExistencias()
+  const existenciasQ = useExistencias(almacenId)
   const articulosQ = useArticulos(false)
   const movsQ = useMovimientosDelResumen(desde, hasta, desde <= hasta)
   const { data: empresa } = useEmpresa()
@@ -99,7 +101,7 @@ export function ResumenInventario({
 
   // ------------------------------------------------ los tres grupos
   const grupos = useMemo(() => {
-    const movs = (movsQ.data ?? []).filter((m) => !FUERA.includes(m.almacen?.tipo ?? ''))
+    const movs = (movsQ.data ?? []).filter((m) => !FUERA.includes(m.almacen?.tipo ?? '') && (!almacenId || m.almacen_id === almacenId))
     const fila = (m: MovimientoDelResumen): Fila => ({
       articuloId: m.articulo_id,
       fecha: m.fecha,
@@ -119,8 +121,9 @@ export function ResumenInventario({
       así que se cuenta el artículo y se suma lo que entró de él en el período.
     */
     const entradas = movs.filter((m) => m.tipo.startsWith('ENTRADA_'))
+    const idsConEntrada = new Set(entradas.map((m) => m.articulo_id))
     const nuevos: Fila[] = (articulosQ.data ?? [])
-      .filter((a) => a.inventariable && a.categoria !== 'COMBUSTIBLE')
+      .filter((a) => a.inventariable && a.categoria !== 'COMBUSTIBLE' && (!almacenId || idsConEntrada.has(a.id)))
       .map((a) => ({ a, creado: ((a as Articulo & { creado_en?: string }).creado_en ?? '').slice(0, 10) }))
       .filter(({ creado }) => creado >= desde && creado <= hasta)
       .map(({ a, creado }) => {
@@ -140,7 +143,7 @@ export function ResumenInventario({
       })
       .sort((x, y) => y.fecha.localeCompare(x.fecha))
     return { nuevos, salidas, traslados }
-  }, [movsQ.data, articulosQ.data, desde, hasta, veValor])
+  }, [movsQ.data, articulosQ.data, desde, hasta, veValor, almacenId])
 
   const totalDe = (f: Fila[]) => (veValor ? f.reduce((s, x) => s + (x.valor ?? 0), 0) : null)
   const TITULO: Record<Grupo, string> = { nuevos: 'Productos nuevos', salidas: 'Salidas', traslados: 'Traslados' }
