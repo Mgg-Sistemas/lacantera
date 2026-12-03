@@ -1,4 +1,4 @@
-import { Fragment, useMemo, useState } from 'react'
+import { Fragment, useEffect, useMemo, useState } from 'react'
 import { Link } from 'react-router'
 import {
   ClipboardList,
@@ -243,6 +243,13 @@ export function Personal() {
     No es cosmético: ese papel se le enseña a un inspector, y un papel que
     omite su propio recorte miente por omisión.
   */
+  const [pagina, setPagina] = useState(1)
+  const totalPaginas = Math.max(1, Math.ceil(filtrados.length / 10))
+  const paginaActual = Math.min(pagina, totalPaginas)
+  const inicioPagina = (paginaActual - 1) * 10
+  const filasPagina = filtrados.slice(inicioPagina, inicioPagina + 10)
+  useEffect(() => setPagina(1), [pasaElFiltro, agrupar])
+
   const criterio = useMemo(() => {
     const partes: string[] = []
     if (busca.trim()) partes.push(`coincidencias con «${busca.trim()}»`)
@@ -786,9 +793,9 @@ export function Personal() {
                 </tr>
               </thead>
               <tbody>
-                {filtrados.map((e, i) => (
+                {filasPagina.map((e, i) => (
                   <Fragment key={e.id}>
-                  {agrupar && (i === 0 || grupoDe(filtrados[i - 1]) !== grupoDe(e)) && (
+                  {agrupar && (i === 0 || grupoDe(filasPagina[i - 1]) !== grupoDe(e)) && (
                     <tr className="bg-ink/5"><th colSpan={8} scope="rowgroup" className="px-5 py-2 text-left">{grupoDe(e)}</th></tr>
                   )}
                   <tr className="border-hairline border-b last:border-0">
@@ -958,6 +965,14 @@ export function Personal() {
               </tbody>
             </table>
           </div>
+          <nav aria-label="Paginación de personal" className="border-hairline flex flex-wrap items-center justify-between gap-3 border-t px-4 py-3">
+            <span className="text-ink/65 text-sm">Mostrando {inicioPagina + 1}–{inicioPagina + filasPagina.length} de {filtrados.length}</span>
+            <div className="flex items-center gap-3">
+              <Button variant="outline" size="sm" disabled={paginaActual <= 1} onClick={() => setPagina(paginaActual - 1)}>Anterior</Button>
+              <span className="text-sm">Página {paginaActual} de {totalPaginas}</span>
+              <Button variant="outline" size="sm" disabled={paginaActual >= totalPaginas} onClick={() => setPagina(paginaActual + 1)}>Siguiente</Button>
+            </div>
+          </nav>
         </Card>
       ) : null}
 

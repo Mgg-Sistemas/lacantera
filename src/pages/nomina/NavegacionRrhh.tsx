@@ -6,8 +6,10 @@ const secciones = [
   { texto: 'Anticipos / Préstamos', ruta: '/app/nomina/anticipos', vistas: ['anticipos'] },
   { texto: 'Nómina', ruta: '/app/nomina/asistencia', vistas: ['asistencia', 'procesos', 'recibos'] },
   { texto: 'Vacaciones', ruta: '/app/nomina/vacaciones', vistas: ['vacaciones'] },
-  { texto: 'Prestaciones', ruta: '/app/nomina/prestaciones', vistas: ['prestaciones'] },
-  { texto: 'Catálogos', ruta: '/app/nomina/parametros', vistas: ['parametros', 'conceptos'] },
+  { texto: 'Descansos', ruta: '/app/nomina/descansos', vistas: ['descansos'] },
+  { texto: 'Administrativo', ruta: '/app/nomina/administrativo', vistas: ['administrativo'] },
+  { texto: 'Minutas', ruta: '/app/nomina/minutas', vistas: ['minutas'] },
+  { texto: 'Catálogos', ruta: '/app/nomina/parametros', vistas: ['parametros', 'conceptos', 'prestaciones'] },
 ]
 
 export function NavegacionRrhh() {

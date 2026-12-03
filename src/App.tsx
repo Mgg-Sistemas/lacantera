@@ -190,6 +190,15 @@ const AlmacenExistencias = pagina(() =>
 const AlmacenMovimientos = pagina(() =>
   import('@/pages/inventario/AlmacenMovimientos').then((m) => ({ default: m.AlmacenMovimientos })),
 )
+const DescansosRrhh = pagina(() =>
+  import('@/pages/nomina/RegistrosRrhh').then((m) => ({ default: m.DescansosRrhh })),
+)
+const AdministrativoRrhh = pagina(() =>
+  import('@/pages/nomina/RegistrosRrhh').then((m) => ({ default: m.AdministrativoRrhh })),
+)
+const MinutasRrhh = pagina(() =>
+  import('@/pages/nomina/RegistrosRrhh').then((m) => ({ default: m.MinutasRrhh })),
+)
 const AnticiposRrhh = pagina(() =>
   import('@/pages/nomina/OperacionesRrhh').then((m) => ({ default: m.AnticiposRrhh })),
 )
@@ -505,6 +514,9 @@ const paginas: Record<string, ReactNode> = {
   '/app/nomina/carnets': <CarnetsDelPersonal />,
   '/app/nomina': <TableroNomina />,
   '/app/nomina/anticipos': <AnticiposRrhh />,
+  '/app/nomina/descansos': <DescansosRrhh />,
+  '/app/nomina/administrativo': <AdministrativoRrhh />,
+  '/app/nomina/minutas': <MinutasRrhh />,
   '/app/nomina/vacaciones': <VacacionesRrhh />,
   '/app/nomina/personal': <Personal />,
   '/app/nomina/tabulador': <Tabulador />,
