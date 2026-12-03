@@ -15,6 +15,7 @@ import {
   useFamiliaresDeEmpleado,
   useGuardarCondicionDeSalud,
   useGuardarFamiliar,
+  useGuardarDeclaracionAlergias,
   useParentescos,
   useSaludDeEmpleado,
   useTiposCondicionSalud,
@@ -64,16 +65,54 @@ const vacioSalud = {
   desde: '',
 }
 
+function DeclaracionAlergias({ empleadoId, puedeEditar, tiene, detalle }: {
+  empleadoId: number
+  puedeEditar: boolean
+  tiene: boolean | null
+  detalle: string
+}) {
+  const guardar = useGuardarDeclaracionAlergias()
+  const [respuesta, setRespuesta] = useState(tiene === null ? '' : String(tiene))
+  const [texto, setTexto] = useState(detalle)
+
+  return (
+    <Card id="alergias" className="mt-4 scroll-mt-24">
+      <CardHeader title="Declaración de alergias" />
+      {puedeEditar ? (
+        <div className="mt-3 grid max-w-xl gap-3">
+          <Select label="¿Padece alguna alergia?" vacio="Sin indicar" value={respuesta} onChange={(e) => {
+            guardar.reset()
+            setRespuesta(e.target.value)
+            if (e.target.value !== 'true') setTexto('')
+          }} opciones={[{ valor: 'true', etiqueta: 'Sí' }, { valor: 'false', etiqueta: 'No' }]} />
+          {respuesta === 'true' && <Textarea label="Detalle de las alergias" value={texto}
+            maxLength={1000} onChange={(e) => { guardar.reset(); setTexto(e.target.value) }} />}
+          <Button disabled={guardar.isPending} onClick={() => guardar.mutate({
+            id: empleadoId, tiene: respuesta === '' ? null : respuesta === 'true', detalle: texto,
+          })}>{guardar.isPending ? 'Guardando…' : 'Guardar declaración'}</Button>
+          {guardar.isSuccess && <p role="status">Declaración guardada.</p>}
+          {guardar.error && <ErrorDeCarga error={guardar.error} />}
+        </div>
+      ) : <p className="mt-3">{tiene === null ? 'Sin indicar' : tiene ? detalle || 'Sí · sin detalle' : 'No declaró alergias'}</p>}
+    </Card>
+  )
+}
+
 export function CargaFamiliarYSalud({
   empleadoId,
   puedeEditar,
+  tieneAlergias,
+  detalleAlergias,
 }: {
   empleadoId: number
   puedeEditar: boolean
+  tieneAlergias: boolean | null
+  detalleAlergias: string
 }) {
   return (
     <>
       <LaCargaFamiliar empleadoId={empleadoId} puedeEditar={puedeEditar} />
+      <DeclaracionAlergias key={empleadoId} empleadoId={empleadoId} puedeEditar={puedeEditar} tiene={tieneAlergias} detalle={detalleAlergias} />
       <LaSalud empleadoId={empleadoId} puedeEditar={puedeEditar} />
     </>
   )
@@ -386,7 +425,7 @@ function LaSalud({ empleadoId, puedeEditar }: { empleadoId: number; puedeEditar:
 
   return (
     <>
-      <Card id="alergias" className="mt-4 scroll-mt-24">
+      <Card className="mt-4">
         <CardHeader
           title="Alergias y condiciones de salud"
           subtitle="Alergias, patologías y discapacidades declaradas. Solo lo ve quien pueda ver el personal."

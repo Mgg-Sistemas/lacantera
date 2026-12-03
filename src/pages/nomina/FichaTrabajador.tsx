@@ -1127,7 +1127,8 @@ export function FichaTrabajador() {
       {/* Van detrás de los papeles y delante de «de qué responde», por lo
           mismo que dice el comentario de arriba: la carga familiar y la salud
           son de la PERSONA, y lo de más abajo es de su puesto. */}
-      <CargaFamiliarYSalud empleadoId={e.id} puedeEditar={puedeRRHH} />
+      <CargaFamiliarYSalud empleadoId={e.id} puedeEditar={puedeRRHH}
+        tieneAlergias={e.tiene_alergias ?? null} detalleAlergias={e.alergias_detalle ?? ''} />
 
       <PrestamosDelTrabajador empleadoId={e.id} puedeEditar={puedeRRHH} empleado={e} />
 

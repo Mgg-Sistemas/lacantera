@@ -9,6 +9,8 @@ import type { PersonaDelInforme } from '@/lib/ficha/informePersonalPdf'
 // ---------------------------------------------------------------------------
 
 export interface Empleado {
+  tiene_alergias?: boolean | null
+  alergias_detalle?: string | null
   id: number
   /** Cuatro dígitos, correlativo de por vida. La asigna la base, no la pantalla. */
   ficha: string
@@ -1490,6 +1492,12 @@ export function useFamiliaresDeEmpleado(empleadoId: number | undefined) {
           .order('apellidos'),
       ),
   })
+}
+
+export function useGuardarDeclaracionAlergias() {
+  return useAccionNomina(({ id, tiene, detalle }: { id: number; tiene: boolean | null; detalle: string }) =>
+    rpc('guardar_declaracion_alergias', { p_id: id, p_tiene: tiene, p_detalle: detalle }),
+  )
 }
 
 export function useGuardarFamiliar() {
