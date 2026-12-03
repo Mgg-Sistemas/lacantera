@@ -8,7 +8,6 @@ const secciones = [
   { texto: 'Vacaciones', ruta: '/app/nomina/vacaciones', vistas: ['vacaciones'] },
   { texto: 'Prestaciones', ruta: '/app/nomina/prestaciones', vistas: ['prestaciones'] },
   { texto: 'Catálogos', ruta: '/app/nomina/parametros', vistas: ['parametros', 'conceptos'] },
-  { texto: 'Tablero', ruta: '/app/nomina', vistas: [''] },
 ]
 
 export function NavegacionRrhh() {
