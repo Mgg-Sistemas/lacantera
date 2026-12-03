@@ -841,6 +841,7 @@ export function FormularioTrabajador() {
                     onChange={(e) => cambiar({ frecuencia: e.target.value })}
                     opciones={FRECUENCIAS}
                   />
+                  <h3 className="font-semibold sm:col-span-2">Datos bancarios</h3>
                   <Select
                     label="Forma de pago"
                     value={f.forma_pago}

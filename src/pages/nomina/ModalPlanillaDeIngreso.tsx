@@ -124,7 +124,7 @@ export function ModalPlanillaDeIngreso({ abierto, onCerrar, onEmitir }: Props) {
     <Modal
       abierto={abierto}
       onCerrar={cerrar}
-      titulo="Planilla de ingreso"
+      titulo="Hoja de ingreso"
       descripcion="Sale en blanco, para llenarla a mano durante la entrevista."
       ancho="sm"
       acciones={

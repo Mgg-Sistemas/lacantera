@@ -178,20 +178,24 @@ function seccionesDe(e: Empleado, metodos: MetodoPago[] | undefined): Seccion[] 
           valor: `${dinero(e.moneda_salario, e.salario_base)} ${etiqueta(BASES_SALARIO, e.base_estipulacion).toLowerCase()}`,
         },
         { clave: 'Frecuencia', valor: etiqueta(FRECUENCIAS, e.frecuencia) },
+      ],
+    },
+    {
+      titulo: 'Datos bancarios',
+      campos: [
         { clave: 'Forma de pago', valor: nombreDe(metodos, e.forma_pago) },
-        {
-          clave: 'Cuenta',
-          valor:
-            [
-              e.banco,
-              e.numero_cuenta ?? e.telefono_pago,
-              // Solo si hay número de cuenta: en un pago móvil el tipo de cuenta
-              // no significa nada, y ponerlo ahí haría dudar de si falta un dato.
-              e.numero_cuenta ? etiquetaSiHay(TIPOS_CUENTA, e.tipo_cuenta) : null,
+        ...(e.forma_pago === 'TRANSFERENCIA' || e.forma_pago === 'PAGO_MOVIL'
+          ? [{ clave: 'Banco', valor: e.banco ?? 'Sin indicar' }]
+          : []),
+        ...(e.forma_pago === 'TRANSFERENCIA'
+          ? [
+              { clave: 'Número de cuenta', valor: e.numero_cuenta ?? 'Sin indicar' },
+              { clave: 'Tipo de cuenta', valor: etiquetaSiHay(TIPOS_CUENTA, e.tipo_cuenta) ?? 'Sin indicar' },
             ]
-              .filter(Boolean)
-              .join(' · ') || 'No aplica',
-        },
+          : []),
+        ...(e.forma_pago === 'PAGO_MOVIL'
+          ? [{ clave: 'Teléfono del pago móvil', valor: e.telefono_pago ?? 'Sin indicar' }]
+          : []),
       ],
     },
   ]
@@ -732,6 +736,12 @@ export function FichaTrabajador() {
         </Modal>
       ) : null}
 
+      <nav aria-label="Secciones de la ficha" className="mb-4 flex flex-wrap gap-x-5 gap-y-2 text-sm">
+        <a className="underline" href="#datos-bancarios">Datos bancarios</a>
+        <a className="underline" href="#carga-familiar">Carga familiar</a>
+        <a className="underline" href="#alergias">Alergias y salud</a>
+      </nav>
+
       <div className="grid gap-4 lg:grid-cols-[240px_minmax(0,1fr)]">
         {/* ------------------------------- Foto ------------------------------- */}
         <Card>
@@ -775,7 +785,7 @@ export function FichaTrabajador() {
         {/* ------------------------------ Datos ------------------------------ */}
         <div className="grid min-w-0 gap-4">
           {secciones.map((s) => (
-            <Card key={s.titulo}>
+            <Card key={s.titulo} id={s.titulo === 'Datos bancarios' ? 'datos-bancarios' : undefined} className="scroll-mt-24">
               <h2 className="text-royal-600 dark:text-royal-300 border-royal-600 dark:border-royal-300 mb-3 border-b pb-1.5 text-xs font-bold tracking-wider uppercase">
                 {s.titulo}
               </h2>

@@ -113,7 +113,7 @@ function LaCargaFamiliar({
 
   return (
     <>
-      <Card className="mt-4">
+      <Card id="carga-familiar" className="mt-4 scroll-mt-24">
         <CardHeader
           title="Carga familiar"
           subtitle="Quién es de su familia y a quién mantiene. Solo quien esté marcado cuenta como dependiente."
@@ -357,9 +357,9 @@ function LaSalud({ empleadoId, puedeEditar }: { empleadoId: number; puedeEditar:
 
   return (
     <>
-      <Card className="mt-4">
+      <Card id="alergias" className="mt-4 scroll-mt-24">
         <CardHeader
-          title="Salud"
+          title="Alergias y condiciones de salud"
           subtitle="Alergias, patologías y discapacidades declaradas. Solo lo ve quien pueda ver el personal."
           action={
             puedeEditar ? (

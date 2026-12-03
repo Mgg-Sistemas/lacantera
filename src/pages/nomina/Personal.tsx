@@ -333,7 +333,7 @@ export function Personal() {
       const hojas = requisitos.length > 0 ? 'tres hojas' : 'dos hojas'
       setVista({
         ...pdf,
-        titulo: 'Planilla de ingreso',
+        titulo: 'Hoja de ingreso',
         descripcion: [
           'En blanco, para llenar a mano en la entrevista',
           hojas,
@@ -538,7 +538,7 @@ export function Personal() {
   return (
     <>
       <PageHeader
-        title="Personal"
+        title="RRHH · Personal"
         actions={
           <>
             {/*
@@ -588,7 +588,7 @@ export function Personal() {
               disabled={armando}
               onClick={() => setPreguntandoHuella(true)}
             >
-              Planilla de ingreso
+              Hoja de ingreso
             </Button>
 
             {puedeRRHH ? (
