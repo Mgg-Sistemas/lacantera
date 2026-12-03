@@ -1,5 +1,5 @@
 /* ============================================================================
-   Golden Touch · Administración · importación del histórico (parser puro)
+   La Cantera · Administración · importación del histórico (parser puro)
    De un CSV/Excel (o texto pegado) arma movimientos sueltos del histórico, con
    una validación explícita por fila. No confía en el orden: mapea por el nombre
    de la columna del encabezado. Columnas: empresa, fecha, concepto, monto,

@@ -1,5 +1,5 @@
 /* ============================================================
-   Golden Touch · Administración · pestaña «Configuración»
+   La Cantera · Administración · pestaña «Configuración»
    Reorganizada en acordeón (secciones colapsables) para no abrumar.
    Orden: arriba Empresas y Profesionales; abajo Tasa BCV, Parafiscales,
    Categorías (cerrada por defecto) y Carpetas.
@@ -13,7 +13,7 @@
    · Base legal de los parafiscales FAOV — referencia.
    ============================================================ */
 import { useCallback, useEffect, useMemo, useState } from 'react';
-import { getTasaHoy } from '@/modules/tesoreria/tasas.repository';
+import { cargarTasasBcvHoy } from './administracionTasa';
 import { toast } from '@/shared/ui/Toast';
 import { EmptyState } from '@/shared/ui/EmptyState';
 import { ConfirmDialog } from '@/shared/ui/Modal';
@@ -24,6 +24,8 @@ import {
   leerCarpetasPersonalizadas,
   guardarCarpetasPersonalizadas,
 } from './GestionarCarpetasModal';
+import { listUsuarios } from '@/modules/usuarios/usuarios.repository';
+import type { Usuario } from '@/shared/lib/types';
 import { CENTROS_ACOPIO_DEFECTO, FASES_OPERATIVAS, ROLES_RESPONSABLES_DEFECTO } from './administracionCentrosResponsables';
 import type { AdminCategoria, AdminRepo, CentroAcopio, Empresa, InfoCarpetaDoc, Profesional } from './admin.repository';
 
@@ -41,15 +43,23 @@ export function ConfiguracionTab({
   empresas,
   puedeFull = true,
   puedeEscribir = true,
+  esMultiempresa = true,
+  onToggleMultiempresa,
   onGestionarEmpresas,
 }: {
   repo: AdminRepo;
   empresas: Empresa[];
   puedeFull?: boolean;
   puedeEscribir?: boolean;
+  esMultiempresa?: boolean;
+  onToggleMultiempresa?: (v: boolean) => void;
   onGestionarEmpresas?: () => void;
 }) {
   const puedeModificar = puedeFull || puedeEscribir;
+  const [usuariosActivos, setUsuariosActivos] = useState<Usuario[]>([]);
+  useEffect(() => {
+    listUsuarios().then(setUsuariosActivos).catch(() => setUsuariosActivos([]));
+  }, []);
 
   // Tasas
   const [tasa, setTasa] = useState<{ usd: number; eur: number; fecha: string | null } | null>(null);
@@ -113,8 +123,11 @@ export function ConfiguracionTab({
 
   useEffect(() => {
     let vivo = true;
-    getTasaHoy()
-      .then((t) => { if (vivo) setTasa({ usd: Number(t?.usd) || 0, eur: Number(t?.eur) || 0, fecha: t?.fecha ?? null }); })
+    cargarTasasBcvHoy()
+      .then((t) => {
+        if (!vivo) return;
+        setTasa(t.usd > 0 || t.eur > 0 ? { usd: t.usd, eur: t.eur, fecha: t.fecha } : null);
+      })
       .catch(() => { if (vivo) setTasa(null); })
       .finally(() => { if (vivo) setCargandoTasa(false); });
     return () => { vivo = false; };
@@ -203,7 +216,7 @@ export function ConfiguracionTab({
     setCenOcupado(true);
     try {
       await repo.eliminarCentro(c.id);
-      toast('Centro de acopio eliminado.', 'success');
+      toast('Planta / alianza eliminada.', 'success');
       setCentroBorrar(null);
       await cargarCentros();
     } catch (e) {
@@ -243,7 +256,7 @@ export function ConfiguracionTab({
           descripcion: c.descripcion || null,
         });
       }
-      toast('Se cargaron los 4 centros.', 'success');
+      toast('Se cargaron las 4 plantas y alianzas base.', 'success');
       await cargarCentros();
     } catch (e) { toast(`No se pudieron cargar: ${e instanceof Error ? e.message : 'error'}`, 'error'); }
     finally { setCenOcupado(false); }
@@ -353,8 +366,32 @@ export function ConfiguracionTab({
         abiertoPorDefecto={ESTADO_SECCIONES.empresas}
       >
         <p className="muted hint" style={{ marginTop: 0, marginBottom: '.5rem' }}>
-          Razones sociales y entidades jurídicas que conforman el grupo. Cada empresa posee su propio expediente independiente de documentos, permisos, centros de acopio y obligaciones fiscales.
+          Razones sociales y entidades jurídicas que conforman el grupo. Cada empresa posee su propio expediente independiente de documentos, permisos, plantas, alianzas y obligaciones fiscales.
         </p>
+        {onToggleMultiempresa && (
+          <label
+            style={{
+              display: 'inline-flex',
+              alignItems: 'center',
+              gap: '.55rem',
+              padding: '.45rem .75rem',
+              borderRadius: 6,
+              border: '1px solid var(--border)',
+              background: 'var(--surface-2)',
+              marginBottom: '.65rem',
+              cursor: 'pointer',
+              fontSize: '.82rem',
+              fontWeight: 600,
+            }}
+          >
+            <input
+              type="checkbox"
+              checked={esMultiempresa}
+              onChange={(e) => onToggleMultiempresa(e.target.checked)}
+            />
+            <span>Modo Multiempresa ({esMultiempresa ? 'Activado: varias empresas y vista consolidada' : 'Desactivado: operación enfocada en una sola empresa'})</span>
+          </label>
+        )}
         <ul style={{ margin: 0, paddingLeft: '1.1rem', display: 'grid', gap: '.4rem', lineHeight: 1.5 }}>
           <li><b>Empresas registradas</b>: {empresas.length} en total ({activas} activas). Tienen su propia razón social, RIF, moneda operativa y expedientes documentales.</li>
         </ul>
@@ -363,32 +400,31 @@ export function ConfiguracionTab({
         )}
       </SeccionColapsable>
 
-      {/* 2. Centros de acopio (viven en la base; antes estaban escritos a mano) */}
+      {/* 2. Plantas y alianzas */}
       <SeccionColapsable
-        titulo="🏭 Centros de acopio"
-        subtitulo={`${centros.length} centro(s), ${centros.filter((c) => c.activo).length} activo(s)`}
+        titulo="🏭 Plantas y Alianzas"
+        subtitulo={`${centros.length} registro(s), ${centros.filter((c) => c.activo).length} activo(s)`}
         abiertoPorDefecto={ESTADO_SECCIONES.centros}
       >
         <p className="muted hint" style={{ marginTop: 0 }}>
-          Los lugares de la empresa: el patio, la planta, la sede. Cada documento y cada gasto fijo puede colgar de uno,
-          y de ahí salen el reporte de Centros y Fases y la cobertura del Tablero.
+          Las unidades operativas de La Cantera: plantas, alianzas y sede administrativa. Cada documento, gasto fijo u honorario puede asociarse a una, y de ahí salen el reporte de Plantas y Alianzas y la cobertura del Tablero.
         </p>
 
         {puedeFull && (
           <div style={{ display: 'flex', gap: '.4rem', flexWrap: 'wrap', margin: '.75rem 0 .5rem', alignItems: 'flex-end' }}>
             <label style={{ display: 'flex', flexDirection: 'column', gap: '.2rem', flex: '2 1 200px' }}>
-              <span className="muted hint" style={{ fontSize: '.7rem' }}>Nombre del centro *</span>
+              <span className="muted hint" style={{ fontSize: '.7rem' }}>Nombre de la planta o alianza *</span>
               <input
                 className="input input-sm"
                 value={cenForm.nombre}
                 onChange={(e) => setCenForm((f) => ({ ...f, nombre: e.target.value }))}
                 onKeyDown={(e) => { if (e.key === 'Enter') void guardarCentro(); }}
-                placeholder="Ej: Planta de Molienda"
+                placeholder="Ej: Planta de Molienda / Alianza…"
                 disabled={cenOcupado}
               />
             </label>
 
-            {empresas.length > 1 && (
+            {(esMultiempresa || empresas.length > 1) && (
               <label style={{ display: 'flex', flexDirection: 'column', gap: '.2rem', flex: '1 1 150px' }}>
                 <span className="muted hint" style={{ fontSize: '.7rem' }}>Empresa</span>
                 <select
@@ -403,7 +439,7 @@ export function ConfiguracionTab({
             )}
 
             <label style={{ display: 'flex', flexDirection: 'column', gap: '.2rem', flex: '1 1 170px' }}>
-              <span className="muted hint" style={{ fontSize: '.7rem' }}>Quién responde por él</span>
+              <span className="muted hint" style={{ fontSize: '.7rem' }}>Quién responde por ella</span>
               <input
                 className="input input-sm"
                 list="adm-responsables-centro"
@@ -414,7 +450,9 @@ export function ConfiguracionTab({
                 disabled={cenOcupado}
               />
               <datalist id="adm-responsables-centro">
-                {ROLES_RESPONSABLES_DEFECTO.map((r) => <option key={r} value={r} />)}
+                {(usuariosActivos.length > 0 ? usuariosActivos.map((u) => u.nombre) : ROLES_RESPONSABLES_DEFECTO).map((r) => (
+                  <option key={r} value={r} />
+                ))}
               </datalist>
             </label>
 
@@ -451,7 +489,7 @@ export function ConfiguracionTab({
                 disabled={cenOcupado}
                 style={{ background: '#ff8a00', color: '#000', fontWeight: 700 }}
               >
-                {cenEditId ? 'Guardar' : '+ Agregar centro'}
+                {cenEditId ? 'Guardar' : '+ Agregar'}
               </button>
               {cenEditId && (
                 <button type="button" className="btn btn-ghost btn-sm" onClick={limpiarCenForm} disabled={cenOcupado}>
@@ -463,17 +501,17 @@ export function ConfiguracionTab({
         )}
 
         {cargandoCentros ? (
-          <p className="muted" style={{ marginTop: '.4rem' }}>Leyendo centros…</p>
+          <p className="muted" style={{ marginTop: '.4rem' }}>Leyendo plantas y alianzas…</p>
         ) : centros.length === 0 ? (
           <div>
-            <EmptyState icon="🏭" message={puedeFull ? 'Todavía no hay centros. Cree el primero arriba.' : 'El módulo no tiene centros cargados.'} />
+            <EmptyState icon="🏭" message={puedeFull ? 'Todavía no hay plantas o alianzas. Cree la primera arriba.' : 'El módulo no tiene plantas ni alianzas cargadas.'} />
             {puedeFull && (
               <div style={{ textAlign: 'center', marginTop: '-.5rem' }}>
                 <button type="button" className="btn btn-ghost btn-sm" onClick={() => void cargarCentrosDeSiempre()} disabled={cenOcupado}>
-                  O cargar los 4 centros de siempre
+                  O cargar las 4 plantas y alianzas base
                 </button>
                 <p className="muted hint" style={{ fontSize: '.7rem', marginTop: '.15rem' }}>
-                  Acopio Principal, Patio Brasilero, Planta de Molienda y Sede Administrativa, con su responsable y su fase. Después puede renombrarlos o desactivarlos.
+                  Planta Principal de Trituración, Alianza Operativa, Planta de Molienda y Sede Administrativa, con su responsable y su fase. Después puede renombrarlas o desactivarlas.
                 </p>
               </div>
             )}
@@ -1018,15 +1056,15 @@ export function ConfiguracionTab({
         />
       )}
 
-      {/* Confirmación para Eliminar Centro de Acopio */}
+      {/* Confirmación para Eliminar Planta / Alianza */}
       {centroBorrar && (
         <ConfirmDialog
-          title="Eliminar Centro de Acopio"
+          title="Eliminar Planta / Alianza"
           danger
           message={
             <span>
-              ¿Estás seguro de eliminar el centro <strong>«{centroBorrar.nombre}»</strong>?
-              Esta acción eliminará el centro permanentemente del sistema.
+              ¿Estás seguro de eliminar <strong>«{centroBorrar.nombre}»</strong>?
+              Esta acción eliminará este registro permanentemente del sistema.
             </span>
           }
           onConfirm={() => void borrarCentro(centroBorrar)}

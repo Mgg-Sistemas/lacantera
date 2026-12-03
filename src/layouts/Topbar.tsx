@@ -1,12 +1,15 @@
 import { useEffect, useRef, useState } from 'react'
 import { Link } from 'react-router'
 import {
+  BellOff,
+  BellRing,
   ChevronDown,
   LogOut,
   Menu,
   Monitor,
   Moon,
   PanelLeft,
+  Smartphone,
   Sun,
   UserRound,
   WifiOff,
@@ -23,6 +26,9 @@ import { useTasaBcv } from '@/lib/tasaBcv'
 import { useMonedasConTasa, useTasaVigente, useTasasVigentes } from '@/lib/api/tasas'
 import type { EstadoTiempoReal } from '@/lib/tiempoReal'
 import { tasa as formatearTasa } from '@/lib/formato'
+import { usePwaInstall } from '@/shared/hooks/usePwaInstall'
+import { isPushHabilitado, soportaPush, togglePushHabilitado } from '@/shared/lib/webpush'
+import { toast } from '@/shared/ui/Toast'
 
 interface TopbarProps {
   onToggleCollapsed: () => void
@@ -318,6 +324,8 @@ export function Topbar({
 }: TopbarProps) {
   const { nombre, usuario, iniciales } = useSesion()
   const { tema, setTema } = useTema()
+  const { isInstallable, promptInstall } = usePwaInstall()
+  const [pushActivo, setPushActivo] = useState(() => isPushHabilitado())
   const [menuAbierto, setMenuAbierto] = useState(false)
   const contenedorMenu = useRef<HTMLDivElement>(null)
 
@@ -373,6 +381,18 @@ export function Topbar({
         <IndicadorEnVivo estado={tiempoReal} />
 
         <IndicadorTasa />
+
+        {isInstallable ? (
+          <button
+            type="button"
+            onClick={() => void promptInstall()}
+            className="text-ink/75 hover:bg-ink/6 hover:text-ink/95 border-hairline hidden items-center gap-1.5 rounded-md border px-2.5 py-1 text-xs font-medium transition-colors sm:inline-flex"
+            title="Instalar La Cantera como aplicación (PWA)"
+          >
+            <Smartphone className="size-3.5" />
+            <span>Instalar app</span>
+          </button>
+        ) : null}
 
         <Notificaciones />
 
@@ -445,6 +465,52 @@ export function Topbar({
                 <UserRound className="size-[18px]" />
                 Mi cuenta
               </Link>
+
+              {soportaPush() ? (
+                <button
+                  type="button"
+                  role="menuitem"
+                  onClick={() => {
+                    const siguiente = !pushActivo
+                    void togglePushHabilitado(siguiente).then((res) => {
+                      setPushActivo(isPushHabilitado())
+                      if (!res.ok) {
+                        toast(res.motivo ?? 'No se pudo cambiar el estado push.', 'warning')
+                      } else {
+                        toast(
+                          siguiente ? 'Notificaciones push activadas.' : 'Notificaciones push pausadas.',
+                          'success',
+                        )
+                      }
+                    })
+                  }}
+                  className="text-ink/75 hover:bg-ink/6 hover:text-ink/90 flex w-full items-center justify-between gap-2.5 px-3 py-2.5 text-left text-sm transition-colors"
+                >
+                  <span className="flex items-center gap-2.5">
+                    {pushActivo ? (
+                      <BellRing className="size-[18px] text-emerald-500" />
+                    ) : (
+                      <BellOff className="size-[18px]" />
+                    )}
+                    Push {pushActivo ? 'activo' : 'pausado'}
+                  </span>
+                </button>
+              ) : null}
+
+              {isInstallable ? (
+                <button
+                  type="button"
+                  role="menuitem"
+                  onClick={() => {
+                    setMenuAbierto(false)
+                    void promptInstall()
+                  }}
+                  className="text-ink/75 hover:bg-ink/6 hover:text-ink/90 flex w-full items-center gap-2.5 px-3 py-2.5 text-left text-sm transition-colors sm:hidden"
+                >
+                  <Smartphone className="size-[18px]" />
+                  Instalar aplicación
+                </button>
+              ) : null}
 
               <button
                 type="button"

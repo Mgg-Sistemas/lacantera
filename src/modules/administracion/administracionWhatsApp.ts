@@ -1,5 +1,5 @@
 /* ============================================================================
-   Golden Touch · Administración · reporte para WhatsApp (texto puro)
+   La Cantera · Administración · reporte para WhatsApp (texto puro)
    Arma el resumen de gastos fijos con el marcado de WhatsApp (*negrita*),
    listo para PEGAR en el chat (mismo patrón que pedidos/confirmadasPagarTxt).
    Reusa kpisTablero (resumen) y proximoVencimiento (detalle). Determinista.

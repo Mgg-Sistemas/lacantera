@@ -1,0 +1,247 @@
+/* ============================================================
+   La Cantera · Modal Ejecutivo de Reportes WhatsApp
+   Estilo compacto, limpio y compatible con tema claro y oscuro.
+   ============================================================ */
+
+.wsp-exec-wrap {
+  display: flex;
+  flex-direction: column;
+  gap: 0.9rem;
+}
+
+/* Cabecera ejecutiva */
+.wsp-exec-header {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 0.9rem;
+  flex-wrap: wrap;
+}
+
+.wsp-exec-header-left {
+  display: flex;
+  align-items: flex-start;
+  gap: 0.85rem;
+}
+
+.wsp-exec-icon {
+  width: 44px;
+  height: 44px;
+  border-radius: var(--r-md, 8px);
+  background: rgba(37, 211, 102, 0.14);
+  border: 1px solid rgba(37, 211, 102, 0.35);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 1.35rem;
+  flex-shrink: 0;
+  box-shadow: 0 0 14px rgba(37, 211, 102, 0.16);
+}
+
+.wsp-exec-title {
+  margin: 0 0 0.15rem 0;
+  font-size: 1.05rem;
+  font-weight: 700;
+  color: var(--adm-text, var(--text));
+}
+
+.wsp-exec-sub {
+  margin: 0;
+  font-size: 0.82rem;
+  color: var(--adm-text-muted, var(--text-muted));
+  line-height: 1.35;
+}
+
+/* Barra de desplazamiento entre reportes similares */
+.wsp-exec-tabs {
+  display: flex;
+  gap: 0.4rem;
+  flex-wrap: wrap;
+  padding: 0.45rem;
+  background: var(--surface-2, var(--adm-bg));
+  border: 1px solid var(--adm-border, var(--border));
+  border-radius: var(--r-md, 8px);
+}
+
+.wsp-exec-tab {
+  appearance: none;
+  border: 1px solid transparent;
+  background: transparent;
+  color: var(--adm-text-muted, var(--text-muted));
+  font-size: 0.8rem;
+  font-weight: 600;
+  padding: 0.4rem 0.7rem;
+  border-radius: var(--r-sm, 6px);
+  cursor: pointer;
+  transition: all 0.15s ease;
+  display: inline-flex;
+  align-items: center;
+  gap: 0.35rem;
+}
+
+.wsp-exec-tab:hover {
+  background: color-mix(in oklab, var(--adm-text, #888) 7%, transparent);
+  color: var(--adm-text, var(--text));
+}
+
+.wsp-exec-tab.active {
+  background: rgba(37, 211, 102, 0.14);
+  border-color: rgba(37, 211, 102, 0.45);
+  color: #15803d;
+}
+
+.dark .wsp-exec-tab.active {
+  color: #4ade80;
+}
+
+/* Tarjeta de controles (fecha, empresas, etc.) */
+.wsp-exec-controls {
+  padding: 0.75rem 0.9rem;
+  background: var(--surface-2, var(--adm-bg));
+  border: 1px solid var(--adm-border, var(--border));
+  border-radius: var(--r-md, 8px);
+  display: flex;
+  flex-direction: column;
+  gap: 0.65rem;
+}
+
+/* Sugerencia contextual cuando hoy no hubo actividad */
+.wsp-exec-sugerencia {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.75rem;
+  flex-wrap: wrap;
+  padding: 0.65rem 0.85rem;
+  border-radius: var(--r-md, 8px);
+  background: rgba(245, 158, 11, 0.12);
+  border: 1px solid rgba(245, 158, 11, 0.4);
+  font-size: 0.82rem;
+  color: #92400e;
+}
+
+.dark .wsp-exec-sugerencia {
+  color: #fde68a;
+}
+
+/* Botón extra pequeño compatible con Administración */
+.btn-xs {
+  padding: 0.2rem 0.5rem;
+  font-size: 0.72rem;
+  height: 26px;
+}
+
+/* Ajuste del bloque de preview de CompartirWhatsapp dentro del modal ejecutivo */
+.wsp-exec-wrap .surt-compartir {
+  margin-bottom: 0;
+  background: var(--surface-2, var(--adm-bg));
+}
+
+.wsp-exec-wrap .surt-compartir-txt {
+  max-height: 310px;
+  font-size: 0.85rem;
+  line-height: 1.5;
+  padding: 0.75rem 0.85rem;
+}
+
+/* Chips / checkboxes compactos de empresas, roles y departamentos */
+.wsp-empresas-grid {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.4rem;
+}
+
+.wsp-emp-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.35rem;
+  padding: 0.28rem 0.55rem;
+  border-radius: var(--r-sm, 6px);
+  border: 1px solid var(--adm-border, var(--border));
+  background: var(--adm-surface, var(--surface));
+  color: var(--adm-text, var(--text));
+  font-size: 0.78rem;
+  cursor: pointer;
+  user-select: none;
+  transition: border-color 0.15s ease, background 0.15s ease;
+}
+
+.wsp-emp-chip.checked {
+  border-color: rgba(37, 211, 102, 0.5);
+  background: rgba(37, 211, 102, 0.11);
+  color: var(--adm-text, var(--text));
+}
+
+.wsp-emp-chip input {
+  margin: 0;
+  accent-color: #25d366;
+}
+
+/* Botón Reporte del día con realce cuando el aviso de fin de jornada está activo */
+@keyframes reporteDiaPulso {
+  0%, 100% {
+    box-shadow: 0 0 0 2px rgba(245, 158, 11, 0.35), 0 0 12px rgba(245, 158, 11, 0.25);
+  }
+  50% {
+    box-shadow: 0 0 0 3px rgba(245, 158, 11, 0.55), 0 0 18px rgba(245, 158, 11, 0.42);
+  }
+}
+
+.btn-reporte-dia {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  gap: 0.4rem;
+  transition: border-color 0.2s ease, box-shadow 0.2s ease, background 0.2s ease, color 0.2s ease;
+}
+
+.btn-reporte-dia.aviso-activo {
+  border: 1.5px solid #f59e0b !important;
+  background: rgba(245, 158, 11, 0.16) !important;
+  color: #92400e !important;
+  font-weight: 700;
+  animation: reporteDiaPulso 2.4s ease-in-out infinite;
+}
+
+.dark .btn-reporte-dia.aviso-activo {
+  color: #fde68a !important;
+}
+
+.btn-reporte-dia-dot {
+  width: 7px;
+  height: 7px;
+  border-radius: 999px;
+  background: #f59e0b;
+  box-shadow: 0 0 6px #f59e0b;
+  flex-shrink: 0;
+}
+
+/* Banner recordatorio de jornada */
+.banner-jornada {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.75rem;
+  flex-wrap: wrap;
+  padding: 0.65rem 0.9rem;
+  margin-bottom: 0.9rem;
+  border-radius: var(--r-md, 8px);
+  background: linear-gradient(135deg, rgba(245, 158, 11, 0.14), rgba(37, 211, 102, 0.08));
+  border: 1px solid rgba(245, 158, 11, 0.45);
+  color: var(--adm-text, var(--text));
+}
+
+.banner-jornada-txt {
+  display: flex;
+  align-items: center;
+  gap: 0.55rem;
+  font-size: 0.85rem;
+  line-height: 1.35;
+}
+
+.banner-jornada-actions {
+  display: flex;
+  align-items: center;
+  gap: 0.4rem;
+  flex-wrap: wrap;
+}

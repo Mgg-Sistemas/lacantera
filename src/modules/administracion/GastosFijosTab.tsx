@@ -1,5 +1,5 @@
 /* ============================================================
-   Golden Touch · Administración · pestaña «Gastos fijos»
+   La Cantera · Administración · pestaña «Gastos fijos»
    Lista de PLANTILLAS de la empresa elegida (o de todas), con alta/edición.
    El próximo vencimiento sale de administracionCalculo.ts (de Master); la
    tabla tiene scroll horizontal en móvil (regla ui-ux). Sin recurrencia aún.
@@ -176,7 +176,7 @@ export function GastosFijosTab({ repo, empresaClave, empresas, puedeEscribir = t
                                   borderColor: '#eab308',
                                   padding: '.05rem .3rem',
                                 }}
-                                title="Centro de acopio asignado"
+                                title="Planta / Alianza asignada"
                               >
                                 🏭 {mapaCentros.get(g.centroAcopioId) || g.centroAcopioId}
                               </span>

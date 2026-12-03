@@ -1,5 +1,5 @@
 /* ============================================================
-   Golden Touch · Administración · Centros de Acopio, Fases y Responsables
+   La Cantera · Administración · Centros de Acopio, Fases y Responsables
    (05/11/2026)
 
    Motor para responder a las preguntas críticas de control gerencial:
@@ -104,6 +104,13 @@ export function normalizarNombreResponsable(nombre: string): string {
   return t;
 }
 
+/** Coloca el nombre del analista actual como primera opción en la lista de responsables al cargar. */
+export function ordenarResponsablesParaCarga(opciones: string[], analistaActual?: string | null): string[] {
+  const actual = (analistaActual ?? '').trim();
+  const base = opciones.filter((r) => r && r.trim().toLowerCase() !== actual.toLowerCase());
+  return actual ? [actual, ...base] : base;
+}
+
 export function obtenerListaResponsables(
   centros: CentroAcopio[] = [],
   documentos: DocumentoEmpresa[] = [],
@@ -167,33 +174,33 @@ export function obtenerListaResponsables(
 
 export const CENTROS_ACOPIO_DEFECTO: CentroAcopio[] = [
   {
-    id: 'acopio_principal',
-    nombre: 'Centro de Acopio Principal',
-    empresaClave: 'GT',
+    id: 'planta_principal',
+    nombre: 'Planta Principal de Trituración',
+    empresaClave: 'MITS',
     responsablePrincipal: 'Dirección de Operaciones',
     fasePredeterminada: 'Fase 4: Operación Regular y Mantenimiento',
-    descripcion: 'Pesaje, recepción y custodia de material aurífero.',
+    descripcion: 'Circuito principal de trituración, procesamiento y control operativo.',
   },
   {
-    id: 'patio_brasilero',
-    nombre: 'Patio Brasilero (Maquinaria)',
-    empresaClave: 'GT',
-    responsablePrincipal: 'Jefe de Patio y Maquinaria',
-    fasePredeterminada: 'Fase 4: Operación Regular y Mantenimiento',
-    descripcion: 'Estacionamiento de camiones, lubricación y abastecimiento de combustible.',
+    id: 'alianza_operativa',
+    nombre: 'Alianza Operativa Principal',
+    empresaClave: 'MITS',
+    responsablePrincipal: 'Jefe de Planta',
+    fasePredeterminada: 'Fase 2: Permisología Minera y Ambiental',
+    descripcion: 'Convenios, permisos y frentes operativos bajo alianza.',
   },
   {
     id: 'planta_molinos',
     nombre: 'Planta de Molienda y Beneficio',
-    empresaClave: 'GT',
+    empresaClave: 'MITS',
     responsablePrincipal: 'Jefe de Planta',
     fasePredeterminada: 'Fase 2: Permisología Minera y Ambiental',
-    descripcion: 'Circuito de trituración, amalgamación y tanques de recuperación.',
+    descripcion: 'Circuito de molienda, recuperación y control ambiental.',
   },
   {
     id: 'sede_administrativa',
     nombre: 'Sede Administrativa / Central',
-    empresaClave: 'GT',
+    empresaClave: 'MITS',
     responsablePrincipal: 'Administración y Finanzas',
     fasePredeterminada: 'Fase 4: Operación Regular y Mantenimiento',
     descripcion: 'Oficinas corporativas, gestión tributaria y pagos parafiscales.',
@@ -330,8 +337,8 @@ export function calcularMatrizCentrosAcopio({
         return true;
       }
 
-      // Si no tiene centro asignado explícitamente, asociar a sede administrativa o acopio principal
-      return (c.id === 'sede_administrativa' || c.id === 'acopio_principal') && g.empresaClave === c.empresaClave;
+      // Si no tiene planta/alianza asignada explícitamente, asociar a sede administrativa o planta principal
+      return (c.id === 'sede_administrativa' || c.id === 'planta_principal' || c.id === 'acopio_principal') && g.empresaClave === c.empresaClave;
     });
 
     let montoUsd = 0;

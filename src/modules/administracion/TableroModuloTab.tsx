@@ -1,5 +1,5 @@
 /* ============================================================
-   Golden Touch · Administración · pestaña «Tablero» (apertura visual)
+   La Cantera · Administración · pestaña «Tablero» (apertura visual)
    La capa primaria: KPIs y semáforos de un vistazo (vencimientos, pendiente
    por profesional, cuentas por enviar, carga por analista y cobertura/fase por
    centro). Agrega las funciones puras de las fases 2-4. Desde aquí se baja al
@@ -90,7 +90,7 @@ export function TableroModuloTab({ repo, empresaClave, puedeEscribir = true }: {
     if (!centroSel) { toast('Elige el centro.', 'warning', { silent: true }); return; }
     setOcupado(true);
     try {
-      await repo.agregarCentroRequerido({ empresaClave: empresaClave || 'GT', centroId: centroSel, tipoDocumento: tipoSel });
+      await repo.agregarCentroRequerido({ empresaClave: empresaClave || 'MITS', centroId: centroSel, tipoDocumento: tipoSel });
       toast('Requerido agregado al checklist.', 'success');
       await cargar();
     } catch (e) { toast(`No se pudo agregar: ${e instanceof Error ? e.message : 'error'}`, 'error'); }
@@ -251,14 +251,14 @@ export function TableroModuloTab({ repo, empresaClave, puedeEscribir = true }: {
         </div>
       )}
 
-      {/* Cobertura / fase por centro */}
+      {/* Cobertura / fase por planta / alianza */}
       <div className="card">
-        <div className="card-title" style={{ fontSize: '.9rem' }}>🏭 Fase por centro de acopio (cobertura de documentos)</div>
+        <div className="card-title" style={{ fontSize: '.9rem' }}>🏭 Fase por planta / alianza (cobertura de documentos)</div>
         <p className="muted hint" style={{ marginTop: '.2rem', fontSize: '.76rem' }}>
-          Cuántos de los documentos requeridos del centro están al día (N de M). Coexiste con la etiqueta de fase operativa.
+          Cuántos de los documentos requeridos de la planta o alianza están al día (N de M). Coexiste con la etiqueta de fase operativa.
         </p>
         {resumen.cobertura.length === 0 ? (
-          <p className="muted hint" style={{ marginTop: '.5rem', fontSize: '.8rem' }}>No hay centros de acopio para esta empresa.</p>
+          <p className="muted hint" style={{ marginTop: '.5rem', fontSize: '.8rem' }}>No hay plantas ni alianzas registradas para esta empresa.</p>
         ) : (
           <div style={{ display: 'grid', gap: '.5rem', marginTop: '.6rem' }}>
             {resumen.cobertura.map((c) => {
@@ -284,13 +284,13 @@ export function TableroModuloTab({ repo, empresaClave, puedeEscribir = true }: {
           </div>
         )}
 
-        {/* Editar el checklist por centro */}
+        {/* Editar el checklist por planta / alianza */}
         {puedeEscribir && centros.length > 0 && (
           <div style={{ marginTop: '.75rem', borderTop: '1px solid var(--border)', paddingTop: '.6rem' }}>
-            <div style={{ fontWeight: 600, fontSize: '.82rem', marginBottom: '.4rem' }}>Documentos requeridos del centro</div>
+            <div style={{ fontWeight: 600, fontSize: '.82rem', marginBottom: '.4rem' }}>Documentos requeridos de la planta / alianza</div>
             <div style={{ display: 'flex', gap: '.4rem', flexWrap: 'wrap', alignItems: 'center' }}>
               <select className="input input-sm" value={centroSel} onChange={(e) => setCentroSel(e.target.value)} disabled={ocupado}>
-                <option value="">Elige el centro…</option>
+                <option value="">Elige la planta / alianza…</option>
                 {centros.map((c) => <option key={c.id} value={c.id}>{c.nombre}</option>)}
               </select>
               <select className="input input-sm" value={tipoSel} onChange={(e) => setTipoSel(e.target.value as TipoDocumento)} disabled={ocupado}>

@@ -1,5 +1,5 @@
 /* ============================================================
-   Golden Touch · Administración · Diálogo de Reporte Dinámico y Exportación
+   La Cantera · Administración · Diálogo de Reporte Dinámico y Exportación
    (04/11/2026)
 
    Modal interactivo moldeable con el estándar de oro del sistema:

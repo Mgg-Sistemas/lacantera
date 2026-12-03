@@ -147,6 +147,13 @@
   height: 32px;
 }
 
+.btn-xs {
+  padding: 0.2rem 0.5rem;
+  font-size: 0.72rem;
+  height: 26px;
+  border-radius: 4px;
+}
+
 .btn-icon {
   padding: 0.4rem;
   width: 32px;
@@ -167,8 +174,15 @@
   color: var(--adm-text);
   font-family: inherit;
   font-size: 0.875rem;
-  height: 36px;
+  min-height: 36px;
   transition: border-color 0.15s, box-shadow 0.15s;
+}
+
+.input-sm, .select-sm {
+  padding: 0.3rem 0.55rem;
+  font-size: 0.8rem;
+  min-height: 32px;
+  height: auto;
 }
 
 textarea.input {
@@ -266,14 +280,16 @@ textarea.input {
   color: var(--adm-text);
 }
 
-.adm-badge {
+.adm-badge, .badge {
   display: inline-flex;
   align-items: center;
+  gap: 0.25rem;
   padding: 0.15rem 0.55rem;
   border-radius: 999px;
   font-size: 0.72rem;
   font-weight: 700;
   letter-spacing: 0.02em;
+  border: 1px solid transparent;
 }
 
 .adm-badge.activo, .adm-badge.pago-pagado {
@@ -514,7 +530,7 @@ textarea.input {
 }
 
 /* ============================================================
-   Avisos, Mensajes Vacíos y Modales de GT
+   Avisos, Mensajes Vacíos y Modales de La Cantera
    ============================================================ */
 .adm-aviso {
   padding: 0.75rem 1rem;
@@ -568,7 +584,7 @@ textarea.input {
   opacity: 0.85;
 }
 
-/* Modales de GT (Modal.tsx de shared/ui) */
+/* Modales de La Cantera (Modal.tsx de shared/ui) */
 .modal-backdrop {
   position: fixed;
   inset: 0;

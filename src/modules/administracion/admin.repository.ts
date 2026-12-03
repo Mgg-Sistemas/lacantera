@@ -1,11 +1,11 @@
 /* ============================================================
-   Golden Touch · Administración (Gastos fijos) · repositorio
+   La Cantera · Administración (Gastos fijos y Permisología) · repositorio
    Formas de persistencia (Empresa, GastoFijo) + CRUD. Los tipos de VALOR
    (Periodicidad, Moneda) son de administracionCalculo.ts (fuente única).
-   Multi-empresa: la lista de empresas es PROPIA del módulo (admin_empresas),
-   separada de RRHH; el gasto enlaza su empresa por `empresa_clave` (text).
+   Multi-empresa: la lista de empresas es PROPIA del módulo (admin_empresas);
+   el gasto enlaza su empresa por `empresa_clave` (text).
    El acceso va detrás de una interfaz `AdminRepo`: la impl Supabase para la
-   app, y una impl demo en memoria (demo/) para local sin base (D27).
+   app, y una impl demo en memoria (demo/) para local sin base.
    camelCase en el dominio; mapeo snake_case en el límite del repo.
    ============================================================ */
 import { supabase } from '@/shared/lib/supabase';
@@ -24,7 +24,7 @@ export type EstadoGastoFijo = 'activo' | 'suspendido';
 /** Empresa propia de Administración (tabla `admin_empresas`). */
 export interface Empresa {
   id: string;
-  /** Código corto estable y único ('GT', 'MTO'…): el enlace del gasto. */
+  /** Código corto estable y único ('MITS', 'MTO'…): el enlace del gasto. */
   clave: string;
   /** Razón social. */
   nombre: string;
@@ -73,9 +73,7 @@ const PALABRAS_DEPARTAMENTO: Record<string, string> = {
   almacen: 'Almacén',
   ventas: 'Ventas',
   rrhh: 'Recursos Humanos',
-  mgg: 'MGG',
-  gt: 'GT',
-  gl: 'GL',
+  mits: 'MITS',
   ca: 'C.A.',
   sa: 'S.A.',
 };
@@ -152,7 +150,7 @@ export function resolverActorVisible(
         .filter(Boolean)
         .map((w) => {
           const up = w.toUpperCase();
-          if (up === 'GT' || up === 'MGG' || up === 'GL' || up === 'CA' || up === 'SA') return up;
+          if (up === 'MITS' || up === 'CA' || up === 'SA') return up;
           const low = w.toLowerCase();
           if (PALABRAS_DEPARTAMENTO[low]) return PALABRAS_DEPARTAMENTO[low];
           return w.charAt(0).toUpperCase() + w.slice(1).toLowerCase();
@@ -232,6 +230,7 @@ export interface Gestion {
   /** Fase 3 (aditivos): prioridad del analista y aviso configurable. */
   prioridad?: Prioridad | null;
   avisoDias?: number | null;
+  createdAt?: string | null;
 }
 export type GestionInput = Omit<Gestion, 'id'>;
 
@@ -407,7 +406,7 @@ export const CARPETAS_DOCUMENTOS: InfoCarpetaDoc[] = [
   { id: 'laboral_parafiscal', icon: '⚖️', label: 'Laboral y Parafiscales', descripcion: 'Mintras, Inces, IVSS, FAOV y solvencias laborales', centroAcopioId: null, responsable: null },
   { id: 'legal_constitutivo', icon: '📜', label: 'Legal y Estatutario', descripcion: 'Carta / Acta Constitutiva, Asambleas y RIF', centroAcopioId: null, responsable: null },
   { id: 'socios_representantes', icon: '👥', label: 'Socios y Representantes', descripcion: 'Cédulas, RIFs y fichas de N socios', centroAcopioId: null, responsable: null },
-  { id: 'tributario_fiscal', icon: '🏛️', label: 'Tributario y Municipal', descripcion: 'Patentes de Industria y Comercio, SENIAT y solvencias', centroAcopioId: null, responsable: null },
+  { id: 'tributario_fiscal', icon: '🏛️', label: 'Tributario y Municipal', descripcion: 'ISLR, IVA, IGTF, ISAE, Patentes, SENIAT y solvencias', centroAcopioId: null, responsable: null },
   { id: 'contratos_servicios', icon: '📑', label: 'Contratos y Acuerdos', descripcion: 'Convenios, arrendamientos y acuerdos operativos', centroAcopioId: null, responsable: null },
   { id: 'otros', icon: '📁', label: 'Otros Archivos', descripcion: 'Documentación general y respaldos', centroAcopioId: null, responsable: null },
 ];
@@ -422,44 +421,100 @@ export const ETIQUETA_CARPETA: Record<string, string> = {
   otros: 'Otros Archivos',
 };
 
-/** Tipo de papel legal, permiso minero o solvencia. */
+/** Tipo de papel legal, permiso minero, contrato o solvencia parafiscal. */
 export type TipoDocumento =
   | 'rupdae'
   | 'ragda'
+  | 'rum'
+  | 'guia_movilizacion'
   | 'mintras'
+  | 'mintras_declaracion'
+  | 'mintras_pago'
+  | 'mintras_solvencia'
   | 'inces'
+  | 'inces_declaracion'
+  | 'inces_pago'
+  | 'inces_solvencia'
   | 'ivss'
+  | 'ivss_planilla'
+  | 'ivss_pago'
+  | 'ivss_solvencia'
   | 'faov'
+  | 'faov_planilla'
+  | 'faov_pago'
+  | 'faov_solvencia'
+  | 'inpsasel'
   | 'acta_constitutiva'
   | 'acta_modificacion'
+  | 'publicacion_mercantil'
+  | 'registro_mercantil'
+  | 'poder_legal'
   | 'rif'
   | 'cedula'
   | 'cedula_socio'
   | 'rif_socio'
+  | 'islr'
+  | 'iva'
+  | 'igtf'
+  | 'isae'
+  | 'comprobante_retencion'
+  | 'solvencia_fiscal'
   | 'patente_municipal'
+  | 'licencia_actividades_economicas'
   | 'solvencia_municipal'
   | 'permiso_ambiental'
   | 'permiso_minero'
+  | 'contrato_arrendamiento'
+  | 'alianza_estrategica'
+  | 'contrato_servicio'
   | 'otro';
 
 export const TIPO_DOCUMENTO_LABEL: Record<TipoDocumento, string> = {
   rupdae: 'RUPDAE (Actividades Económicas)',
   ragda: 'RAGDA (Degradación Ambiental)',
-  mintras: 'MINTRAS (Ministerio del Trabajo)',
+  rum: 'RUM (Registro Único Minero · 3 años)',
+  guia_movilizacion: 'Guía de Movilización / Circulación Minera',
+  mintras: 'MINTRAS / RNET (Registro Laboral)',
+  mintras_declaracion: 'MINTRAS / RNET · Declaración (Trimestral)',
+  mintras_pago: 'MINTRAS / RNET · Pago (Trimestral)',
+  mintras_solvencia: 'MINTRAS / RNET · Solvencia (Trimestral)',
   inces: 'INCES (Solvencia / Certificado)',
-  ivss: 'IVSS (Seguro Social)',
-  faov: 'FAOV / BANAVIH (Vivienda)',
+  inces_declaracion: 'INCES · Declaración (Trimestral)',
+  inces_pago: 'INCES · Pagos (Trimestral)',
+  inces_solvencia: 'INCES · Solvencia (Trimestral)',
+  ivss: 'IVSS (Seguro Social · Trimestral)',
+  ivss_planilla: 'IVSS · Planilla (Trimestral)',
+  ivss_pago: 'IVSS · Pago (Trimestral)',
+  ivss_solvencia: 'IVSS · Solvencia (Trimestral)',
+  faov: 'BANAVIH / FAOV (Vivienda · Mensual)',
+  faov_planilla: 'BANAVIH / FAOV · Planilla (Mensual)',
+  faov_pago: 'BANAVIH / FAOV · Pago (Mensual)',
+  faov_solvencia: 'BANAVIH / FAOV · Solvencia (Mensual)',
+  inpsasel: 'INPSASEL / LOPCIMAT (Seguridad Laboral)',
   acta_constitutiva: 'Acta / Carta Constitutiva',
   acta_modificacion: 'Acta de Asamblea / Modificación',
+  publicacion_mercantil: 'Publicaciones Mercantiles',
+  registro_mercantil: 'Registro Mercantil / SAREN (Expediente)',
+  poder_legal: 'Poder Notariado / Representación Legal',
   rif: 'RIF Jurídico',
   cedula: 'Cédula del Representante',
   cedula_socio: 'Cédula de Identidad (Socio)',
   rif_socio: 'RIF Personal (Socio)',
+  islr: 'ISLR · Impuesto Sobre la Renta',
+  iva: 'IVA · Impuesto al Valor Agregado',
+  igtf: 'IGTF · Grandes Transacciones Financieras',
+  isae: 'ISAE · Impuesto Actividades Económicas (Municipal)',
+  comprobante_retencion: 'Comprobantes de Retención (IVA / ISLR / ISAE)',
+  solvencia_fiscal: 'Solvencia Tributaria / SENIAT / Timbre Fiscal',
   patente_municipal: 'Patente de Industria y Comercio',
+  licencia_actividades_economicas: 'Licencia de Actividades Económicas (3 años)',
   solvencia_municipal: 'Solvencia Municipal',
   permiso_ambiental: 'Permiso Ambiental / MINEC',
   permiso_minero: 'Permiso / Concesión Minera',
-  otro: 'Otro Documento',
+  contrato_arrendamiento: 'Contrato de Arrendamiento',
+  alianza_estrategica: 'Alianza Estratégica',
+  contrato_servicio: 'Contrato de Servicio / Suministro / Convenio',
+  otro: 'Otros Documentos',
 };
 
 /** Registro individual de historial ligero de cambios / auditoría por documento. */
@@ -571,22 +626,123 @@ export function limpiarNombreArchivo(nombreArchivo: string): string {
 
 /** Infiere automáticamente carpeta y tipo de documento a partir del nombre del archivo. */
 export function inferirCarpetaYTipo(nombreArchivo: string): { carpeta: CarpetaDocumento; tipo: TipoDocumento } {
-  const s = nombreArchivo.toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g, '');
+  // Normaliza minúsculas, tildes y siglas separadas por puntos (p. ej. "R.I.F." -> "rif", "C.I." -> "ci")
+  const sinTildes = nombreArchivo.toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '');
+  const s = sinTildes
+    .replace(/\br\.?\s*i\.?\s*f\.?\b/g, 'rif')
+    .replace(/\bc\.?\s*i\.?\b/g, 'ci')
+    .replace(/\bi\.?\s*v\.?\s*a\.?\b/g, 'iva')
+    .replace(/\bi\.?\s*s\.?\s*l\.?\s*r\.?\b/g, 'islr')
+    .replace(/\bi\.?\s*g\.?\s*t\.?\s*f\.?\b/g, 'igtf')
+    .replace(/\bi\.?\s*s\.?\s*a\.?\s*e\.?\b/g, 'isae')
+    .replace(/\br\.?\s*u\.?\s*m\.?\b/g, 'rum')
+    .replace(/\br\.?\s*u\.?\s*p\.?\s*d\.?\s*a\.?\s*e\.?\b/g, 'rupdae')
+    .replace(/\bi\.?\s*v\.?\s*s\.?\s*s\.?\b/g, 'ivss')
+    .replace(/\bi\.?\s*n\.?\s*c\.?\s*e\.?\s*s\.?\b/g, 'inces')
+    .replace(/\bf\.?\s*a\.?\s*o\.?\s*v\.?\b/g, 'faov');
+  const tieneToken = (patron: string) => new RegExp(`(?:^|[^a-z0-9])(?:${patron})(?:[^a-z0-9]|$)`, 'i').test(s);
+  const esDeclaracion = /declar|(?:^|[^a-z0-9])decl(?:[^a-z0-9]|$)|autoliquid/i.test(s);
+  const esPlanilla = /planill|forma/i.test(s);
+  const esPago = /pago|pagos|aport|comprob|recib|depos|transf|voucher/i.test(s);
+  const esSolvencia = /solv|certif|constanc/i.test(s);
+
   if (/rupdae/i.test(s)) return { carpeta: 'permisos_mineros', tipo: 'rupdae' };
-  if (/ra[cg]da/i.test(s)) return { carpeta: 'permisos_mineros', tipo: 'ragda' };
-  if (/miner|concesion|minec|ambient|senafim|rum/i.test(s)) return { carpeta: 'permisos_mineros', tipo: 'permiso_minero' };
-  if (/mintra/i.test(s)) return { carpeta: 'laboral_parafiscal', tipo: 'mintras' };
-  if (/inces/i.test(s)) return { carpeta: 'laboral_parafiscal', tipo: 'inces' };
-  if (/ivss|seguro/i.test(s)) return { carpeta: 'laboral_parafiscal', tipo: 'ivss' };
-  if (/faov|banavih|habitat/i.test(s)) return { carpeta: 'laboral_parafiscal', tipo: 'faov' };
-  if (/carta.*const|acta.*const/i.test(s)) return { carpeta: 'legal_constitutivo', tipo: 'acta_constitutiva' };
-  if (/asamble|modific/i.test(s)) return { carpeta: 'legal_constitutivo', tipo: 'acta_modificacion' };
-  if (/rif.*socio|rif.*personal/i.test(s)) return { carpeta: 'socios_representantes', tipo: 'rif_socio' };
-  if (/rif/i.test(s)) return { carpeta: 'legal_constitutivo', tipo: 'rif' };
-  if (/socio|accionista|cedula/i.test(s)) return { carpeta: 'socios_representantes', tipo: 'cedula_socio' };
-  if (/patente|alcald|municip|actividad.*econom/i.test(s)) return { carpeta: 'tributario_fiscal', tipo: 'patente_municipal' };
-  if (/bombero/i.test(s)) return { carpeta: 'tributario_fiscal', tipo: 'solvencia_municipal' };
-  if (/contrat|arrendam|propuesta/i.test(s)) return { carpeta: 'contratos_servicios', tipo: 'otro' };
+  if (/ra[cg]da|rasda/i.test(s)) return { carpeta: 'permisos_mineros', tipo: 'ragda' };
+  if (tieneToken('rum') || /registro.*unico.*minero/i.test(s)) return { carpeta: 'permisos_mineros', tipo: 'rum' };
+  if (/guia.*moviliz|moviliz.*miner|guia.*circulac|guia.*miner/i.test(s)) return { carpeta: 'permisos_mineros', tipo: 'guia_movilizacion' };
+
+  if (/mintra|rnet/i.test(s) || tieneToken('nil') || /(?:solvenc|certific|registr).*laboral/i.test(s)) {
+    if (esDeclaracion) return { carpeta: 'laboral_parafiscal', tipo: 'mintras_declaracion' };
+    if (esPago) return { carpeta: 'laboral_parafiscal', tipo: 'mintras_pago' };
+    if (esSolvencia) return { carpeta: 'laboral_parafiscal', tipo: 'mintras_solvencia' };
+    return { carpeta: 'laboral_parafiscal', tipo: 'mintras' };
+  }
+  if (/inces/i.test(s)) {
+    if (esDeclaracion) return { carpeta: 'laboral_parafiscal', tipo: 'inces_declaracion' };
+    if (esPago) return { carpeta: 'laboral_parafiscal', tipo: 'inces_pago' };
+    if (esSolvencia) return { carpeta: 'laboral_parafiscal', tipo: 'inces_solvencia' };
+    return { carpeta: 'laboral_parafiscal', tipo: 'inces' };
+  }
+  if (/ivss|seguro.*social|tiuna/i.test(s)) {
+    if (esPlanilla) return { carpeta: 'laboral_parafiscal', tipo: 'ivss_planilla' };
+    if (esPago) return { carpeta: 'laboral_parafiscal', tipo: 'ivss_pago' };
+    if (esSolvencia) return { carpeta: 'laboral_parafiscal', tipo: 'ivss_solvencia' };
+    return { carpeta: 'laboral_parafiscal', tipo: 'ivss' };
+  }
+  if (/faov|banavih|habitat/i.test(s)) {
+    if (esPlanilla) return { carpeta: 'laboral_parafiscal', tipo: 'faov_planilla' };
+    if (esPago) return { carpeta: 'laboral_parafiscal', tipo: 'faov_pago' };
+    if (esSolvencia) return { carpeta: 'laboral_parafiscal', tipo: 'faov_solvencia' };
+    return { carpeta: 'laboral_parafiscal', tipo: 'faov' };
+  }
+  if (/inpsasel|lopcymat|comite.*seguridad.*laboral/i.test(s)) {
+    return { carpeta: 'laboral_parafiscal', tipo: 'inpsasel' };
+  }
+
+  // Comprobantes de retención (IVA/ISLR/ISAE) antes de los impuestos puros
+  if (/comprobante.*retenc|retenci(?:on|ones)|(?:^|[^a-z0-9])arc(?:[^a-z0-9]|$)/i.test(s)) {
+    return { carpeta: 'tributario_fiscal', tipo: 'comprobante_retencion' };
+  }
+
+  // Impuestos y tributos nacionales / municipales → Tributario y Municipal ('tributario_fiscal')
+  if (
+    tieneToken('islr|dpj|dpn|ari|ar[-_]?i')
+    || /impuesto.*(?:sobre.*la.*)?renta|sobre.*la.*renta|forma.*(?:99026|99035)/i.test(s)
+  ) {
+    return { carpeta: 'tributario_fiscal', tipo: 'islr' };
+  }
+  if (
+    tieneToken('iva')
+    || /impuesto.*(?:al.*)?valor.*agregado|valor.*agregado|libro.*(?:compra|venta)|forma.*(?:99030|30)/i.test(s)
+  ) {
+    return { carpeta: 'tributario_fiscal', tipo: 'iva' };
+  }
+  if (tieneToken('igtf') || /grandes.*transacci|transacci.*financ/i.test(s)) {
+    return { carpeta: 'tributario_fiscal', tipo: 'igtf' };
+  }
+  if (/licencia.*activ.*econom|activ.*econom.*licencia|licencia.*funcion/i.test(s)) {
+    return { carpeta: 'tributario_fiscal', tipo: 'licencia_actividades_economicas' };
+  }
+  if (
+    tieneToken('isae')
+    || /impuesto.*actividades.*econom|hacienda.*municipal|(?:impuesto|declaraci|planilla|pago).*municipal/i.test(s)
+  ) {
+    return { carpeta: 'tributario_fiscal', tipo: 'isae' };
+  }
+
+  // Legal y Socios (verificar RIF y Cédula del representante antes de poder / SENIAT genérico)
+  if (/publicaci.*mercantil|mercantil.*publicaci|gaceta.*mercantil|publicaci(?:on|ones)/i.test(s)) {
+    return { carpeta: 'legal_constitutivo', tipo: 'publicacion_mercantil' };
+  }
+  if (/carta.*const|acta.*const|documento.*const/i.test(s)) return { carpeta: 'legal_constitutivo', tipo: 'acta_constitutiva' };
+  if (/asamble|modific|reforma.*estatut|aumento.*capital/i.test(s)) return { carpeta: 'legal_constitutivo', tipo: 'acta_modificacion' };
+  if (/registro.*mercantil|saren|planilla.*mercantil/i.test(s)) return { carpeta: 'legal_constitutivo', tipo: 'registro_mercantil' };
+  if (/rif.*(?:socio|personal|accionista)/i.test(s)) return { carpeta: 'socios_representantes', tipo: 'rif_socio' };
+  if (tieneToken('rif')) return { carpeta: 'legal_constitutivo', tipo: 'rif' };
+  if (/(?:cedula|c\.?i\.?).*repres|repres.*(?:cedula|c\.?i\.?)/i.test(s)) return { carpeta: 'socios_representantes', tipo: 'cedula' };
+  if (/poder|notariad|representacion.*legal/i.test(s)) return { carpeta: 'legal_constitutivo', tipo: 'poder_legal' };
+  if (/cedula/i.test(s) || tieneToken('ci')) return { carpeta: 'socios_representantes', tipo: 'cedula_socio' };
+
+  // Resto de Tributario y Municipal (patentes, solvencias municipales, SENIAT, timbre fiscal, estadal, impuestos generales)
+  if (/solvencia.*(?:municip|alcald|aseo|inmuebl|catastr)|bombero|aseo.*urbano/i.test(s)) {
+    return { carpeta: 'tributario_fiscal', tipo: 'solvencia_municipal' };
+  }
+  if (/patente|alcald|municip|actividad.*econom|derecho.*frente/i.test(s)) {
+    return { carpeta: 'tributario_fiscal', tipo: 'patente_municipal' };
+  }
+  if (
+    tieneToken('seniat|locti|fona')
+    || /timbre.*fiscal|impuesto|tributo|fisco|fiscal|estadal|contribuyente.*especial|solvencia.*tribut/i.test(s)
+  ) {
+    return { carpeta: 'tributario_fiscal', tipo: 'solvencia_fiscal' };
+  }
+
+  if (/alianza/i.test(s)) return { carpeta: 'contratos_servicios', tipo: 'alianza_estrategica' };
+  if (/arrendam|alquiler|canon/i.test(s)) return { carpeta: 'contratos_servicios', tipo: 'contrato_arrendamiento' };
+  if (/contrat|propuesta|convenio|acuerdo|suministr/i.test(s)) return { carpeta: 'contratos_servicios', tipo: 'contrato_servicio' };
+  if (/socio|accionista/i.test(s)) return { carpeta: 'socios_representantes', tipo: 'cedula_socio' };
+  if (/ambient|minec/i.test(s)) return { carpeta: 'permisos_mineros', tipo: 'permiso_ambiental' };
+  if (/permiso.*min|minera(?!l)|minero|concesion|senafim/i.test(s)) return { carpeta: 'permisos_mineros', tipo: 'permiso_minero' };
   return { carpeta: 'otros', tipo: 'otro' };
 }
 
@@ -719,7 +875,7 @@ interface RowEmpresa {
   logo_path: string | null; activa: boolean | null; orden: number | null;
 }
 interface RowGasto {
-  id: string; empresa_clave: string; concepto: string; proveedor_id: string | null; proveedor_nombre: string | null;
+  id: string; empresa_clave: string; concepto: string; proveedor_id: string | number | null; proveedor_nombre: string | null;
   categoria_gasto_id: string | null; monto: number | string; moneda: string; tasa_ref: number | string | null;
   periodicidad: string; dia_vencimiento: number | null; vigente_desde: string; estado: string;
   centro_acopio_id?: string | null; responsable?: string | null; created_at?: string | null;
@@ -747,7 +903,7 @@ function deEmpresa(e: Partial<EmpresaInput>): Record<string, unknown> {
 function aGasto(r: RowGasto): GastoFijo {
   return {
     id: r.id, empresaClave: r.empresa_clave, concepto: r.concepto,
-    proveedorId: r.proveedor_id ?? null, proveedorNombre: r.proveedor_nombre ?? null,
+    proveedorId: r.proveedor_id == null ? null : String(r.proveedor_id), proveedorNombre: r.proveedor_nombre ?? null,
     categoriaGastoId: r.categoria_gasto_id ?? null, monto: num(r.monto), moneda: r.moneda as Moneda,
     tasaRef: r.tasa_ref == null ? null : num(r.tasa_ref), periodicidad: r.periodicidad as Periodicidad,
     diaVencimiento: r.dia_vencimiento ?? null, vigenteDesde: (r.vigente_desde ?? '').slice(0, 10),
@@ -761,7 +917,10 @@ function deGasto(g: Partial<GastoFijoInput>): Record<string, unknown> {
   const o: Record<string, unknown> = {};
   if (g.empresaClave !== undefined) o.empresa_clave = g.empresaClave;
   if (g.concepto !== undefined) o.concepto = g.concepto;
-  if (g.proveedorId !== undefined) o.proveedor_id = g.proveedorId;
+  if (g.proveedorId !== undefined) {
+    const pid = g.proveedorId == null || g.proveedorId === '' ? null : Number(g.proveedorId);
+    o.proveedor_id = pid != null && Number.isInteger(pid) && pid > 0 ? pid : null;
+  }
   if (g.proveedorNombre !== undefined) o.proveedor_nombre = g.proveedorNombre;
   if (g.categoriaGastoId !== undefined) o.categoria_gasto_id = g.categoriaGastoId;
   if (g.monto !== undefined) o.monto = g.monto;
@@ -779,7 +938,7 @@ function deGasto(g: Partial<GastoFijoInput>): Record<string, unknown> {
 interface RowMov {
   id: string; empresa_clave: string; gasto_fijo_id: string | null; concepto: string; proveedor_nombre: string | null;
   categoria_gasto_id: string | null; periodo: string; fecha: string; monto: number | string; moneda: string;
-  tasa_ref: number | string | null; estado_pago: string; origen: string; servicio_directo_id: string | null; created_at?: string | null;
+  tasa_ref: number | string | null; estado_pago: string; origen: string; servicio_directo_id: string | number | null; created_at?: string | null;
   prioridad?: string | null; aviso_dias?: number | null;
 }
 function aMov(r: RowMov): Movimiento {
@@ -788,7 +947,7 @@ function aMov(r: RowMov): Movimiento {
     proveedorNombre: r.proveedor_nombre ?? null, categoriaGastoId: r.categoria_gasto_id ?? null,
     periodo: r.periodo, fecha: (r.fecha ?? '').slice(0, 10), monto: num(r.monto), moneda: r.moneda as Moneda,
     tasaRef: r.tasa_ref == null ? null : num(r.tasa_ref), estadoPago: (r.estado_pago as EstadoPago) ?? 'pendiente',
-    origen: (r.origen as OrigenMovimiento) ?? 'manual', servicioDirectoId: r.servicio_directo_id ?? null,
+    origen: (r.origen as OrigenMovimiento) ?? 'manual', servicioDirectoId: r.servicio_directo_id == null ? null : String(r.servicio_directo_id),
     prioridad: (r.prioridad as Prioridad) ?? null, avisoDias: r.aviso_dias ?? null, createdAt: r.created_at ?? null,
   };
 }
@@ -806,7 +965,10 @@ function deMov(m: Partial<MovimientoInput>): Record<string, unknown> {
   if (m.tasaRef !== undefined) o.tasa_ref = m.tasaRef;
   if (m.estadoPago !== undefined) o.estado_pago = m.estadoPago;
   if (m.origen !== undefined) o.origen = m.origen;
-  if (m.servicioDirectoId !== undefined) o.servicio_directo_id = m.servicioDirectoId;
+  if (m.servicioDirectoId !== undefined) {
+    const sdid = m.servicioDirectoId == null || m.servicioDirectoId === '' ? null : Number(m.servicioDirectoId);
+    o.servicio_directo_id = sdid != null && Number.isInteger(sdid) && sdid > 0 ? sdid : null;
+  }
   if (m.prioridad !== undefined) o.prioridad = m.prioridad;
   if (m.avisoDias !== undefined) o.aviso_dias = m.avisoDias;
   return o;
@@ -861,7 +1023,7 @@ interface RowGestion {
   centro_acopio_id: string | null; documento_id: string | null; concepto: string;
   costo_total: number | string | null; moneda: string | null; tasa_ref: number | string | null;
   fecha: string; fecha_pactada: string | null; estado: string | null; nota_acuerdo: string | null;
-  prioridad?: string | null; aviso_dias?: number | null;
+  prioridad?: string | null; aviso_dias?: number | null; created_at?: string | null;
 }
 function aGestion(r: RowGestion): Gestion {
   return {
@@ -877,6 +1039,7 @@ function aGestion(r: RowGestion): Gestion {
     notaAcuerdo: r.nota_acuerdo ?? null,
     prioridad: (r.prioridad as Prioridad) ?? null,
     avisoDias: r.aviso_dias ?? null,
+    createdAt: r.created_at ?? null,
   };
 }
 function deGestion(g: Partial<GestionInput>): Record<string, unknown> {
@@ -901,14 +1064,14 @@ function deGestion(g: Partial<GestionInput>): Record<string, unknown> {
 interface RowEnvio {
   id: string; gestion_id: string; empresa_clave: string; monto: number | string | null;
   moneda: string | null; fecha_envio: string; estado: string | null;
-  servicio_directo_id: string | null; enviado_por: string | null; pagado_en: string | null;
+  servicio_directo_id: string | number | null; enviado_por: string | null; pagado_en: string | null;
 }
 function aEnvio(r: RowEnvio): EnvioTesoreria {
   return {
     id: r.id, gestionId: r.gestion_id, empresaClave: r.empresa_clave,
     monto: r.monto == null ? 0 : num(r.monto), moneda: r.moneda === 'Bs' ? 'Bs' : 'USD',
     fechaEnvio: r.fecha_envio, estado: (r.estado as EnvioTesoreria['estado']) || 'enviado',
-    servicioDirectoId: r.servicio_directo_id ?? null, enviadoPor: r.enviado_por ?? null,
+    servicioDirectoId: r.servicio_directo_id == null ? null : String(r.servicio_directo_id), enviadoPor: r.enviado_por ?? null,
     pagadoEn: r.pagado_en ?? null,
   };
 }
@@ -1103,7 +1266,21 @@ async function obtenerActorActual(actorPropuesto?: string): Promise<string> {
   return actorPropuesto?.trim() || 'Administrador';
 }
 
-/** Impl contra Supabase (la app real). Las tablas las crea BD (SQL en borrador). */
+/** Marca `empresa_clave` en `public.compras_servicios_directos` vía RPC segura (no-op si aún no existe el puente). */
+async function marcarEmpresaServicioDirecto(sdId: string | number, empresaClave: string): Promise<void> {
+  const idNum = Number(sdId);
+  if (!Number.isInteger(idNum) || idNum <= 0) return;
+  try {
+    await supabase.rpc('admin_marcar_empresa_servicio_directo', {
+      p_id: idNum,
+      p_empresa_clave: empresaClave,
+    });
+  } catch {
+    /* si el script 02 de puente aún no se aplica, el vínculo queda en admin_* */
+  }
+}
+
+/** Impl contra Supabase (la app real). Las tablas las crea BD (scripts en `supabase/sql/administracion/`). */
 export function crearRepoSupabase(): AdminRepo {
   return {
     async listEmpresas() {
@@ -1270,23 +1447,30 @@ export function crearRepoSupabase(): AdminRepo {
       const disponible = disponibleParaEnviar(gestion, enviosActuales);
       if (monto > disponible + 0.01) throw new Error(`El envío (${monto}) supera lo disponible para enviar de la gestión (${disponible}); ya hay envíos comprometidos.`);
       const actor = input.actor ?? (await supabase.auth.getUser()).data.user?.email ?? 'sistema';
-      // 1) Crea el servicio directo y lo deja "Por pagar" (flujo estándar de Tesorería).
+      // 1) Crea el servicio directo y lo deja "Por pagar" (flujo estándar de Compras / Tesorería).
       const nota = notaAgrupacion(input.profesionalNombre, gestion.concepto, gestion.empresaClave);
       const sd = await crearServicioDirecto({
-        lineas: [{ descripcion: nota, cantidad: 1 }],
-        moneda: gestion.moneda, actor, actorName: input.actorName ?? null,
+        lineas: [{ descripcion: nota, cantidad: 1, categoria: 'HONORARIOS ADMINISTRACIÓN' }],
+        moneda: gestion.moneda,
+        tasaRef: gestion.tasaRef,
+        actor,
+        actorName: input.actorName ?? null,
       });
       await enviarServicioAPagar({
-        servicio: sd, items: [{ descripcion: nota, cantidad: 1, gasto: monto }],
-        moneda: gestion.moneda, actor, actorName: input.actorName ?? null,
+        servicio: sd,
+        items: [{ descripcion: nota, cantidad: 1, gasto: monto }],
+        moneda: gestion.moneda,
+        tasaRef: gestion.tasaRef,
+        nota,
+        actor,
+        actorName: input.actorName ?? null,
       });
-      // 2) Registra el envío enlazado al servicio directo. Si este insert falla, el
-      //    servicio directo quedaría HUÉRFANO en Tesorería (cuenta por pagar que admin
-      //    no ve). Puente no atómico: compensamos borrando el SD (está 'por_pagar',
-      //    pasa las guardas) antes de propagar el error.
+      await marcarEmpresaServicioDirecto(sd.id, gestion.empresaClave);
+      // 2) Registra el envío enlazado al servicio directo. Si este insert falla,
+      //    compensamos eliminando el servicio directo antes de propagar el error.
       const { data, error } = await supabase.from(T_ENV).insert({
         gestion_id: gestion.id, empresa_clave: gestion.empresaClave, monto, moneda: gestion.moneda,
-        estado: 'enviado', servicio_directo_id: sd.id, enviado_por: actor,
+        estado: 'enviado', servicio_directo_id: Number(sd.id), enviado_por: actor,
       }).select('*').single();
       if (error) {
         try { await eliminarServicioDirecto(sd); } catch { /* best-effort: si no se pudo, queda la deuda conocida */ }
@@ -1298,31 +1482,29 @@ export function crearRepoSupabase(): AdminRepo {
       const { data, error } = await supabase.from(T_ENV).select('*').eq('id', id).single();
       if (error) throw error;
       const envio = aEnvio(data as RowEnvio);
-      // Estado AUTORITATIVO: relee el servicio directo (el estado del envío puede estar
-      // viejo si Tesorería ya pagó y aún no se refrescó).
-      type SdLite = { id: string; estado?: string | null; pagada_at?: string | null };
+      // Estado AUTORITATIVO: relee el servicio directo en `compras_servicios_directos`.
+      type SdLite = { id: number | string; estado?: string | null; pagada_en?: string | null; actualizado_en?: string | null };
       let servicio: SdLite | null = null;
       if (envio.servicioDirectoId) {
-        const { data: sd } = await supabase.from('servicios_directos')
-          .select('id,estado,pagada_at').eq('id', envio.servicioDirectoId).maybeSingle();
+        const { data: sd } = await supabase.from('compras_servicios_directos')
+          .select('id, estado, pagada_en, actualizado_en')
+          .eq('id', Number(envio.servicioDirectoId))
+          .maybeSingle();
         servicio = (sd as SdLite | null) ?? null;
       }
-      const servicioPagado = !!servicio && (servicio.estado === 'finalizada' || !!servicio.pagada_at);
+      const servicioPagado = !!servicio && (servicio.estado === 'finalizada' || !!servicio.pagada_en);
       const motivo = motivoNoReversable(envio, servicioPagado);
       if (motivo) {
-        // Si en realidad ya estaba pagado, reconcilia el envío para que deje de verse como 'enviado'.
         if (servicioPagado && envio.estado !== 'pagado') {
-          await supabase.from(T_ENV).update({ estado: 'pagado', pagado_en: servicio?.pagada_at ?? new Date().toISOString() }).eq('id', id);
+          await supabase.from(T_ENV).update({
+            estado: 'pagado',
+            pagado_en: servicio?.pagada_en ?? servicio?.actualizado_en ?? new Date().toISOString(),
+          }).eq('id', id);
         }
         throw new Error(motivo);
       }
-      // No pagado: borra el servicio directo vía eliminarServicioDirecto (aplica la guarda
-      // de factura registrada y mapea el error de borrado), no con un delete crudo. Nota:
-      // la guarda de "pagado" de esa función usa el estado que acabamos de leer (líneas
-      // arriba); queda una ventana TOCTOU mínima (sin await que ceda a Tesorería) que este
-      // módulo no cierra —es el mismo patrón del resto del flujo de servicios directos.
       if (servicio) {
-        await eliminarServicioDirecto(servicio as unknown as ServicioDirecto);
+        await eliminarServicioDirecto({ id: String(servicio.id) } as ServicioDirecto);
       }
       const { error: eUpd } = await supabase.from(T_ENV).update({ estado: 'reversado' }).eq('id', id);
       if (eUpd) throw eUpd;
@@ -1335,20 +1517,28 @@ export function crearRepoSupabase(): AdminRepo {
       for (const row of (data ?? [])) {
         const envio = aEnvio(row as RowEnvio);
         if (!envio.servicioDirectoId) continue;
-        const { data: sd } = await supabase.from('servicios_directos')
-          .select('estado,pagada_at').eq('id', envio.servicioDirectoId).maybeSingle();
-        const s = sd as { estado?: string; pagada_at?: string | null } | null;
-        if (s && (s.estado === 'finalizada' || s.pagada_at)) {
-          await supabase.from(T_ENV).update({ estado: 'pagado', pagado_en: s.pagada_at ?? new Date().toISOString() }).eq('id', envio.id);
+        const { data: sd } = await supabase.from('compras_servicios_directos')
+          .select('estado, pagada_en, actualizado_en')
+          .eq('id', Number(envio.servicioDirectoId))
+          .maybeSingle();
+        const s = sd as { estado?: string; pagada_en?: string | null; actualizado_en?: string | null } | null;
+        if (s && (s.estado === 'finalizada' || s.pagada_en)) {
+          await supabase.from(T_ENV).update({
+            estado: 'pagado',
+            pagado_en: s.pagada_en ?? s.actualizado_en ?? new Date().toISOString(),
+          }).eq('id', envio.id);
         }
       }
     },
     async urlAdjuntoEnvio(envio) {
       if (!envio.servicioDirectoId) return null;
-      const { data, error } = await supabase.from('servicios_directos')
-        .select('adjunto_path').eq('id', envio.servicioDirectoId).maybeSingle();
+      const { data, error } = await supabase.from('compras_servicios_directos')
+        .select('pago_comprobante_path, facturas')
+        .eq('id', Number(envio.servicioDirectoId))
+        .maybeSingle();
       if (error) return null;
-      const path = (data as { adjunto_path?: string | null } | null)?.adjunto_path ?? null;
+      const row = data as { pago_comprobante_path?: string | null; facturas?: { path?: string }[] | null } | null;
+      const path = row?.pago_comprobante_path || (Array.isArray(row?.facturas) ? row?.facturas[0]?.path : null) || null;
       return path ? urlAdjuntoServicio(path) : null;
     },
     async listResponsabilidades(empresaClave) {
@@ -1497,7 +1687,7 @@ export function crearRepoSupabase(): AdminRepo {
     },
     async listProveedores() {
       const ps = await listProveedoresActivos();
-      return ps.map((p) => ({ id: p.id, nombre: (p as any).razon_social || p.nombre }));
+      return ps.map((p) => ({ id: String(p.id), nombre: p.razon_social || p.nombre }));
     },
     async listMovimientos(empresaClave) {
       let q = supabase.from(T_MOV).select('*').order('fecha', { ascending: false });
@@ -1519,33 +1709,25 @@ export function crearRepoSupabase(): AdminRepo {
       if (error) throw error;
     },
     async anularMovimiento(id) {
-      // 1. Obtener datos del movimiento para desvincular Tesorería si aplica
+      // 1. Obtener datos del movimiento para desvincular Compras / Tesorería si aplica
       const { data: movPre } = await supabase.from(T_MOV).select('*').eq('id', id).maybeSingle();
 
       const { error } = await supabase.from(T_MOV).update({ estado_pago: 'anulado' }).eq('id', id);
       if (error) throw error;
 
-      // 2. Si tenía servicio directo asociado en Tesorería, eliminarlo para que no siga en pendientes por pagar
+      // 2. Si tenía servicio directo asociado en Compras, eliminarlo vía RPC segura
       if (movPre?.servicio_directo_id) {
         try {
-          await supabase.from('servicios_directos').delete().eq('id', movPre.servicio_directo_id);
-        } catch { /* ignorar si ya no existe */ }
-      } else if (movPre?.empresa_clave && movPre?.periodo) {
-        const notaClave = `Gasto fijo · ${movPre.empresa_clave} · ${movPre.periodo}`;
-        try {
-          await supabase.from('servicios_directos').delete()
-            .eq('empresa_clave', movPre.empresa_clave)
-            .eq('estado', 'por_pagar')
-            .ilike('nota', `%${notaClave}%`);
-        } catch { /* ignorar */ }
+          await eliminarServicioDirecto({ id: String(movPre.servicio_directo_id) });
+        } catch { /* ignorar si ya no existe o ya fue pagado */ }
       }
     },
     async borrarMovimiento(id) {
       const { data: movPre } = await supabase.from(T_MOV).select('*').eq('id', id).maybeSingle();
       if (movPre?.servicio_directo_id) {
         try {
-          await supabase.from('servicios_directos').delete().eq('id', movPre.servicio_directo_id);
-        } catch { /* ignorar si ya no existe */ }
+          await eliminarServicioDirecto({ id: String(movPre.servicio_directo_id) });
+        } catch { /* ignorar si ya no existe o ya fue pagado */ }
       }
       try {
         await supabase.from(T_AVISO).delete().eq('origen', 'gasto').eq('origen_id', id);
@@ -1574,16 +1756,8 @@ export function crearRepoSupabase(): AdminRepo {
       const { data: insertadas, error } = await supabase.from(T_MOV).insert(filas).select('*');
       if (error) throw error;
 
-      // ── Fase 3 (BORRADOR · requiere sql/administracion/03_servicios_directos_gasto_fijo.sql
-      //    aplicado — D27 — y revisión de Principal) ──
-      // Materializa cada pendiente como servicio directo «por pagar» en Tesorería, con la
-      // marca empresa_clave/gasto_fijo_id, y lo enlaza de vuelta (servicio_directo_id). Así
-      // Tesorería lo ve/paga con SU permiso, sin tocar las tablas admin_*. Reusa el flujo
-      // estándar del sistema (crearServicioDirecto → enviarServicioAPagar).
-      // Pendiente de afinar antes de activar: rendimiento (hoy ~3-4 llamadas por pendiente),
-      // reintento de los que fallen la materialización, y que la nota use el nombre de la
-      // empresa (no la clave). Mientras la columna no exista, el `update` del marcador es un
-      // no-op silencioso y los pendientes quedan igualmente creados.
+      // Materializa cada pendiente como servicio directo en `compras_servicios_directos`
+      // y lo enlaza de vuelta (servicio_directo_id bigint).
       let enTesoreria = 0;
       try {
         const { data: auth } = await supabase.auth.getUser();
@@ -1592,44 +1766,59 @@ export function crearRepoSupabase(): AdminRepo {
         for (const mov of (insertadas ?? []).map((r) => aMov(r as RowMov))) {
           try {
             const g = mov.gastoFijoId ? gastoPorId.get(mov.gastoFijoId) : undefined;
+            const nota = notaPendiente(mov.empresaClave, mov.periodo);
             const sd = await crearServicioDirecto({
-              lineas: [{ descripcion: mov.concepto, cantidad: 1 }],
+              lineas: [{ descripcion: mov.concepto, cantidad: 1, categoria: 'GASTO FIJO ADMINISTRACIÓN' }],
+              proveedorId: g?.proveedorId ?? null,
               proveedorNombre: g?.proveedorNombre ?? mov.proveedorNombre ?? null,
-              nota: notaPendiente(mov.empresaClave, mov.periodo),
-              moneda: mov.moneda, actor,
+              nota,
+              moneda: mov.moneda,
+              tasaRef: mov.tasaRef ?? g?.tasaRef ?? null,
+              actor,
             });
-            await enviarServicioAPagar({ servicio: sd, items: [{ descripcion: mov.concepto, cantidad: 1, gasto: mov.monto }], moneda: mov.moneda, actor });
-            // Marca la empresa en el pendiente de Tesorería (columna aditiva de BD `02`). El
-            // enlace a la plantilla va en el movimiento (gasto_fijo_id + servicio_directo_id), no aquí.
-            await supabase.from('servicios_directos').update({ empresa_clave: mov.empresaClave }).eq('id', sd.id);
-            await supabase.from(T_MOV).update({ servicio_directo_id: sd.id }).eq('id', mov.id);
+            await enviarServicioAPagar({
+              servicio: sd,
+              items: [{ descripcion: mov.concepto, cantidad: 1, gasto: mov.monto }],
+              moneda: mov.moneda,
+              tasaRef: mov.tasaRef ?? g?.tasaRef ?? null,
+              nota,
+              actor,
+            });
+            await marcarEmpresaServicioDirecto(sd.id, mov.empresaClave);
+            await supabase.from(T_MOV).update({ servicio_directo_id: Number(sd.id) }).eq('id', mov.id);
             enTesoreria += 1;
-          } catch { /* queda creado sin llegar a Tesorería; se envía desde la pantalla */ }
+          } catch { /* queda creado sin llegar a Compras/Tesorería; se envía desde la pantalla */ }
         }
       } catch { /* sin sesión: los pendientes quedan creados y se envían uno a uno */ }
       return { creados: nuevos.length, enTesoreria };
     },
     async enviarMovimientoATesoreria(mov, actor) {
-      if (mov.servicioDirectoId) throw new Error('Este pendiente ya esta en Tesoreria.');
-      if (mov.estadoPago === 'anulado') throw new Error('Un pendiente anulado no se envia.');
+      if (mov.servicioDirectoId) throw new Error('Este pendiente ya está en Tesorería.');
+      if (mov.estadoPago === 'anulado') throw new Error('Un pendiente anulado no se envía.');
       const quien = actor || (await supabase.auth.getUser()).data.user?.email || 'sistema';
+      const nota = notaPendiente(mov.empresaClave, mov.periodo);
       const sd = await crearServicioDirecto({
-        lineas: [{ descripcion: mov.concepto, cantidad: 1 }],
+        lineas: [{ descripcion: mov.concepto, cantidad: 1, categoria: 'GASTO FIJO ADMINISTRACIÓN' }],
         proveedorNombre: mov.proveedorNombre ?? null,
-        nota: notaPendiente(mov.empresaClave, mov.periodo),
-        moneda: mov.moneda, actor: quien,
+        nota,
+        moneda: mov.moneda,
+        tasaRef: mov.tasaRef,
+        actor: quien,
       });
       try {
         await enviarServicioAPagar({
           servicio: sd,
           items: [{ descripcion: mov.concepto, cantidad: 1, gasto: mov.monto }],
-          moneda: mov.moneda, actor: quien,
+          moneda: mov.moneda,
+          tasaRef: mov.tasaRef,
+          nota,
+          actor: quien,
         });
-        await supabase.from('servicios_directos').update({ empresa_clave: mov.empresaClave }).eq('id', sd.id);
-        const { error } = await supabase.from(T_MOV).update({ servicio_directo_id: sd.id }).eq('id', mov.id);
+        await marcarEmpresaServicioDirecto(sd.id, mov.empresaClave);
+        const { error } = await supabase.from(T_MOV).update({ servicio_directo_id: Number(sd.id) }).eq('id', mov.id);
         if (error) throw error;
       } catch (e) {
-        // Si el enlace no se pudo completar, no dejamos un servicio suelto en Tesoreria.
+        // Si el enlace no se pudo completar, no dejamos un servicio suelto en Compras/Tesorería.
         await eliminarServicioDirecto(sd).catch(() => { /* queda para limpieza manual */ });
         throw e;
       }
@@ -1640,22 +1829,27 @@ export function crearRepoSupabase(): AdminRepo {
       const { data, error } = await q;
       if (error) return;
       for (const row of (data ?? [])) {
-        const r = row as { id: string; servicio_directo_id: string | null };
+        const r = row as { id: string; servicio_directo_id: string | number | null };
         if (!r.servicio_directo_id) continue;
-        const { data: sd } = await supabase.from('servicios_directos')
-          .select('estado,pagada_at').eq('id', r.servicio_directo_id).maybeSingle();
-        const x = sd as { estado?: string; pagada_at?: string | null } | null;
-        if (x && (x.estado === 'finalizada' || x.pagada_at)) {
+        const { data: sd } = await supabase.from('compras_servicios_directos')
+          .select('estado, pagada_en')
+          .eq('id', Number(r.servicio_directo_id))
+          .maybeSingle();
+        const x = sd as { estado?: string; pagada_en?: string | null } | null;
+        if (x && (x.estado === 'finalizada' || x.pagada_en)) {
           await supabase.from(T_MOV).update({ estado_pago: 'pagado' }).eq('id', r.id);
         }
       }
     },
     async urlComprobanteMovimiento(mov) {
       if (!mov.servicioDirectoId) return null;
-      const { data, error } = await supabase.from('servicios_directos')
-        .select('adjunto_path').eq('id', mov.servicioDirectoId).maybeSingle();
+      const { data, error } = await supabase.from('compras_servicios_directos')
+        .select('pago_comprobante_path, facturas')
+        .eq('id', Number(mov.servicioDirectoId))
+        .maybeSingle();
       if (error) return null;
-      const path = (data as { adjunto_path?: string | null } | null)?.adjunto_path ?? null;
+      const row = data as { pago_comprobante_path?: string | null; facturas?: { path?: string }[] | null } | null;
+      const path = row?.pago_comprobante_path || (Array.isArray(row?.facturas) ? row?.facturas[0]?.path : null) || null;
       return path ? urlAdjuntoServicio(path) : null;
     },
     async contarMovimientosDeGasto(gastoFijoId) {

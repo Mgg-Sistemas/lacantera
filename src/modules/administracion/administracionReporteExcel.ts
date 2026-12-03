@@ -1,5 +1,5 @@
 /* ============================================================
-   Golden Touch · Administración · Excel del reporte de gastos fijos
+   La Cantera · Administración · Excel del reporte de gastos fijos
    Mismo estándar que los demás reportes: `xlsx-js-style` + vista previa
    (`previewExcel`). Dos hojas: «Resumen» (por categoría y por empresa) y
    «Detalle» (los movimientos). Los montos van como NÚMEROS (se pueden sumar).

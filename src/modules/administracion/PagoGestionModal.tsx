@@ -1,5 +1,5 @@
 /* ============================================================
-   Golden Touch · Administración · Pago atómico de una gestión
+   La Cantera · Administración · Pago atómico de una gestión
    Administración DECIDE y ENVÍA a Tesorería (genera cuenta por pagar);
    no paga. Envíos completo/parcial, reversibles mientras no estén pagados.
    Prórroga/renegociación = editar costo/fecha pactada + nota (no envía).
@@ -21,10 +21,19 @@ const ESTADO_GESTION_LABEL: Record<string, string> = {
   abierta: 'Abierta', parcial: 'Pago parcial', saldada: 'Saldada', anulada: 'Anulada',
 };
 
-export function PagoGestionModal({ repo, gestion, profesionalNombre, puedeEscribir, onClose, onChanged }: {
+export function PagoGestionModal({
+  repo,
+  gestion,
+  profesionalNombre,
+  documentosVinculados = [],
+  puedeEscribir,
+  onClose,
+  onChanged,
+}: {
   repo: AdminRepo;
   gestion: Gestion;
   profesionalNombre: string;
+  documentosVinculados?: { id: string; nombre: string }[];
   puedeEscribir: boolean;
   onClose: () => void;
   onChanged: () => void;
@@ -117,6 +126,20 @@ export function PagoGestionModal({ repo, gestion, profesionalNombre, puedeEscrib
           <div className="adm-kpi oro"><span className="adm-kpi-lbl">Saldo pendiente</span><span className="adm-kpi-num">{n2(saldo)}</span><span className="adm-kpi-sub">{gestion.moneda}</span></div>
           <div className="adm-kpi"><span className="adm-kpi-lbl">Estado</span><span className="adm-kpi-num" style={{ fontSize: '.95rem' }}>{ESTADO_GESTION_LABEL[est] ?? est}</span></div>
         </div>
+
+        {/* Documentos vinculados a esta gestión */}
+        {documentosVinculados.length > 0 && (
+          <div style={{ border: '1px solid var(--border)', borderRadius: 8, padding: '.65rem .75rem', background: 'var(--surface-2)' }}>
+            <div style={{ fontSize: '.78rem', fontWeight: 700, marginBottom: '.35rem' }}>
+              📄 Documentos cubiertos por este honorario ({documentosVinculados.length})
+            </div>
+            <div style={{ display: 'flex', flexWrap: 'wrap', gap: '.3rem' }}>
+              {documentosVinculados.map((d) => (
+                <span key={d.id} className="adm-chip" style={{ fontSize: '.72rem' }}>📄 {d.nombre}</span>
+              ))}
+            </div>
+          </div>
+        )}
 
         {/* Enviar a Tesorería */}
         {puedeEscribir && !anulada && disponible > 0 && (

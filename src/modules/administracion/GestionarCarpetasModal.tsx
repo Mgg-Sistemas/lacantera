@@ -1,5 +1,5 @@
 /* ============================================================
-   Golden Touch · Administración · Modal de Gestión de Carpetas
+   La Cantera · Administración · Modal de Gestión de Carpetas
    (05/11/2026)
 
    Permite a los administradores:
@@ -9,10 +9,12 @@
      4. Eliminar carpetas que no contengan archivos activos.
    ============================================================ */
 
-import { useState, useMemo } from 'react';
+import { useState, useMemo, useEffect } from 'react';
 import { Modal } from '@/shared/ui/Modal';
 import { toast } from '@/shared/ui/Toast';
 import { SearchCreateSelect } from '@/shared/ui/SearchSelect';
+import { listUsuarios } from '@/modules/usuarios/usuarios.repository';
+import type { Usuario } from '@/shared/lib/types';
 import { CARPETAS_DOCUMENTOS, type InfoCarpetaDoc } from './admin.repository';
 import { obtenerListaResponsables, type CentroAcopio } from './administracionCentrosResponsables';
 
@@ -48,9 +50,13 @@ export function GestionarCarpetasModal({
   const [centroAcopioId, setCentroAcopioId] = useState<string>('');
   const [responsable, setResponsable] = useState<string>('');
 
+  const [usuarios, setUsuarios] = useState<Usuario[]>([]);
+  useEffect(() => {
+    listUsuarios().then(setUsuarios).catch(() => setUsuarios([]));
+  }, []);
   const centros = useMemo(() => centrosProp ?? [], [centrosProp]);
   const mapaCentros = useMemo(() => new Map(centros.map((c) => [c.id, c.nombre])), [centros]);
-  const opcionesResponsables = useMemo(() => obtenerListaResponsables(centros, [], [], lista), [centros, lista]);
+  const opcionesResponsables = useMemo(() => obtenerListaResponsables(centros, [], [], lista, usuarios), [centros, lista, usuarios]);
 
   const abrirCrear = () => {
     setEditId(null);
@@ -257,10 +263,10 @@ export function GestionarCarpetasModal({
               ))}
             </div>
 
-            {/* Asociación a Centro de Acopio */}
+            {/* Asociación a Planta / Alianza */}
             <label style={{ display: 'flex', flexDirection: 'column', gap: '.2rem' }}>
               <span className="muted hint" style={{ fontSize: '.7rem' }}>
-                🏭 Centro de Acopio Asociado (opcional):
+                🏭 Planta / Alianza Asociada (opcional):
               </span>
               <select
                 className="select select-sm"
@@ -268,7 +274,7 @@ export function GestionarCarpetasModal({
                 onChange={(e) => setCentroAcopioId(e.target.value)}
                 style={{ fontSize: '.8rem' }}
               >
-                <option value="">🏢 General / Toda la empresa (sin centro asignado)</option>
+                <option value="">🏢 General / Toda la empresa (sin planta o alianza)</option>
                 {centros.map((c) => (
                   <option key={c.id} value={c.id}>
                     🏭 {c.nombre} ({c.empresaClave})
@@ -276,7 +282,7 @@ export function GestionarCarpetasModal({
                 ))}
               </select>
               <span className="muted hint" style={{ fontSize: '.68rem' }}>
-                Los archivos guardados en esta carpeta se contabilizarán bajo la custodia del centro de acopio y su responsable asignado.
+                Los archivos guardados en esta carpeta se contabilizarán bajo la custodia de la planta o alianza y su responsable asignado.
               </span>
             </label>
 

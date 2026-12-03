@@ -1,5 +1,5 @@
 /* ============================================================
-   Golden Touch · Administración · el Tablero (overview del panel)
+   La Cantera · Administración · el Tablero (overview del panel)
    Fila de KPIs + donut por categoría + barras por empresa. Datos puros de
    administracionTablero.ts; gráficos en SVG/CSS (sin librerías). Acento
    dorado del sistema. Estilo en administracion.css (.adm-tablero…).
@@ -8,7 +8,7 @@ import { useMemo } from 'react';
 import type { Empresa, GastoFijo } from './admin.repository';
 import { barrasEmpresa, donutCategoria, filasTablero, kpisTablero } from './administracionTablero';
 
-/** Tasa Bs/USD para los equivalentes (demo). En la app real la pone getTasaHoy(). */
+/** Tasa Bs/USD para los equivalentes (demo). En la app real la pone cargarTasaBcv(). */
 const TASA_DEMO = 40;
 const COLORES = ['var(--gold, #ffd54a)', 'var(--primary, #ff8a00)', 'var(--success, #29c081)', '#5aa9e6', '#c792ea', 'var(--warning, #f5b133)', '#8a94a6'];
 

@@ -1,5 +1,5 @@
 /* ============================================================
-   Golden Touch · Administración · Sección colapsable (acordeón)
+   La Cantera · Administración · Sección colapsable (acordeón)
    Contenedor reutilizable para ordenar Configuración sin abrumar:
    cada sección se abre/cierra; «Categorías» arranca cerrada.
    El estado inicial se calcula con un helper puro (testeable).

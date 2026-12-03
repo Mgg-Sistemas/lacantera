@@ -1,5 +1,5 @@
 /* ============================================================
-   Golden Touch · Administración · pestaña «Agenda»
+   La Cantera · Administración · pestaña «Agenda»
    El tablero de «qué se viene»: junta documentos, gastos/cuentas por pagar
    y gestiones por su fecha de vencimiento, ordenados por urgencia, con
    KPIs (vencidos / por vencer / vigentes) y filtros.

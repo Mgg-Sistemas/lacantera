@@ -1,10 +1,10 @@
 /* ============================================================
-   Golden Touch · Administración · Sección de Auditoría y Trazabilidad
+   La Cantera · Administración · Sección de Auditoría y Trazabilidad
    Consolida todo el historial de cambios, renovaciones, modificaciones
    y auditoría de documentos, empresas y asignaciones.
    ============================================================ */
 
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { useQuien } from '@/shared/lib/directorioUsuarios';
 import { resolverActorVisible, type DocumentoEmpresa, type Empresa } from './admin.repository';
 import { extraerHistorialGlobalDocumentos } from './administracionCentrosResponsables';
@@ -13,6 +13,7 @@ interface Props {
   documentos: DocumentoEmpresa[];
   empresas: Empresa[];
   empresaClave?: string | null;
+  esMultiempresa?: boolean;
 }
 
 const fFechaHora = new Intl.DateTimeFormat('es-VE', {
@@ -24,11 +25,16 @@ export function AuditoriaTab({
   documentos,
   empresas,
   empresaClave,
+  esMultiempresa = true,
 }: Props) {
   const quien = useQuien();
   const [busqueda, setBusqueda] = useState('');
   const [filtroAccion, setFiltroAccion] = useState<string>('todas');
   const [empresaFiltro, setEmpresaFiltro] = useState<string>(empresaClave || 'todas');
+  useEffect(() => {
+    setEmpresaFiltro(empresaClave || 'todas');
+  }, [empresaClave]);
+  void esMultiempresa;
 
   // Filtrar documentos según empresa seleccionada
   const docsEfectivos = useMemo(() => {

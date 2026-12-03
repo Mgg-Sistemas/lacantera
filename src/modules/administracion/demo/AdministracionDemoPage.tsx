@@ -1,5 +1,5 @@
 /* ============================================================
-   Golden Touch · Administración · página de prueba (SOLO LOCAL)
+   La Cantera · Administración · página de prueba (SOLO LOCAL)
    App.tsx la registra con import.meta.env.DEV: la vista con el repo EN
    MEMORIA (empresas y gastos ficticios), sin sesión ni base. Sus
    preferencias van con otro prefijo, para no mezclarse con las reales.

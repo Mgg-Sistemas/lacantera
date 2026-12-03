@@ -1,5 +1,5 @@
 /* ============================================================
-   Golden Touch · Administración · Avisos (builder puro)
+   La Cantera · Administración · Avisos (builder puro)
    Deriva los avisos por_vencer/vencido de la agenda, uno por responsable
    efectivo, SIN duplicar los que ya existen. Los avisos de acuerdo/nota se
    crean a mano (crearAviso), no aquí.

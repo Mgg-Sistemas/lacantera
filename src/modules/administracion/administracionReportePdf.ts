@@ -1,7 +1,7 @@
 /* ============================================================
-   Golden Touch · Administración · PDF del reporte de gastos fijos
+   La Cantera · Administración · PDF del reporte de gastos fijos
    Mismo estándar que Tesorería (ordenesPorPagarPdf): logo + encabezado
-   «GOLDEN TOUCH 1127 C.A.», total en grande, y tablas Por categoría / Por
+   «MINERIA INTERNACIONAL TS, C.A.», total en grande, y tablas Por categoría / Por
    empresa / Detalle. Vista previa (no descarga de una). Todo texto humano
    pasa por `pdfSafe` (las fuentes base de jsPDF no tienen emojis/acentos raros).
    ============================================================ */

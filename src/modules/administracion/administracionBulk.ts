@@ -1,5 +1,5 @@
 /* ============================================================
-   Golden Touch · Administración · carga masiva del histórico (Excel/CSV)
+   La Cantera · Administración · carga masiva del histórico (Excel/CSV)
    Lee el archivo (xlsx/xls o CSV/texto), lo analiza con `analizarGrid`
    (válidas / duplicadas / con error, errores por columna, duplicado en archivo
    y contra la base) — el mismo patrón que la carga de Depósito Mina — y aplica
@@ -82,13 +82,13 @@ export async function descargarPlantillaAdminExcel(empresas: { clave: string; no
 
   // Hoja Instrucciones.
   const instr: string[][] = [
-    ['INSTRUCCIONES · CARGA DEL HISTÓRICO DE GASTOS FIJOS · GOLDEN TOUCH 1127 C.A.'],
+    ['INSTRUCCIONES · CARGA DEL HISTÓRICO DE GASTOS FIJOS · MINERÍA INTERNACIONAL TS, C.A.'],
     [''],
     ['1. ESTRUCTURA'],
     ['• Trabajá sobre la hoja «Movimientos». No renombres las columnas. Una fila por movimiento; los datos arrancan en la fila 2.'],
     [''],
     ['2. COLUMNAS'],
-    ['• empresa (OBLIGATORIA): la clave (p. ej. GT) o la razón social de una empresa registrada. Ver la hoja «Empresas».'],
+    ['• empresa (OBLIGATORIA): la clave (p. ej. MITS) o la razón social de una empresa registrada. Ver la hoja «Empresas».'],
     ['• fecha (OBLIGATORIA): AAAA-MM-DD (2026-10-05) o dd/mm/aaaa (05/10/2026).'],
     ['• concepto (OBLIGATORIO): qué se pagó (Agua, Alquiler, Honorarios…).'],
     ['• monto (OBLIGATORIO): número ≥ 0. Acepta 1.800,00 o 1800.00. Sin letras.'],

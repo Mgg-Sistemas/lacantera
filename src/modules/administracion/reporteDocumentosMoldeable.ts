@@ -1,5 +1,5 @@
 /* ============================================================
-   Golden Touch · Administración · Motor del Reporte Moldeable de Documentos
+   La Cantera · Administración · Motor del Reporte Moldeable de Documentos
    (04/11/2026)
 
    Motor de datos PURO, DETERMINISTA y SÍNCRONO para el reporte dinámico de

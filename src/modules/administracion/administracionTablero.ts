@@ -1,5 +1,5 @@
 /* ============================================================================
-   Golden Touch · Administración · tablero (datos puros)
+   La Cantera · Administración · tablero (datos puros)
    De los gastos fijos arma los KPIs y los datasets de los gráficos del panel.
    Normaliza cada gasto a su equivalente MENSUAL (monto ÷ meses del período) y
    reutiliza administracionCalculo (agruparTotales, proximoVencimiento). Puro.

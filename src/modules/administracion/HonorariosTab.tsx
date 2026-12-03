@@ -1,5 +1,5 @@
 /* ============================================================
-   Golden Touch · Administración · pestaña «Honorarios»
+   La Cantera · Administración · pestaña «Honorarios»
    El «job B» del diseño: estado de cuenta POR PROFESIONAL, para que la
    diferencia con la cuenta del profesional se explique sola. Agrupa las
    gestiones (concepto libre con costo) por profesional, con subtotales por
@@ -13,7 +13,19 @@ import { SearchSelect } from '@/shared/ui/SearchSelect';
 import { SeccionColapsable } from './SeccionColapsable';
 import { PagoGestionModal } from './PagoGestionModal';
 import { agrupaPorProfesional } from './administracionHonorarios';
-import type { AdminRepo, Empresa, EnvioTesoreria, Gestion, OpcionRef, Profesional } from './admin.repository';
+import { cargarTasaBcv } from './administracionTasa';
+import type { TabAdmin } from './administracionPreferencias';
+import type {
+  AdminRepo,
+  CentroAcopio,
+  DocumentoEmpresa,
+  Empresa,
+  EnvioTesoreria,
+  Gestion,
+  OpcionRef,
+  Prioridad,
+  Profesional,
+} from './admin.repository';
 import type { Moneda } from './administracionCalculo';
 
 const n2 = (n: number) => n.toLocaleString('es-VE', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
@@ -22,16 +34,27 @@ const ESTADO_GESTION_LABEL: Record<string, string> = {
 };
 const BADGE_CLASS: Record<string, string> = { saldada: 'activo', anulada: 'suspendido' };
 
-export function HonorariosTab({ repo, empresaClave, empresas, puedeEscribir = true }: {
+export function HonorariosTab({
+  repo,
+  empresaClave,
+  empresas,
+  puedeEscribir = true,
+  esMultiempresa = true,
+  onIrTab,
+}: {
   repo: AdminRepo;
   empresaClave: string | null;
   empresas: Empresa[];
   puedeEscribir?: boolean;
+  esMultiempresa?: boolean;
+  onIrTab?: (tab: TabAdmin) => void;
 }) {
   const [profs, setProfs] = useState<Profesional[]>([]);
   const [gestiones, setGestiones] = useState<Gestion[]>([]);
   const [envios, setEnvios] = useState<EnvioTesoreria[]>([]);
   const [cats, setCats] = useState<OpcionRef[]>([]);
+  const [centros, setCentros] = useState<CentroAcopio[]>([]);
+  const [docs, setDocs] = useState<DocumentoEmpresa[]>([]);
   const [cargando, setCargando] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [pago, setPago] = useState<{ gestion: Gestion; profesionalNombre: string } | null>(null);
@@ -45,13 +68,17 @@ export function HonorariosTab({ repo, empresaClave, empresas, puedeEscribir = tr
     setCargando(true); setError(null);
     try {
       await repo.refrescarEnvios(); // trae de Tesorería lo que se haya pagado
-      const [p, g, e, c] = await Promise.all([
+      const [p, g, e, c, cs, ds] = await Promise.all([
         repo.listProfesionales(),
         repo.listGestiones(empresaClave ?? undefined),
         repo.listEnvios(),
         repo.listCategorias(),
+        repo.listCentros(empresaClave ?? undefined).catch(() => [] as CentroAcopio[]),
+        repo.listDocumentos(empresaClave ?? undefined).catch(() => [] as DocumentoEmpresa[]),
       ]);
       setProfs(p); setGestiones(g); setEnvios(e); setCats(c);
+      setCentros(cs.filter((x) => x.activo !== false));
+      setDocs(ds);
     } catch (err) {
       setError(err instanceof Error ? err.message : 'No se pudieron leer los honorarios.');
     } finally { setCargando(false); }
@@ -80,6 +107,17 @@ export function HonorariosTab({ repo, empresaClave, empresas, puedeEscribir = tr
   }, [grupos, filtroProf, busqueda]);
 
   const activas = useMemo(() => empresas.filter((e) => e.activa), [empresas]);
+  const mapaCentros = useMemo(() => new Map(centros.map((c) => [c.id, c.nombre])), [centros]);
+  const docsPorGestion = useMemo(() => {
+    const m = new Map<string, DocumentoEmpresa[]>();
+    for (const d of docs) {
+      if (!d.gestionId) continue;
+      const arr = m.get(d.gestionId) ?? [];
+      arr.push(d);
+      m.set(d.gestionId, arr);
+    }
+    return m;
+  }, [docs]);
 
   async function confirmarBorrado() {
     if (!gestionABorrar) return;
@@ -159,7 +197,16 @@ export function HonorariosTab({ repo, empresaClave, empresas, puedeEscribir = tr
       {cargando ? (
         <p className="muted">Leyendo honorarios…</p>
       ) : grupos.length === 0 ? (
-        <EmptyState icon="💼" message={puedeEscribir ? 'Sin gestiones todavía. Crea la primera con «Nueva gestión».' : 'No hay gestiones registradas.'} />
+        <div>
+          <EmptyState icon="💼" message={puedeEscribir ? 'Sin gestiones todavía. Crea la primera con «Nueva gestión».' : 'No hay gestiones registradas.'} />
+          {profs.length === 0 && onIrTab && (
+            <div style={{ textAlign: 'center', marginTop: '.4rem' }}>
+              <button type="button" className="btn btn-ghost btn-sm" onClick={() => onIrTab('config')}>
+                ⚙ Ir a Configuración → Profesionales
+              </button>
+            </div>
+          )}
+        </div>
       ) : gruposFiltrados.length === 0 ? (
         <div style={{ padding: '1rem', textAlign: 'center', background: 'var(--surface-2)', borderRadius: 6, border: '1px solid var(--border)' }}>
           <p className="muted" style={{ margin: '0 0 .5rem', fontSize: '.84rem' }}>
@@ -200,9 +247,36 @@ export function HonorariosTab({ repo, empresaClave, empresas, puedeEscribir = tr
                   </tr>
                 </thead>
                 <tbody>
-                  {cuenta.lineas.map((l) => (
+                  {cuenta.lineas.map((l) => {
+                    const docsVinculados = docsPorGestion.get(l.gestion.id) ?? [];
+                    const centroNombre = l.gestion.centroAcopioId ? mapaCentros.get(l.gestion.centroAcopioId) : null;
+                    return (
                     <tr key={l.gestion.id} className={l.gestion.estado === 'anulada' ? 'adm-fila-off' : undefined}>
-                      <td><strong style={{ fontSize: '.84rem', color: 'var(--text)' }}>{l.gestion.concepto}</strong>{l.gestion.fechaPactada ? <span className="muted hint" style={{ fontSize: '.7rem', display: 'block' }}>pactado {l.gestion.fechaPactada}</span> : null}</td>
+                      <td>
+                        <strong style={{ fontSize: '.84rem', color: 'var(--text)' }}>{l.gestion.concepto}</strong>
+                        <div style={{ display: 'flex', gap: '.35rem', flexWrap: 'wrap', marginTop: '.15rem', alignItems: 'center' }}>
+                          {esMultiempresa && !empresaClave && (
+                            <span className="adm-chip" style={{ fontSize: '.68rem' }}>🏢 {l.gestion.empresaClave}</span>
+                          )}
+                          {centroNombre && (
+                            <span className="adm-chip" style={{ fontSize: '.68rem' }}>🏭 {centroNombre}</span>
+                          )}
+                          {docsVinculados.length > 0 && (
+                            <button
+                              type="button"
+                              className="adm-chip"
+                              style={{ fontSize: '.68rem', cursor: 'pointer', color: '#38bdf8', borderColor: 'rgba(56, 189, 248, 0.45)' }}
+                              onClick={() => onIrTab?.('documentos')}
+                              title="Ver documentos vinculados en la pestaña Documentos"
+                            >
+                              📄 {docsVinculados.length} doc(s)
+                            </button>
+                          )}
+                          {l.gestion.fechaPactada && (
+                            <span className="muted hint" style={{ fontSize: '.7rem' }}>pactado {l.gestion.fechaPactada}</span>
+                          )}
+                        </div>
+                      </td>
                       <td className="mono" style={{ textAlign: 'right' }}>{n2(l.gestion.costoTotal)} {l.gestion.moneda}</td>
                       <td className="mono" style={{ textAlign: 'right' }}>{n2(l.pagado)}</td>
                       <td className="mono" style={{ textAlign: 'right' }}>{n2(l.saldo)}</td>
@@ -226,7 +300,8 @@ export function HonorariosTab({ repo, empresaClave, empresas, puedeEscribir = tr
                         </div>
                       </td>
                     </tr>
-                  ))}
+                    );
+                  })}
                 </tbody>
               </table>
             </div>
@@ -260,6 +335,7 @@ export function HonorariosTab({ repo, empresaClave, empresas, puedeEscribir = tr
           repo={repo}
           gestion={pago.gestion}
           profesionalNombre={pago.profesionalNombre}
+          documentosVinculados={(docsPorGestion.get(pago.gestion.id) ?? []).map((d) => ({ id: d.id, nombre: d.nombre }))}
           puedeEscribir={puedeEscribir}
           onClose={() => setPago(null)}
           onChanged={() => void cargar()}
@@ -271,8 +347,12 @@ export function HonorariosTab({ repo, empresaClave, empresas, puedeEscribir = tr
           repo={repo}
           profesionales={profs}
           categorias={cats}
+          centros={centros}
+          documentos={docs}
           empresasActivas={activas}
           empresaClave={empresaClave}
+          esMultiempresa={esMultiempresa}
+          onIrConfig={onIrTab ? () => { setNueva(false); onIrTab('config'); } : undefined}
           onClose={() => setNueva(false)}
           onCreada={() => { setNueva(false); void cargar(); }}
         />
@@ -281,26 +361,62 @@ export function HonorariosTab({ repo, empresaClave, empresas, puedeEscribir = tr
   );
 }
 
-function NuevaGestionModal({ repo, profesionales, categorias, empresasActivas, empresaClave, onClose, onCreada }: {
+function NuevaGestionModal({
+  repo,
+  profesionales,
+  categorias,
+  centros,
+  documentos,
+  empresasActivas,
+  empresaClave,
+  esMultiempresa,
+  onIrConfig,
+  onClose,
+  onCreada,
+}: {
   repo: AdminRepo;
   profesionales: Profesional[];
   categorias: OpcionRef[];
+  centros: CentroAcopio[];
+  documentos: DocumentoEmpresa[];
   empresasActivas: Empresa[];
   empresaClave: string | null;
+  esMultiempresa: boolean;
+  onIrConfig?: () => void;
   onClose: () => void;
   onCreada: () => void;
 }) {
-  const [empresa, setEmpresa] = useState<string>(empresaClave ?? empresasActivas[0]?.clave ?? '');
+  const [empresa, setEmpresa] = useState<string>(empresaClave ?? empresasActivas[0]?.clave ?? 'MITS');
   const [profId, setProfId] = useState('');
   const [catId, setCatId] = useState('');
+  const [centroId, setCentroId] = useState('');
+  const [docId, setDocId] = useState('');
   const [concepto, setConcepto] = useState('');
   const [costo, setCosto] = useState('');
   const [moneda, setMoneda] = useState<Moneda>('USD');
+  const [tasaRef, setTasaRef] = useState('');
+  const [bcv, setBcv] = useState<number | null>(null);
+  const [fecha, setFecha] = useState(() => new Date().toISOString().slice(0, 10));
   const [fechaPactada, setFechaPactada] = useState('');
+  const [prioridad, setPrioridad] = useState<'' | Prioridad>('');
+  const [avisoDias, setAvisoDias] = useState('');
+  const [notaAcuerdo, setNotaAcuerdo] = useState('');
   const [ocupado, setOcupado] = useState(false);
+
+  useEffect(() => {
+    let vivo = true;
+    void cargarTasaBcv().then((t) => {
+      if (!vivo) return;
+      setBcv(t.tasa);
+      setTasaRef((prev) => (prev.trim() === '' ? String(t.tasa) : prev));
+    });
+    return () => { vivo = false; };
+  }, []);
 
   const optProf = profesionales.filter((p) => p.activo).map((p) => ({ value: p.id, label: p.nombre, hint: p.profesion ?? undefined }));
   const optCat = categorias.map((c) => ({ value: c.id, label: c.nombre }));
+  const centrosFiltrados = centros.filter((c) => !empresa || c.empresaClave === empresa);
+  const docsFiltrados = documentos.filter((d) => !empresa || d.empresaClave === empresa);
 
   async function crear() {
     if (!empresa) { toast('Elige la empresa.', 'warning', { silent: true }); return; }
@@ -309,14 +425,33 @@ function NuevaGestionModal({ repo, profesionales, categorias, empresasActivas, e
     if (!c) { toast('Escribe el concepto de la gestión.', 'warning', { silent: true }); return; }
     const monto = Math.round((Number(costo) || 0) * 100) / 100;
     if (monto <= 0) { toast('Indica el costo de la gestión.', 'warning', { silent: true }); return; }
+    const tasaNum = tasaRef.trim() !== '' ? Number(tasaRef.replace(',', '.')) : null;
+    const avisoNum = avisoDias.trim() !== '' ? Math.max(0, Math.round(Number(avisoDias) || 0)) : null;
+
     setOcupado(true);
     try {
-      await repo.crearGestion({
-        empresaClave: empresa, profesionalId: profId, categoriaId: catId || null,
-        centroAcopioId: null, documentoId: null, concepto: c, costoTotal: monto, moneda,
-        tasaRef: null, fecha: new Date().toISOString().slice(0, 10), fechaPactada: fechaPactada || null,
-        estado: 'abierta', notaAcuerdo: null,
+      const creada = await repo.crearGestion({
+        empresaClave: empresa,
+        profesionalId: profId,
+        categoriaId: catId || null,
+        centroAcopioId: centroId || null,
+        documentoId: docId || null,
+        concepto: c,
+        costoTotal: monto,
+        moneda,
+        tasaRef: tasaNum && Number.isFinite(tasaNum) && tasaNum > 0 ? tasaNum : null,
+        fecha: fecha || new Date().toISOString().slice(0, 10),
+        fechaPactada: fechaPactada || null,
+        estado: 'abierta',
+        notaAcuerdo: notaAcuerdo.trim() || null,
+        prioridad: prioridad || null,
+        avisoDias: avisoNum,
       });
+      if (docId) {
+        try {
+          await repo.editarDocumento(docId, { gestionId: creada.id }, undefined, `Enlazado a gestión de honorario: ${c}`);
+        } catch { /* no bloquea el alta de gestión */ }
+      }
       toast('Gestión creada.', 'success');
       onCreada();
     } catch (e) { toast(`No se pudo crear: ${e instanceof Error ? e.message : 'error'}`, 'error'); }
@@ -324,7 +459,7 @@ function NuevaGestionModal({ repo, profesionales, categorias, empresasActivas, e
   }
 
   return (
-    <Modal title="➕ Nueva gestión / honorario" onClose={onClose} size="md"
+    <Modal title="➕ Nueva gestión / honorario" onClose={onClose} size="lg"
       footer={
         <div style={{ display: 'flex', justifyContent: 'flex-end', gap: '.5rem', width: '100%' }}>
           <button type="button" className="btn btn-ghost btn-sm" onClick={onClose} disabled={ocupado}>Cancelar</button>
@@ -333,7 +468,7 @@ function NuevaGestionModal({ repo, profesionales, categorias, empresasActivas, e
       }
     >
       <div style={{ display: 'flex', flexDirection: 'column', gap: '.65rem' }}>
-        {!empresaClave && (
+        {esMultiempresa && !empresaClave && (
           <label style={{ display: 'flex', flexDirection: 'column', gap: '.2rem' }}>
             <span className="muted hint" style={{ fontSize: '.72rem' }}>Empresa *</span>
             <select className="input input-sm" value={empresa} onChange={(e) => setEmpresa(e.target.value)} disabled={ocupado}>
@@ -341,36 +476,89 @@ function NuevaGestionModal({ repo, profesionales, categorias, empresasActivas, e
             </select>
           </label>
         )}
-        <div style={{ display: 'flex', flexDirection: 'column', gap: '.2rem' }}>
-          <span className="muted hint" style={{ fontSize: '.72rem' }}>Profesional *</span>
-          <SearchSelect options={optProf} value={profId} onChange={setProfId} placeholder="Elige el profesional…" />
-          {optProf.length === 0 && <span className="muted hint" style={{ fontSize: '.68rem' }}>No hay profesionales. Agrégalos en Configuración → Profesionales.</span>}
+        <div className="form-grid-2">
+          <div style={{ display: 'flex', flexDirection: 'column', gap: '.2rem' }}>
+            <span className="muted hint" style={{ fontSize: '.72rem' }}>Profesional *</span>
+            <SearchSelect options={optProf} value={profId} onChange={setProfId} placeholder="Elige el profesional…" />
+            {optProf.length === 0 && (
+              <div style={{ display: 'flex', alignItems: 'center', gap: '.4rem', flexWrap: 'wrap' }}>
+                <span className="muted hint" style={{ fontSize: '.68rem' }}>No hay profesionales. Agrégalos en Configuración → Profesionales.</span>
+                {onIrConfig && (
+                  <button type="button" className="btn-linkish" onClick={onIrConfig}>Ir a Profesionales →</button>
+                )}
+              </div>
+            )}
+          </div>
+          <div style={{ display: 'flex', flexDirection: 'column', gap: '.2rem' }}>
+            <span className="muted hint" style={{ fontSize: '.72rem' }}>Categoría (opcional)</span>
+            <SearchSelect options={optCat} value={catId} onChange={setCatId} placeholder="Categoría del módulo…" />
+          </div>
+          <label style={{ display: 'flex', flexDirection: 'column', gap: '.2rem' }}>
+            <span className="muted hint" style={{ fontSize: '.72rem' }}>🏭 Planta / Alianza (opcional)</span>
+            <select className="input input-sm" value={centroId} onChange={(e) => setCentroId(e.target.value)} disabled={ocupado}>
+              <option value="">🏢 General / Toda la empresa</option>
+              {centrosFiltrados.map((c) => <option key={c.id} value={c.id}>🏭 {c.nombre}</option>)}
+            </select>
+          </label>
+          <label style={{ display: 'flex', flexDirection: 'column', gap: '.2rem' }}>
+            <span className="muted hint" style={{ fontSize: '.72rem' }}>📄 Documento vinculado (opcional)</span>
+            <select className="input input-sm" value={docId} onChange={(e) => setDocId(e.target.value)} disabled={ocupado}>
+              <option value="">Sin vincular a documento</option>
+              {docsFiltrados.map((d) => <option key={d.id} value={d.id}>{d.nombre}</option>)}
+            </select>
+          </label>
         </div>
-        <div style={{ display: 'flex', flexDirection: 'column', gap: '.2rem' }}>
-          <span className="muted hint" style={{ fontSize: '.72rem' }}>Categoría (opcional)</span>
-          <SearchSelect options={optCat} value={catId} onChange={setCatId} placeholder="Categoría del módulo…" />
-        </div>
+
         <label style={{ display: 'flex', flexDirection: 'column', gap: '.2rem' }}>
           <span className="muted hint" style={{ fontSize: '.72rem' }}>Concepto * (nombre libre)</span>
           <input className="input input-sm" value={concepto} onChange={(e) => setConcepto(e.target.value)} placeholder="Ej: Redacción de poder, Solvencia municipal…" disabled={ocupado} autoFocus />
         </label>
-        <div style={{ display: 'flex', gap: '.5rem', flexWrap: 'wrap' }}>
-          <label style={{ display: 'flex', flexDirection: 'column', gap: '.2rem', flex: '2 1 140px' }}>
+
+        <div className="form-grid-2">
+          <label style={{ display: 'flex', flexDirection: 'column', gap: '.2rem' }}>
             <span className="muted hint" style={{ fontSize: '.72rem' }}>Costo *</span>
             <input className="input input-sm" type="number" min="0" step="0.01" value={costo} onChange={(e) => setCosto(e.target.value)} disabled={ocupado} />
           </label>
-          <label style={{ display: 'flex', flexDirection: 'column', gap: '.2rem', flex: '1 1 90px' }}>
+          <label style={{ display: 'flex', flexDirection: 'column', gap: '.2rem' }}>
             <span className="muted hint" style={{ fontSize: '.72rem' }}>Moneda</span>
             <select className="input input-sm" value={moneda} onChange={(e) => setMoneda(e.target.value === 'Bs' ? 'Bs' : 'USD')} disabled={ocupado}>
               <option value="USD">USD</option>
               <option value="Bs">Bs</option>
             </select>
           </label>
-          <label style={{ display: 'flex', flexDirection: 'column', gap: '.2rem', flex: '1 1 140px' }}>
-            <span className="muted hint" style={{ fontSize: '.72rem' }}>Fecha pactada</span>
+          <label style={{ display: 'flex', flexDirection: 'column', gap: '.2rem' }}>
+            <span className="muted hint" style={{ fontSize: '.72rem' }}>Tasa referencia BCV (Bs/USD)</span>
+            <input className="input input-sm" type="number" min="0" step="0.01" value={tasaRef} onChange={(e) => setTasaRef(e.target.value)} placeholder={bcv ? String(bcv) : 'Opcional'} disabled={ocupado} />
+          </label>
+          <label style={{ display: 'flex', flexDirection: 'column', gap: '.2rem' }}>
+            <span className="muted hint" style={{ fontSize: '.72rem' }}>Fecha de gestión</span>
+            <input className="input input-sm" type="date" value={fecha} onChange={(e) => setFecha(e.target.value)} disabled={ocupado} />
+          </label>
+          <label style={{ display: 'flex', flexDirection: 'column', gap: '.2rem' }}>
+            <span className="muted hint" style={{ fontSize: '.72rem' }}>Fecha pactada (vencimiento)</span>
             <input className="input input-sm" type="date" value={fechaPactada} onChange={(e) => setFechaPactada(e.target.value)} disabled={ocupado} />
           </label>
+          <div style={{ display: 'flex', gap: '.5rem' }}>
+            <label style={{ display: 'flex', flexDirection: 'column', gap: '.2rem', flex: 1 }}>
+              <span className="muted hint" style={{ fontSize: '.72rem' }}>Prioridad</span>
+              <select className="input input-sm" value={prioridad} onChange={(e) => setPrioridad(e.target.value as '' | Prioridad)} disabled={ocupado}>
+                <option value="">Normal</option>
+                <option value="alta">🔴 Alta</option>
+                <option value="media">🟠 Media</option>
+                <option value="baja">🟢 Baja</option>
+              </select>
+            </label>
+            <label style={{ display: 'flex', flexDirection: 'column', gap: '.2rem', width: 110 }}>
+              <span className="muted hint" style={{ fontSize: '.72rem' }}>Avisar (días)</span>
+              <input className="input input-sm" type="number" min="0" step="1" value={avisoDias} onChange={(e) => setAvisoDias(e.target.value)} placeholder="30" disabled={ocupado} />
+            </label>
+          </div>
         </div>
+
+        <label style={{ display: 'flex', flexDirection: 'column', gap: '.2rem' }}>
+          <span className="muted hint" style={{ fontSize: '.72rem' }}>Nota del acuerdo (opcional)</span>
+          <textarea className="input input-sm" rows={2} value={notaAcuerdo} onChange={(e) => setNotaAcuerdo(e.target.value)} placeholder="Condiciones acordadas, alcance del trámite…" disabled={ocupado} />
+        </label>
       </div>
     </Modal>
   );

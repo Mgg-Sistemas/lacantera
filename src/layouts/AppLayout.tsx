@@ -11,6 +11,7 @@ import { useMediaQuery } from '@/lib/useMediaQuery'
 import { useTiempoReal } from '@/lib/tiempoReal'
 import { useLatido } from '@/lib/api/usuarios'
 import { bloquearScroll } from '@/lib/bloqueoDeScroll'
+import { useNotificacionesGlobalesPush } from '@/shared/ui/useNotificacionesGlobalesPush'
 
 const CLAVE_COLAPSADO = 'lacantera:sidebar-colapsado'
 
@@ -68,6 +69,7 @@ export function AppLayout() {
     que saber es quien esta usando el sistema, no quien esta mirando la lista.
   */
   useLatido()
+  useNotificacionesGlobalesPush()
 
   // Se recuerda entre sesiones: quien trabaja todo el día en tablas anchas
   // deja el menú contraído y no quiere volver a hacerlo cada mañana.

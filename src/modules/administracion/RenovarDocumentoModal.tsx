@@ -1,5 +1,5 @@
 /* ============================================================
-   Golden Touch · Administración · Modal de Renovación de Documento
+   La Cantera · Administración · Modal de Renovación de Documento
    Permite renovar un permiso/papel legal con nuevo soporte digital,
    nuevas fechas de vigencia y trazabilidad estricta en el historial.
    ============================================================ */
@@ -7,12 +7,17 @@
 import { useMemo, useState } from 'react';
 import { Modal } from '@/shared/ui/Modal';
 import { toast } from '@/shared/ui/Toast';
-import { useSession } from '@/modules/auth/authStore';
-import { usePermissions } from '@/modules/auth/PermissionsContext';
+import { useMiPerfil } from '@/lib/api/usuarios';
+import { useSesion } from '@/lib/sesion';
 import { useQuien } from '@/shared/lib/directorioUsuarios';
 import type { DocumentoEmpresa, AdminRepo } from './admin.repository';
 import type { Moneda } from './administracionCalculo';
 import { diasRestantes, resolverActorVisible } from './admin.repository';
+import {
+  PRESETS_TIEMPO_VIGENCIA,
+  SUGERENCIA_POR_TIPO_DOCUMENTO,
+  sumarTiempoVigencia,
+} from './administracionVigencia';
 import { extraerMensajeError, mensajeErrorSubidaAdmin } from './adminErrores';
 
 function tamanoFmt(b: number | null): string {
@@ -35,22 +40,22 @@ export function RenovarDocumentoModal({
   onClose,
   onRenovado,
 }: Props) {
-  const { user } = useSession();
-  const { appUser } = usePermissions();
+  const { data: miPerfil } = useMiPerfil();
+  const { usuario: sesionUsuario, nombre: sesionNombre } = useSesion();
   const quien = useQuien();
 
   const actor = useMemo(() => {
-    if (appUser) {
-      const nom = [appUser.nombre, appUser.apellido].filter(Boolean).join(' ');
-      if (nom.trim()) return nom.trim();
-    }
-    if (user?.email) {
-      const res = quien(user.email);
+    const nombrePerfil = (miPerfil?.nombre ?? sesionNombre ?? '').trim();
+    if (nombrePerfil) return nombrePerfil;
+    const usr = (miPerfil?.usuario ?? sesionUsuario ?? '').trim();
+    if (usr) {
+      const correo = usr.includes('@') ? usr : `${usr}@lacantera.local`;
+      const res = quien(correo);
       if (res && !res.includes('@')) return res;
-      return resolverActorVisible(user.email, quien).nombre;
+      return resolverActorVisible(correo, quien).nombre;
     }
     return 'Usuario';
-  }, [appUser, user, quien]);
+  }, [miPerfil, sesionNombre, sesionUsuario, quien]);
 
   // Metadatos editables en la renovación
   const [titulo, setTitulo] = useState(documento.nombre);
@@ -305,6 +310,35 @@ export function RenovarDocumentoModal({
               disabled={guardando}
             />
           </label>
+        </div>
+
+        {/* Presets rápidos de vigencia desde emisión */}
+        <div style={{ display: 'flex', flexWrap: 'wrap', gap: '.3rem', alignItems: 'center' }}>
+          <span className="muted hint" style={{ fontSize: '.72rem', marginRight: '.25rem' }}>
+            ⏱️ Aplicar plazo:
+          </span>
+          {PRESETS_TIEMPO_VIGENCIA.filter((p) => !p.esNoVence).map((p) => {
+            const sugerido = SUGERENCIA_POR_TIPO_DOCUMENTO[documento.tipo]?.presetId === p.id;
+            return (
+              <button
+                key={p.id}
+                type="button"
+                disabled={guardando}
+                className="btn btn-ghost btn-xs"
+                style={{
+                  fontSize: '.7rem',
+                  padding: '.15rem .45rem',
+                  border: sugerido ? '1px solid #ff8a00' : '1px solid var(--border)',
+                  background: sugerido ? 'rgba(255, 138, 0, 0.14)' : 'var(--surface-1)',
+                  color: sugerido ? '#ff8a00' : undefined,
+                  fontWeight: sugerido ? 700 : undefined,
+                }}
+                onClick={() => setFechaVencimiento(sumarTiempoVigencia(fechaEmision || undefined, p.cantidad, p.unidad))}
+              >
+                {sugerido ? '⭐ ' : ''}{p.labelCorto}
+              </button>
+            );
+          })}
         </div>
 
         {/* Cuenta regresiva en vivo */}

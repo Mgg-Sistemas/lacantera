@@ -1,5 +1,5 @@
 /* ============================================================
-   Golden Touch · Administración · Diálogo de Reporte Dinámico de Documentos
+   La Cantera · Administración · Diálogo de Reporte Dinámico de Documentos
    (04/11/2026)
 
    Modal interactivo para control de documentos, permisos mineros, caducidades

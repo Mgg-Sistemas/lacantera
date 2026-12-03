@@ -1,13 +1,9 @@
 /* ============================================================
-   Golden Touch · Web Push (cliente) — BORRADOR
-   El lado CLIENTE para que la PWA instalada reciba notificaciones aunque esté
-   cerrada: registra el service worker (public/sw.js), pide permiso, suscribe al
-   push con la llave pública VAPID y guarda la suscripción en `push_subscriptions`.
-
-   Falta el lado SERVIDOR (D27): un Edge Function que, al crearse una notificación,
-   mande el Web Push a las suscripciones con la llave PRIVADA VAPID. Sin él, esto
-   deja la app lista pero no llega ningún push todavía. La tabla `push_subscriptions`
-   y la llave VAPID (VITE_VAPID_PUBLIC_KEY) las configura BD/infra.
+   La Cantera · Web Push & PWA (cliente)
+   Registra el Service Worker (`public/sw.js`), solicita permisos nativos,
+   emite notificaciones locales (pestaña abierta/segundo plano) y, cuando hay
+   llave pública VAPID configurada (`VITE_VAPID_PUBLIC_KEY`), suscribe el
+   dispositivo en `public.push_subscriptions`.
    ============================================================ */
 import { supabase } from '@/shared/lib/supabase';
 
@@ -65,7 +61,9 @@ export type ModuloNotifKey =
   | 'combustible'
   | 'tesoreria'
   | 'cocina'
-  | 'compras';
+  | 'compras'
+  | 'retenciones'
+  | 'acopio';
 
 export interface ModuloNotifConfig {
   key: ModuloNotifKey;
@@ -75,7 +73,7 @@ export interface ModuloNotifConfig {
 }
 
 export const MODULOS_NOTIFICACION: readonly ModuloNotifConfig[] = [
-  { key: 'administracion', label: 'Administración', icono: '💼', hint: 'Vencimientos de documentos, licencias y permisos' },
+  { key: 'administracion', label: 'Administración', icono: '💼', hint: 'Vencimientos de documentos, licencias, permisos y reporte diario' },
   { key: 'contabilidad', label: 'Contabilidad', icono: '📒', hint: 'Comprobantes, cierres de mes y estados financieros' },
   { key: 'delivery', label: 'Delivery / Carga', icono: '🛵', hint: 'Nuevos pedidos por tomar, asignaciones y traslados' },
   { key: 'inventario', label: 'Almacén / Solicitudes', icono: '📦', hint: 'Solicitudes de pedido por revisar y stock mínimo' },
@@ -84,9 +82,11 @@ export const MODULOS_NOTIFICACION: readonly ModuloNotifConfig[] = [
   { key: 'tesoreria', label: 'Tesorería', icono: '🏦', hint: 'Cuentas por pagar, aprobaciones y movimientos' },
   { key: 'cocina', label: 'Cocina / Comidas', icono: '🍽️', hint: 'Reposición de mercado y comensales' },
   { key: 'compras', label: 'Compras / Pedidos', icono: '🛒', hint: 'Órdenes de compra nuevas y cotizaciones' },
+  { key: 'retenciones', label: 'Retenciones / Facturas', icono: '🧾', hint: 'Facturas en buzón móvil, retenciones pendientes y reporte diario' },
+  { key: 'acopio', label: 'Centro de Costo', icono: '🪨', hint: 'Movimientos de caja, recepciones y reporte diario de jornada' },
 ];
 
-const STORAGE_KEY_MODULOS_NOTIF = 'gt.notif_modulos_activos';
+const STORAGE_KEY_MODULOS_NOTIF = 'lacantera.notif_modulos_activos';
 const MODULOS_DEFECTO: Record<ModuloNotifKey, boolean> = {
   administracion: true,
   contabilidad: true,
@@ -97,6 +97,8 @@ const MODULOS_DEFECTO: Record<ModuloNotifKey, boolean> = {
   tesoreria: true,
   cocina: true,
   compras: true,
+  retenciones: true,
+  acopio: true,
 };
 
 let _modulosMemoria: Record<ModuloNotifKey, boolean> = { ...MODULOS_DEFECTO };
@@ -166,15 +168,16 @@ export async function emitirWebPush(opciones: OpcionesWebPush): Promise<boolean>
     return false;
   }
 
-  if (Notification.permission === 'granted') {
+  if (Notification.permission === 'granted' && isPushHabilitado()) {
     try {
-      const url = opciones.url || '/';
-      const tag = opciones.tag || (opciones.modulo ? `gt-${opciones.modulo}` : 'gt-alerta');
-      const notificationOptions: NotificationOptions = {
+      const url = opciones.url || '/app';
+      const tag = opciones.tag || (opciones.modulo ? `lacantera-${opciones.modulo}` : 'lacantera-alerta');
+      const notificationOptions: NotificationOptions & { renotify?: boolean } = {
         body: opciones.cuerpo,
-        icon: '/android-chrome-192x192.png',
-        badge: '/favicon-32x32.png',
+        icon: '/favicon-192.png',
+        badge: '/favicon-32.png',
         tag,
+        renotify: Boolean(tag),
         data: { url },
       };
 
@@ -201,7 +204,7 @@ export async function emitirWebPush(opciones: OpcionesWebPush): Promise<boolean>
   return false;
 }
 
-const STORAGE_KEY_PUSH_HABILITADO = 'gt.push_habilitado';
+const STORAGE_KEY_PUSH_HABILITADO = 'lacantera.push_habilitado';
 let _pushHabilitadoMemoria = true;
 
 /** Comprueba si las notificaciones push en este dispositivo están habilitadas por el usuario */
@@ -270,13 +273,13 @@ export async function probarNotificacionPush(): Promise<ResultadoActivar> {
 
   try {
     const reg = (await navigator.serviceWorker.getRegistration(SW_URL)) || (await registrarServiceWorkerPush());
-    const titulo = '🔔 Golden Touch · Notificación de prueba';
+    const titulo = '🔔 La Cantera · Notificación de prueba';
     const opciones: NotificationOptions = {
       body: 'Las notificaciones push en este dispositivo están funcionando correctamente.',
-      icon: '/android-chrome-192x192.png',
-      badge: '/favicon-32x32.png',
-      tag: 'gt-push-test',
-      data: { url: '/app/ajustes' },
+      icon: '/favicon-192.png',
+      badge: '/favicon-32.png',
+      tag: 'lacantera-push-test',
+      data: { url: '/app/cuenta' },
     };
 
     if (reg && 'showNotification' in reg) {

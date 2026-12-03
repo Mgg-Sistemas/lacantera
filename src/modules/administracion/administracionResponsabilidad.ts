@@ -1,5 +1,5 @@
 /* ============================================================
-   Golden Touch · Administración · Responsabilidad (lógica pura)
+   La Cantera · Administración · Responsabilidad (lógica pura)
    Responsable efectivo (propio o HEREDADO de la carpeta), imputación al
    vencer/incumplir, carga por analista y «mis responsabilidades».
    Responsables = usuarios del sistema (por email). Herencia keyea sobre el

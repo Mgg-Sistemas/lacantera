@@ -343,6 +343,7 @@ export function SearchCreateSelect({
 }) {
   const [open, setOpen] = useState(false);
   const [hi, setHi] = useState(-1);
+  const [haTecleado, setHaTecleado] = useState(false);
   const wrapRef = useRef<HTMLDivElement>(null);
   const inputRef = useRef<HTMLInputElement>(null);
   const panelRef = useRef<HTMLDivElement>(null);
@@ -361,15 +362,16 @@ export function SearchCreateSelect({
   // fuente de verdad — así un re-render pesado del padre nunca pisa lo tecleado ni lo
   // borra (antes se usaba un `focusedRef` que podía quedar desincronizado y dejar la
   // búsqueda sin filtrar). El filtrado siempre corre sobre este `text`.
-  useEffect(() => { if (!open) setText(value); }, [value, open]);
+  useEffect(() => { if (!open) { setText(value); setHaTecleado(false); } }, [value, open]);
 
   const filtered = useMemo(() => {
+    if (!haTecleado) return options;
     const q = norm(text);
     if (!q) return options;
     return options.filter((o) => norm(o).includes(q));
-  }, [options, text]);
+  }, [options, text, haTecleado]);
   const exact = options.some((o) => norm(o) === norm(text));
-  const showCreate = text.trim() !== '' && !exact;
+  const showCreate = haTecleado && text.trim() !== '' && !exact;
   // Lista navegable con teclado: primero la opción «crear» (si aplica), luego las coincidencias.
   const items = useMemo(
     () => [...(showCreate ? [{ create: true, val: text }] : []), ...filtered.map((o) => ({ create: false, val: o }))],
@@ -386,7 +388,7 @@ export function SearchCreateSelect({
     return () => document.removeEventListener('mousedown', onDoc);
   }, []);
 
-  function pick(v: string) { setText(v); onChange(v); setOpen(false); }
+  function pick(v: string) { setText(v); setHaTecleado(false); onChange(v); setOpen(false); }
 
   function onKeyDown(e: KeyboardEvent<HTMLInputElement>) {
     if (e.key === 'ArrowDown') { e.preventDefault(); setOpen(true); setHi((h) => Math.min(h + 1, items.length - 1)); }
@@ -405,8 +407,9 @@ export function SearchCreateSelect({
         disabled={disabled}
         value={text}
         placeholder={placeholder}
-        onFocus={() => { if (!disabled) { setOpen(true); setHi(-1); } }}
-        onChange={(e) => { setText(e.target.value); onChange(e.target.value); setOpen(true); setHi(-1); }}
+        onFocus={() => { if (!disabled) { setOpen(true); setHaTecleado(false); setHi(-1); } }}
+        onClick={() => { if (!disabled) { setOpen(true); setHaTecleado(false); } }}
+        onChange={(e) => { setText(e.target.value); setHaTecleado(true); onChange(e.target.value); setOpen(true); setHi(-1); }}
         onKeyDown={onKeyDown}
       />
       <DropdownPortal anchorRef={inputRef} panelRef={panelRef} open={open && !disabled && (items.length > 0 || !text)}>

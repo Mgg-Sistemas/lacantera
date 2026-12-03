@@ -1,9 +1,9 @@
 /* ============================================================
-   Golden Touch · Administración · datos de prueba (SOLO LOCAL)
+   La Cantera · Administración · datos de prueba (SOLO LOCAL)
    Empresas, gastos fijos, categorías y proveedores FICTICIOS para ver la
-   vista sin base (D27). Nombres inventados a propósito (repo público): la
-   única clave real es «GT» (el propio sistema); el resto es «Demo». No usar
-   para nada que no sea la maqueta.
+   vista sin base. Nombres inventados a propósito: la única clave real es
+   «MITS» (la empresa principal); el resto es «Demo». No usar para nada que
+   no sea la maqueta.
    `crearRepoDemo()` implementa AdminRepo en memoria: las altas y ediciones
    quedan mientras dure la página (no tocan ninguna base).
    ============================================================ */
@@ -52,13 +52,13 @@ const PROVEEDORES_DEMO: OpcionRef[] = [
 function gastosSemilla(): GastoFijo[] {
   const base = (g: Omit<GastoFijo, 'id'>): GastoFijo => ({ id: uid(), ...g });
   return [
-    base({ empresaClave: 'GT', concepto: 'Agua', proveedorId: 'prov-agua', proveedorNombre: 'Hidro Demo, C.A.', categoriaGastoId: 'cat-serv', monto: 1800, moneda: 'Bs', tasaRef: null, periodicidad: 'mensual', diaVencimiento: 5, vigenteDesde: '2026-01-01', estado: 'activo' }),
-    base({ empresaClave: 'GT', concepto: 'Alquiler de oficina', proveedorId: null, proveedorNombre: 'Inmobiliaria Demo', categoriaGastoId: 'cat-alq', monto: 800, moneda: 'USD', tasaRef: 40, periodicidad: 'mensual', diaVencimiento: 1, vigenteDesde: '2026-01-01', estado: 'activo' }),
-    base({ empresaClave: 'GT', concepto: 'Honorarios del contador', proveedorId: 'prov-cont', proveedorNombre: 'Contadores Demo & Asociados', categoriaGastoId: 'cat-hon', monto: 150, moneda: 'USD', tasaRef: 40, periodicidad: 'mensual', diaVencimiento: 10, vigenteDesde: '2026-01-01', estado: 'activo' }),
+    base({ empresaClave: 'MITS', concepto: 'Agua', proveedorId: 'prov-agua', proveedorNombre: 'Hidro Demo, C.A.', categoriaGastoId: 'cat-serv', monto: 1800, moneda: 'Bs', tasaRef: null, periodicidad: 'mensual', diaVencimiento: 5, vigenteDesde: '2026-01-01', estado: 'activo' }),
+    base({ empresaClave: 'MITS', concepto: 'Alquiler de oficina', proveedorId: null, proveedorNombre: 'Inmobiliaria Demo', categoriaGastoId: 'cat-alq', monto: 800, moneda: 'USD', tasaRef: 40, periodicidad: 'mensual', diaVencimiento: 1, vigenteDesde: '2026-01-01', estado: 'activo' }),
+    base({ empresaClave: 'MITS', concepto: 'Honorarios del contador', proveedorId: 'prov-cont', proveedorNombre: 'Contadores Demo & Asociados', categoriaGastoId: 'cat-hon', monto: 150, moneda: 'USD', tasaRef: 40, periodicidad: 'mensual', diaVencimiento: 10, vigenteDesde: '2026-01-01', estado: 'activo' }),
     base({ empresaClave: 'DEMO1', concepto: 'Internet y telefonía', proveedorId: 'prov-luz', proveedorNombre: 'Energía Demo del Centro', categoriaGastoId: 'cat-serv', monto: 95, moneda: 'USD', tasaRef: 40, periodicidad: 'mensual', diaVencimiento: 15, vigenteDesde: '2026-02-01', estado: 'activo' }),
     base({ empresaClave: 'DEMO1', concepto: 'Alquiler de galpón', proveedorId: null, proveedorNombre: 'Inmobiliaria Demo', categoriaGastoId: 'cat-alq', monto: 2400, moneda: 'USD', tasaRef: 40, periodicidad: 'trimestral', diaVencimiento: 1, vigenteDesde: '2026-01-01', estado: 'suspendido' }),
     base({ empresaClave: 'DEMO2', concepto: 'Honorarios del abogado', proveedorId: 'prov-abo', proveedorNombre: 'Bufete Demo Legal', categoriaGastoId: 'cat-hon', monto: 300, moneda: 'USD', tasaRef: 40, periodicidad: 'bimensual', diaVencimiento: 20, vigenteDesde: '2026-01-01', estado: 'activo' }),
-    base({ empresaClave: 'GT', concepto: 'Parafiscales (INCES)', proveedorId: null, proveedorNombre: 'INCES', categoriaGastoId: 'cat-para', monto: 1200, moneda: 'Bs', tasaRef: null, periodicidad: 'trimestral', diaVencimiento: 5, vigenteDesde: '2026-01-01', estado: 'activo' }),
+    base({ empresaClave: 'MITS', concepto: 'Parafiscales (INCES)', proveedorId: null, proveedorNombre: 'INCES', categoriaGastoId: 'cat-para', monto: 1200, moneda: 'Bs', tasaRef: null, periodicidad: 'trimestral', diaVencimiento: 5, vigenteDesde: '2026-01-01', estado: 'activo' }),
   ];
 }
 
@@ -66,9 +66,9 @@ function gastosSemilla(): GastoFijo[] {
 function movimientosSemilla(): Movimiento[] {
   const m = (p: Omit<Movimiento, 'id'>): Movimiento => ({ id: uid(), ...p });
   return [
-    m({ empresaClave: 'GT', gastoFijoId: null, concepto: 'Agua', proveedorNombre: 'Hidro Demo, C.A.', categoriaGastoId: 'cat-serv', periodo: '2026-09', fecha: '2026-09-05', monto: 1750, moneda: 'Bs', tasaRef: null, estadoPago: 'pagado', origen: 'importado', servicioDirectoId: null }),
-    m({ empresaClave: 'GT', gastoFijoId: null, concepto: 'Agua', proveedorNombre: 'Hidro Demo, C.A.', categoriaGastoId: 'cat-serv', periodo: '2026-10', fecha: '2026-10-05', monto: 1800, moneda: 'Bs', tasaRef: null, estadoPago: 'pagado', origen: 'importado', servicioDirectoId: null }),
-    m({ empresaClave: 'GT', gastoFijoId: null, concepto: 'Alquiler de oficina', proveedorNombre: 'Inmobiliaria Demo', categoriaGastoId: 'cat-alq', periodo: '2026-10', fecha: '2026-10-01', monto: 800, moneda: 'USD', tasaRef: 40, estadoPago: 'pagado', origen: 'importado', servicioDirectoId: null }),
+    m({ empresaClave: 'MITS', gastoFijoId: null, concepto: 'Agua', proveedorNombre: 'Hidro Demo, C.A.', categoriaGastoId: 'cat-serv', periodo: '2026-09', fecha: '2026-09-05', monto: 1750, moneda: 'Bs', tasaRef: null, estadoPago: 'pagado', origen: 'importado', servicioDirectoId: null }),
+    m({ empresaClave: 'MITS', gastoFijoId: null, concepto: 'Agua', proveedorNombre: 'Hidro Demo, C.A.', categoriaGastoId: 'cat-serv', periodo: '2026-10', fecha: '2026-10-05', monto: 1800, moneda: 'Bs', tasaRef: null, estadoPago: 'pagado', origen: 'importado', servicioDirectoId: null }),
+    m({ empresaClave: 'MITS', gastoFijoId: null, concepto: 'Alquiler de oficina', proveedorNombre: 'Inmobiliaria Demo', categoriaGastoId: 'cat-alq', periodo: '2026-10', fecha: '2026-10-01', monto: 800, moneda: 'USD', tasaRef: 40, estadoPago: 'pagado', origen: 'importado', servicioDirectoId: null }),
     m({ empresaClave: 'DEMO1', gastoFijoId: null, concepto: 'Internet y telefonía', proveedorNombre: 'Energía Demo del Centro', categoriaGastoId: 'cat-serv', periodo: '2026-10', fecha: '2026-10-15', monto: 95, moneda: 'USD', tasaRef: 40, estadoPago: 'pagado', origen: 'importado', servicioDirectoId: null }),
   ];
 }
@@ -431,7 +431,7 @@ export function crearRepoDemo(): AdminRepo & RepoDemoHooks {
           {
             id: uid(),
             fecha: nowIso,
-            actor: actor || 'demo@goldentouch.com',
+            actor: actor || 'demo@lacantera.local',
             accion: 'creacion',
             detalle: 'Documento subido en modo demo',
           },
@@ -454,7 +454,7 @@ export function crearRepoDemo(): AdminRepo & RepoDemoHooks {
       const histItem = {
         id: uid(),
         fecha: nowIso,
-        actor: actor || 'demo@goldentouch.com',
+        actor: actor || 'demo@lacantera.local',
         accion: cambios.statusVencimiento ? ('cambio_status' as const) : ('modificacion' as const),
         detalle: detalle || 'Metadatos actualizados en demo',
       };
@@ -489,7 +489,7 @@ export function crearRepoDemo(): AdminRepo & RepoDemoHooks {
       const histItem = {
         id: uid(),
         fecha: nowIso,
-        actor: actor || 'demo@goldentouch.com',
+        actor: actor || 'demo@lacantera.local',
         accion: 'renovacion' as const,
         detalle,
       };

@@ -1,5 +1,5 @@
 /* ============================================================
-   Golden Touch · Administración · Utilidades de Vigencia y Caducidad
+   La Cantera · Administración · Utilidades de Vigencia y Caducidad
    (05/11/2026)
 
    Cálculo y traducción bidireccional entre Fecha de Vencimiento y
@@ -7,7 +7,7 @@
    del Status de Vigencia según la cercanía al vencimiento.
    ============================================================ */
 
-import type { Prioridad, StatusVencimiento } from './admin.repository';
+import type { CarpetaDocumento, Empresa, Prioridad, StatusVencimiento, TipoDocumento } from './admin.repository';
 import { STATUS_VENCIMIENTO_COLOR, calcularStatusVencimiento, diasRestantes } from './admin.repository';
 
 /** Estado de vencimiento usando el aviso propio del ítem como umbral de `por_vencer`
@@ -45,9 +45,259 @@ export const PRESETS_TIEMPO_VIGENCIA: PresetVigencia[] = [
   { id: '180d', label: '6 meses (Semestre)', labelCorto: '6m', cantidad: 6, unidad: 'meses' },
   { id: '1a', label: '1 año (12 meses)', labelCorto: '1 año', cantidad: 1, unidad: 'anos' },
   { id: '2a', label: '2 años', labelCorto: '2 años', cantidad: 2, unidad: 'anos' },
+  { id: '3a', label: '3 años (36 meses)', labelCorto: '3 años', cantidad: 3, unidad: 'anos' },
   { id: '5a', label: '5 años', labelCorto: '5 años', cantidad: 5, unidad: 'anos' },
   { id: 'no_vence', label: 'No vence (Permanente)', labelCorto: 'No vence', cantidad: 0, unidad: 'dias', esNoVence: true },
 ];
+
+export interface SugerenciaTipoDocumento {
+  presetId?: string;
+  vigenciaTexto: string;
+  carpetaSugerida?: CarpetaDocumento;
+  entidadSugerida?: string;
+}
+
+/** Vigencias legales recomendadas y organismo emisor sugerido según el tipo de documento. */
+export const SUGERENCIA_POR_TIPO_DOCUMENTO: Partial<Record<TipoDocumento, SugerenciaTipoDocumento>> = {
+  rupdae: {
+    vigenciaTexto: 'Registro minero obligatorio (Min. Minas)',
+    carpetaSugerida: 'permisos_mineros',
+    entidadSugerida: 'Ministerio de Desarrollo Minero Ecológico',
+  },
+  ragda: {
+    vigenciaTexto: 'Registro ambiental obligatorio (MINEC)',
+    carpetaSugerida: 'permisos_mineros',
+    entidadSugerida: 'Ministerio para el Ecosocialismo (MINEC)',
+  },
+  rum: {
+    presetId: '3a',
+    vigenciaTexto: 'Vigencia legal estándar: 3 años',
+    carpetaSugerida: 'permisos_mineros',
+    entidadSugerida: 'Ministerio de Desarrollo Minero Ecológico',
+  },
+  guia_movilizacion: {
+    vigenciaTexto: 'Según emisión de guía minera',
+    carpetaSugerida: 'permisos_mineros',
+    entidadSugerida: 'Ministerio de Desarrollo Minero Ecológico',
+  },
+  permiso_minero: {
+    vigenciaTexto: 'Según providencia o concesión minera',
+    carpetaSugerida: 'permisos_mineros',
+    entidadSugerida: 'Ministerio de Desarrollo Minero Ecológico',
+  },
+  permiso_ambiental: {
+    vigenciaTexto: 'Según autorización ambiental',
+    carpetaSugerida: 'permisos_mineros',
+    entidadSugerida: 'Ministerio para el Ecosocialismo (MINEC)',
+  },
+  licencia_actividades_economicas: {
+    presetId: '3a',
+    vigenciaTexto: 'Vigencia legal estándar: 3 años',
+    carpetaSugerida: 'tributario_fiscal',
+    entidadSugerida: 'Alcaldía / Dirección de Hacienda Municipal',
+  },
+  patente_municipal: {
+    presetId: '1a',
+    vigenciaTexto: 'Anual / Según ordenanza municipal',
+    carpetaSugerida: 'tributario_fiscal',
+    entidadSugerida: 'Alcaldía / Dirección de Hacienda Municipal',
+  },
+  solvencia_municipal: {
+    presetId: '90d',
+    vigenciaTexto: 'Solvencia municipal / aseo / bomberos',
+    carpetaSugerida: 'tributario_fiscal',
+    entidadSugerida: 'Alcaldía / Bomberos',
+  },
+  islr: {
+    vigenciaTexto: 'Declaración / Comprobante tributario (SENIAT)',
+    carpetaSugerida: 'tributario_fiscal',
+    entidadSugerida: 'SENIAT',
+  },
+  iva: {
+    vigenciaTexto: 'Declaración / Comprobante tributario (SENIAT)',
+    carpetaSugerida: 'tributario_fiscal',
+    entidadSugerida: 'SENIAT',
+  },
+  igtf: {
+    vigenciaTexto: 'Declaración / Percepción IGTF (SENIAT)',
+    carpetaSugerida: 'tributario_fiscal',
+    entidadSugerida: 'SENIAT',
+  },
+  isae: {
+    vigenciaTexto: 'Declaración / Pago Municipal (ISAE)',
+    carpetaSugerida: 'tributario_fiscal',
+    entidadSugerida: 'Alcaldía / Dirección de Hacienda Municipal',
+  },
+  comprobante_retencion: {
+    vigenciaTexto: 'Comprobante fiscal de retención',
+    carpetaSugerida: 'tributario_fiscal',
+    entidadSugerida: 'SENIAT / Hacienda Municipal',
+  },
+  solvencia_fiscal: {
+    presetId: '90d',
+    vigenciaTexto: 'Solvencia / Tributo fiscal',
+    carpetaSugerida: 'tributario_fiscal',
+    entidadSugerida: 'SENIAT / Ente Tributario',
+  },
+  acta_constitutiva: {
+    presetId: 'no_vence',
+    vigenciaTexto: 'Documento constitutivo permanente',
+    carpetaSugerida: 'legal_constitutivo',
+    entidadSugerida: 'Registro Mercantil',
+  },
+  acta_modificacion: {
+    presetId: 'no_vence',
+    vigenciaTexto: 'Acta protocolizada permanente',
+    carpetaSugerida: 'legal_constitutivo',
+    entidadSugerida: 'Registro Mercantil',
+  },
+  publicacion_mercantil: {
+    presetId: 'no_vence',
+    vigenciaTexto: 'Registro permanente (o según estatutos)',
+    carpetaSugerida: 'legal_constitutivo',
+    entidadSugerida: 'Registro Mercantil',
+  },
+  registro_mercantil: {
+    presetId: 'no_vence',
+    vigenciaTexto: 'Expediente del Registro Mercantil (SAREN)',
+    carpetaSugerida: 'legal_constitutivo',
+    entidadSugerida: 'SAREN / Registro Mercantil',
+  },
+  poder_legal: {
+    presetId: 'no_vence',
+    vigenciaTexto: 'Vigencia según alcance del poder',
+    carpetaSugerida: 'legal_constitutivo',
+    entidadSugerida: 'Notaría Pública',
+  },
+  rif: {
+    vigenciaTexto: 'Registro de Información Fiscal (SENIAT)',
+    carpetaSugerida: 'legal_constitutivo',
+    entidadSugerida: 'SENIAT',
+  },
+  cedula: {
+    vigenciaTexto: 'Documento de identidad del representante legal',
+    carpetaSugerida: 'socios_representantes',
+    entidadSugerida: 'SAIME',
+  },
+  cedula_socio: {
+    vigenciaTexto: 'Documento de identidad del socio',
+    carpetaSugerida: 'socios_representantes',
+    entidadSugerida: 'SAIME',
+  },
+  rif_socio: {
+    vigenciaTexto: 'RIF personal del socio (SENIAT)',
+    carpetaSugerida: 'socios_representantes',
+    entidadSugerida: 'SENIAT',
+  },
+  contrato_arrendamiento: {
+    presetId: '1a',
+    vigenciaTexto: 'Revisar vigencia pactada en contrato',
+    carpetaSugerida: 'contratos_servicios',
+  },
+  alianza_estrategica: {
+    presetId: '1a',
+    vigenciaTexto: 'Revisar vigencia pactada en alianza',
+    carpetaSugerida: 'contratos_servicios',
+  },
+  contrato_servicio: {
+    presetId: '1a',
+    vigenciaTexto: 'Revisar vigencia pactada en convenio',
+    carpetaSugerida: 'contratos_servicios',
+  },
+  inpsasel: {
+    presetId: '1a',
+    vigenciaTexto: 'Seguridad y Salud Laboral (LOPCIMAT)',
+    carpetaSugerida: 'laboral_parafiscal',
+    entidadSugerida: 'INPSASEL',
+  },
+  inces: { presetId: '90d', vigenciaTexto: 'Trimestral (3 meses)', carpetaSugerida: 'laboral_parafiscal', entidadSugerida: 'INCES' },
+  inces_declaracion: { presetId: '90d', vigenciaTexto: 'Trimestral (3 meses)', carpetaSugerida: 'laboral_parafiscal', entidadSugerida: 'INCES' },
+  inces_pago: { presetId: '90d', vigenciaTexto: 'Trimestral (3 meses)', carpetaSugerida: 'laboral_parafiscal', entidadSugerida: 'INCES' },
+  inces_solvencia: { presetId: '90d', vigenciaTexto: 'Trimestral (3 meses)', carpetaSugerida: 'laboral_parafiscal', entidadSugerida: 'INCES' },
+  faov: { presetId: '30d', vigenciaTexto: 'Mensual (1 mes)', carpetaSugerida: 'laboral_parafiscal', entidadSugerida: 'BANAVIH' },
+  faov_planilla: { presetId: '30d', vigenciaTexto: 'Mensual (1 mes)', carpetaSugerida: 'laboral_parafiscal', entidadSugerida: 'BANAVIH' },
+  faov_pago: { presetId: '30d', vigenciaTexto: 'Mensual (1 mes)', carpetaSugerida: 'laboral_parafiscal', entidadSugerida: 'BANAVIH' },
+  faov_solvencia: { presetId: '30d', vigenciaTexto: 'Mensual (1 mes)', carpetaSugerida: 'laboral_parafiscal', entidadSugerida: 'BANAVIH' },
+  ivss: { presetId: '90d', vigenciaTexto: 'Trimestral (3 meses)', carpetaSugerida: 'laboral_parafiscal', entidadSugerida: 'IVSS' },
+  ivss_planilla: { presetId: '90d', vigenciaTexto: 'Trimestral (3 meses)', carpetaSugerida: 'laboral_parafiscal', entidadSugerida: 'IVSS' },
+  ivss_pago: { presetId: '90d', vigenciaTexto: 'Trimestral (3 meses)', carpetaSugerida: 'laboral_parafiscal', entidadSugerida: 'IVSS' },
+  ivss_solvencia: { presetId: '90d', vigenciaTexto: 'Trimestral (3 meses)', carpetaSugerida: 'laboral_parafiscal', entidadSugerida: 'IVSS' },
+  mintras: { presetId: '90d', vigenciaTexto: 'Trimestral (3 meses)', carpetaSugerida: 'laboral_parafiscal', entidadSugerida: 'MINTRAS / RNET' },
+  mintras_declaracion: { presetId: '90d', vigenciaTexto: 'Trimestral (3 meses)', carpetaSugerida: 'laboral_parafiscal', entidadSugerida: 'MINTRAS / RNET' },
+  mintras_pago: { presetId: '90d', vigenciaTexto: 'Trimestral (3 meses)', carpetaSugerida: 'laboral_parafiscal', entidadSugerida: 'MINTRAS / RNET' },
+  mintras_solvencia: { presetId: '90d', vigenciaTexto: 'Trimestral (3 meses)', carpetaSugerida: 'laboral_parafiscal', entidadSugerida: 'MINTRAS / RNET' },
+  otro: {
+    vigenciaTexto: 'Respaldo general (ubicación manual u Otros Archivos)',
+    carpetaSugerida: 'otros',
+  },
+};
+
+export interface ClasificacionLegalEsperada {
+  id: string;
+  empresaPatron: RegExp;
+  empresaEtiqueta: string;
+  tipo: TipoDocumento;
+  tituloSugerido: string;
+  carpeta: CarpetaDocumento;
+  presetVigenciaId: string;
+  vigenciaEtiqueta: string;
+  contraparteSugerida?: string;
+}
+
+/** Lineamientos específicos de clasificación legal solicitados para La Cantera (MITS). */
+export const CLASIFICACIONES_LEGALES_POR_EMPRESA: ClasificacionLegalEsperada[] = [
+  {
+    id: 'mits-pub-mercantil',
+    empresaPatron: /^mits$|mineria\s*internacional/i,
+    empresaEtiqueta: 'Minería Internacional TS, C.A.',
+    tipo: 'publicacion_mercantil',
+    tituloSugerido: 'Publicaciones Mercantiles · Minería Internacional TS, C.A.',
+    carpeta: 'legal_constitutivo',
+    presetVigenciaId: 'no_vence',
+    vigenciaEtiqueta: 'Permanente',
+  },
+  {
+    id: 'mits-lic-act-econ',
+    empresaPatron: /^mits$|mineria\s*internacional/i,
+    empresaEtiqueta: 'Minería Internacional TS, C.A.',
+    tipo: 'licencia_actividades_economicas',
+    tituloSugerido: 'Licencia de Actividades Económicas · Minería Internacional TS, C.A.',
+    carpeta: 'tributario_fiscal',
+    presetVigenciaId: '3a',
+    vigenciaEtiqueta: '3 años',
+  },
+  {
+    id: 'mits-rum',
+    empresaPatron: /^mits$|mineria\s*internacional/i,
+    empresaEtiqueta: 'Minería Internacional TS, C.A.',
+    tipo: 'rum',
+    tituloSugerido: 'Registro Único Minero (RUM) · Minería Internacional TS, C.A.',
+    carpeta: 'permisos_mineros',
+    presetVigenciaId: '3a',
+    vigenciaEtiqueta: '3 años',
+  },
+  {
+    id: 'mits-alianza',
+    empresaPatron: /^mits$|mineria\s*internacional/i,
+    empresaEtiqueta: 'Minería Internacional TS, C.A.',
+    tipo: 'alianza_estrategica',
+    tituloSugerido: 'Alianza Estratégica · Minería Internacional TS, C.A.',
+    carpeta: 'contratos_servicios',
+    presetVigenciaId: '1a',
+    vigenciaEtiqueta: 'Según alianza',
+  },
+];
+
+export function clasificacionesLegalesParaEmpresa(
+  empresa: Pick<Empresa, 'clave' | 'nombre'> | null | undefined,
+): ClasificacionLegalEsperada[] {
+  if (!empresa) return CLASIFICACIONES_LEGALES_POR_EMPRESA;
+  const clave = empresa.clave.trim();
+  const nombre = empresa.nombre.trim();
+  return CLASIFICACIONES_LEGALES_POR_EMPRESA.filter(
+    (c) => c.empresaPatron.test(clave) || c.empresaPatron.test(nombre),
+  );
+}
 
 /** Obtiene la fecha de hoy en formato YYYY-MM-DD en la zona local */
 export function obtenerHoyIso(): string {

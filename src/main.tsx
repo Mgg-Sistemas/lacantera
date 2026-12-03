@@ -129,6 +129,10 @@ try {
       </QueryClientProvider>
     </StrictMode>,
   )
+
+  void import('./shared/lib/webpush')
+    .then((m) => m.registrarServiceWorkerPush())
+    .catch(() => { /* SW es best-effort */ })
 } catch (error) {
   if (esArchivoQueNoLlego(error) && recordarIntento()) {
     location.reload()

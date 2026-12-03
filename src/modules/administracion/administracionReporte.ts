@@ -1,5 +1,5 @@
 /* ============================================================================
-   Golden Touch · Administración · reporte del histórico (datos puros)
+   La Cantera · Administración · reporte del histórico (datos puros)
    El estándar del sistema: UNA lectura → UN armado → varias salidas (WhatsApp,
    PDF, Excel), todas diciendo lo mismo. Toma los movimientos YA filtrados y,
    según la DIMENSIÓN elegida (empresa/categoría/proveedor/período/moneda/estado),

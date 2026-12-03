@@ -1,5 +1,5 @@
 /* ============================================================
-   Golden Touch · Administración · pestaña «Reporte» (dinámico)
+   La Cantera · Administración · pestaña «Reporte» (dinámico)
    (05/11/2026)
 
    Reporte multidimensional integral para Minería y Administración:
@@ -21,7 +21,8 @@ import { cargarTasaBcv, TASA_FALLBACK } from './administracionTasa';
 import { descargarReporteAdminPdf } from './administracionReportePdf';
 import { descargarReporteAdminExcel } from './administracionReporteExcel';
 import { reporteMovimientosTxt } from './administracionWhatsApp';
-import { WhatsAppReporteModal } from './WhatsAppReporteModal';
+import { ReporteDiarioAdminModal, type VistaWhatsappAdmin } from './ReporteDiarioAdminModal';
+import { BotonReporteDia } from '@/shared/ui/RecordatorioJornada';
 import { ExportarAdministracionModal } from './ExportarAdministracionModal';
 import { ExportarDocumentosModal } from './ExportarDocumentosModal';
 import { descargarDocumentosPdf, descargarDocumentosExcel, generarTextoWhatsappDocs } from './exportarDocumentos';
@@ -48,10 +49,22 @@ const fFechaHora = new Intl.DateTimeFormat('es-VE', {
   minute: '2-digit',
 });
 
-export function ReporteTab({ repo, empresaClave, empresas }: {
+export function ReporteTab({
+  repo,
+  empresaClave,
+  empresas,
+  avisoReporteActivo = false,
+  abrirReporteDiaSeq = 0,
+  onAccionWhatsapp,
+  onAbrirConfigAviso,
+}: {
   repo: AdminRepo;
   empresaClave: string | null;
   empresas: Empresa[];
+  avisoReporteActivo?: boolean;
+  abrirReporteDiaSeq?: number;
+  onAccionWhatsapp?: () => void;
+  onAbrirConfigAviso?: () => void;
 }) {
   const [ambito, setAmbito] = useState<'gastos' | 'documentos' | 'centros'>('centros');
   const [subVistaCentros, setSubVistaCentros] = useState<'integral' | 'documentos' | 'gastos' | 'responsables' | 'historial'>('integral');
@@ -71,8 +84,12 @@ export function ReporteTab({ repo, empresaClave, empresas }: {
   const [categoriaId, setCategoriaId] = useState('');
   const [agruparPor, setAgruparPor] = useState<DimensionReporte>('categoria');
   const [tasa, setTasa] = useState(TASA_FALLBACK);
-  const [wsp, setWsp] = useState<string | null>(null);
+  const [modalWspVista, setModalWspVista] = useState<VistaWhatsappAdmin | null>(null);
   const [modalExportar, setModalExportar] = useState(false);
+
+  useEffect(() => {
+    if (abrirReporteDiaSeq > 0) setModalWspVista('diario');
+  }, [abrirReporteDiaSeq]);
 
   // Filtros de Centros y Responsables
   const [filtroCentroId, setFiltroCentroId] = useState<string>('todos');
@@ -132,8 +149,12 @@ export function ReporteTab({ repo, empresaClave, empresas }: {
   const dim = ETIQUETA_DIMENSION[agruparPor];
   const maxVal = Math.max(1, ...grupos.map((g) => g.equivUsd));
 
+  const textoGastos = useMemo(
+    () => reporteMovimientosTxt(grupos, total, { empresaNombre, periodoLabel: alcanceLabel, dimLabel: dim.toLowerCase() }),
+    [grupos, total, empresaNombre, alcanceLabel, dim],
+  );
   function abrirWhatsApp() {
-    setWsp(reporteMovimientosTxt(grupos, total, { empresaNombre, periodoLabel: alcanceLabel, dimLabel: dim.toLowerCase() }));
+    setModalWspVista('gastos');
   }
   async function descargarPdf() {
     try { await descargarReporteAdminPdf(data); } catch (e) { toast(e instanceof Error ? e.message : 'No se pudo generar el PDF.', 'error'); }
@@ -178,16 +199,18 @@ export function ReporteTab({ repo, empresaClave, empresas }: {
     }
   }
 
+  const textoDocs = useMemo(
+    () => generarTextoWhatsappDocs({
+      filas: docsNormalizados,
+      grupos: gruposDocs,
+      resumen: resumenDocs,
+      periodoLabel: 'Inventario General',
+      empresaNombre,
+    }),
+    [docsNormalizados, gruposDocs, resumenDocs, empresaNombre],
+  );
   function abrirDocsWhatsApp() {
-    setWsp(
-      generarTextoWhatsappDocs({
-        filas: docsNormalizados,
-        grupos: gruposDocs,
-        resumen: resumenDocs,
-        periodoLabel: 'Inventario General',
-        empresaNombre,
-      }),
-    );
+    setModalWspVista('docs');
   }
 
   // 3. Cálculos de Centros de Acopio, Fases y Responsables (Solo centros activos)
@@ -268,20 +291,20 @@ export function ReporteTab({ repo, empresaClave, empresas }: {
   }, [matrizCentros]);
 
   // Generador de WhatsApp específico para Centros y Fases
-  function abrirCentrosWhatsApp() {
+  const textoCentros = useMemo(() => {
     const lineas = [
-      `🏛️ *MINERIA INTERNACIONAL TS, C.A. · ESTADO DE CENTROS DE ACOPIO, FASES Y RESPONSABLES*`,
+      `🏛️ *MINERIA INTERNACIONAL TS, C.A. · ESTADO DE PLANTAS, ALIANZAS, FASES Y RESPONSABLES*`,
       `🏢 Empresa: *${empresaNombre || 'Consolidado General'}*`,
       `📅 Fecha de corte: *${fFechaHora.format(new Date())}*`,
       '',
-      `*RESUMEN EJECUTIVO:*`,
-      `• Centros de Acopio Monitoreados: *${kpisCentros.total}*`,
-      `• 🟢 Centros al Día (100% cumplido): *${kpisCentros.alDia}*`,
-      `• 🟡 Centros en Regularización: *${kpisCentros.atencion}*`,
-      `• 🔴 Centros en Alerta Crítica: *${kpisCentros.critico}*`,
-      `• 💰 Presupuesto Fijo Mensual Centros: *$ ${num0(kpisCentros.gastoTotalUsd)} / mes*`,
+      `📊 *RESUMEN EJECUTIVO:*`,
+      `🏭 Plantas y Alianzas Monitoreadas: *${kpisCentros.total}*`,
+      `🟢 Al Día (100% cumplido): *${kpisCentros.alDia}*`,
+      `🟡 En Regularización: *${kpisCentros.atencion}*`,
+      `🔴 En Alerta Crítica: *${kpisCentros.critico}*`,
+      `💰 Presupuesto Fijo Mensual: *$ ${num0(kpisCentros.gastoTotalUsd)} / mes*`,
       '',
-      `*DIAGNÓSTICO POR CENTRO DE ACOPIO:*`,
+      `📋 *DIAGNÓSTICO POR PLANTA / ALIANZA:*`,
     ];
 
     matrizCentros.forEach((c, idx) => {
@@ -296,7 +319,11 @@ export function ReporteTab({ repo, empresaClave, empresas }: {
     });
 
     lineas.push(`_Generado automáticamente desde Sistema La Cantera · Minería Internacional TS, C.A._`);
-    setWsp(lineas.join('\n'));
+    return lineas.join('\n');
+  }, [empresaNombre, kpisCentros, matrizCentros]);
+
+  function abrirCentrosWhatsApp() {
+    setModalWspVista('centros');
   }
 
   return (
@@ -310,7 +337,7 @@ export function ReporteTab({ repo, empresaClave, empresas }: {
             onClick={() => setAmbito('centros')}
             style={{ fontWeight: 700 }}
           >
-            🏢 Centros de Acopio, Fases y Responsables ({centrosFiltradosEmpresa.length})
+            🏢 Plantas, Alianzas, Fases y Responsables ({centrosFiltradosEmpresa.length})
           </button>
           <button
             type="button"
@@ -327,6 +354,12 @@ export function ReporteTab({ repo, empresaClave, empresas }: {
             📌 Gastos Fijos y Movimientos ({movs.length})
           </button>
         </div>
+        <BotonReporteDia
+          avisoActivo={avisoReporteActivo}
+          onClick={() => setModalWspVista('diario')}
+          onConfigClick={onAbrirConfigAviso}
+          sizeClass="btn-sm"
+        />
       </div>
 
       {/* 2. ÁMBITO: Centros de Acopio, Fases y Responsables */}
@@ -336,10 +369,10 @@ export function ReporteTab({ repo, empresaClave, empresas }: {
           <div className="card" style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '.75rem', flexWrap: 'wrap' }}>
             <div>
               <strong style={{ fontSize: '1.08rem', color: '#ff8a00' }}>
-                🏢 Control de Centros de Acopio, Fases Operativas y Responsables
+                🏢 Control de Plantas, Alianzas, Fases Operativas y Responsables
               </strong>
               <div className="muted" style={{ fontSize: '.78rem', marginTop: '.2rem' }}>
-                {empresaNombre || 'Todas las empresas'} · {kpisCentros.total} centros de acopio · {matrizResponsables.length} responsables asignados
+                {empresaNombre || 'Todas las empresas'} · {kpisCentros.total} plantas/alianzas · {matrizResponsables.length} responsables asignados
               </div>
             </div>
 
@@ -367,9 +400,9 @@ export function ReporteTab({ repo, empresaClave, empresas }: {
           {/* KPIs Globales de Centros de Acopio */}
           <div className="adm-kpis" style={{ marginTop: '.75rem' }}>
             <div className="adm-kpi oro">
-              <span className="adm-kpi-lbl">Centros de Acopio</span>
+              <span className="adm-kpi-lbl">Plantas y Alianzas</span>
               <span className="adm-kpi-num">{kpisCentros.total}</span>
-              <span className="adm-kpi-sub">Sedes y plantas activas</span>
+              <span className="adm-kpi-sub">Unidades y alianzas activas</span>
             </div>
             <div className="adm-kpi">
               <span className="adm-kpi-lbl" style={{ color: '#10b981' }}>Centros al Día</span>
@@ -468,7 +501,7 @@ export function ReporteTab({ repo, empresaClave, empresas }: {
             <div style={{ marginTop: '.75rem', display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(320px, 1fr))', gap: '.75rem' }}>
               {matrizCentrosFiltrada.length === 0 ? (
                 <div className="card" style={{ gridColumn: '1 / -1' }}>
-                  <EmptyState icon="🏢" message="No se encontraron centros de acopio con los filtros seleccionados." />
+                  <EmptyState icon="🏢" message="No se encontraron plantas ni alianzas con los filtros seleccionados." />
                 </div>
               ) : (
                 matrizCentrosFiltrada.map((c) => {
@@ -617,7 +650,7 @@ export function ReporteTab({ repo, empresaClave, empresas }: {
                           {r.nivelResponsabilidad === 'empresa_completa'
                             ? '🏢 Empresa Completa'
                             : r.nivelResponsabilidad === 'centro_acopio'
-                            ? '🏭 Centro de Acopio'
+                            ? '🏭 Planta / Alianza'
                             : r.nivelResponsabilidad === 'gastos_fijos'
                             ? '💰 Gastos Fijos'
                             : '📑 Documentos Puntuales'}
@@ -984,8 +1017,19 @@ export function ReporteTab({ repo, empresaClave, empresas }: {
         />
       )}
 
-      {wsp != null && (
-        <WhatsAppReporteModal titulo={`Reporte · ${alcanceLabel}`} texto={wsp} onClose={() => setWsp(null)} />
+      {modalWspVista != null && (
+        <ReporteDiarioAdminModal
+          repo={repo}
+          empresas={empresas}
+          vistaInicial={modalWspVista}
+          empresaClaveInicial={empresaClave}
+          textoCentros={textoCentros}
+          textoDocs={textoDocs}
+          textoGastos={textoGastos}
+          onAccionWhatsapp={onAccionWhatsapp}
+          onAbrirConfig={onAbrirConfigAviso}
+          onClose={() => setModalWspVista(null)}
+        />
       )}
     </div>
   );

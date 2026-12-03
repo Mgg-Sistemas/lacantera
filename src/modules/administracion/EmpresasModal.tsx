@@ -1,8 +1,8 @@
 /* ============================================================
-   Golden Touch · Administración · gestionar EMPRESAS (lista propia del módulo)
-   Alta / edición / baja de las empresas de Administración (admin_empresas),
-   separada de RRHH. «Eliminar» = DESACTIVAR si la empresa tiene gastos
-   asociados (no se pierde el histórico); si no tiene, se puede borrar.
+   La Cantera · Administración · gestionar EMPRESAS (lista propia del módulo)
+   Alta / edición / baja de las empresas de Administración (admin_empresas).
+   «Eliminar» = DESACTIVAR si la empresa tiene gastos asociados (no se pierde
+   el histórico); si no tiene, se puede borrar.
    ============================================================ */
 import { useCallback, useEffect, useState } from 'react';
 import { Modal, ConfirmDialog } from '@/shared/ui/Modal';
@@ -10,8 +10,8 @@ import { toast } from '@/shared/ui/Toast';
 import type { Moneda } from './administracionCalculo';
 import type { AdminRepo, Empresa, EmpresaInput } from './admin.repository';
 
-interface Draft { id: string | null; clave: string; nombre: string; rif: string; moneda: '' | Moneda; activa: boolean; }
-const VACIO: Draft = { id: null, clave: '', nombre: '', rif: '', moneda: '', activa: true };
+interface Draft { id: string | null; clave: string; nombre: string; rif: string; moneda: '' | Moneda; logoPath: string; activa: boolean; }
+const VACIO: Draft = { id: null, clave: '', nombre: '', rif: '', moneda: '', logoPath: '', activa: true };
 
 export function EmpresasModal({ repo, onClose, onChanged }: {
   repo: AdminRepo;
@@ -38,11 +38,11 @@ export function EmpresasModal({ repo, onClose, onChanged }: {
   async function guardar() {
     const clave = d.clave.trim().toUpperCase();
     const nombre = d.nombre.trim();
-    if (!/^[A-Z0-9]{2,8}$/.test(clave)) { toast('La clave es de 2 a 8 letras o números (p. ej. GT).', 'warning', { silent: true }); return; }
+    if (!/^[A-Z0-9]{2,8}$/.test(clave)) { toast('La clave es de 2 a 8 letras o números (p. ej. MITS).', 'warning', { silent: true }); return; }
     if (!nombre) { toast('El nombre / razón social es obligatorio.', 'warning', { silent: true }); return; }
     if (empresas.some((e) => e.clave === clave && e.id !== d.id)) { toast(`Ya existe una empresa con la clave «${clave}».`, 'warning', { silent: true }); return; }
     const entrada: EmpresaInput = {
-      clave, nombre, rif: d.rif.trim() || null, moneda: d.moneda || null, logoPath: null,
+      clave, nombre, rif: d.rif.trim() || null, moneda: d.moneda || null, logoPath: d.logoPath.trim() || null,
       activa: d.activa, orden: d.id ? (empresas.find((e) => e.id === d.id)?.orden ?? 0) : (empresas.length + 1),
     };
     setGuardando(true);
@@ -75,7 +75,11 @@ export function EmpresasModal({ repo, onClose, onChanged }: {
       await cargar();
       onChanged();
     } catch (err) {
-      toast(`No se pudo eliminar: ${err instanceof Error ? err.message : 'error'}`, 'error');
+      if (err && typeof err === 'object' && 'code' in err && err.code === '23503') {
+        toast('Esta empresa tiene registros vinculados. Desactívala para conservar su histórico.', 'warning');
+      } else {
+        toast(`No se pudo eliminar: ${err instanceof Error ? err.message : 'error'}`, 'error');
+      }
     }
   }
 
@@ -115,6 +119,10 @@ export function EmpresasModal({ repo, onClose, onChanged }: {
             </select>
           </div>
           <div className="form-row">
+            <label htmlFor="emp-logo">Logo del acta <span className="muted">(URL pública opcional)</span></label>
+            <input id="emp-logo" className="input" value={d.logoPath} onChange={(e) => set('logoPath', e.target.value)} placeholder="https://…" />
+          </div>
+          <div className="form-row" style={{ justifyContent: 'flex-end' }}>
             <label style={{ display: 'flex', alignItems: 'center', gap: '.5rem' }}>
               <input type="checkbox" checked={d.activa} onChange={(e) => set('activa', e.target.checked)} /> Activa
             </label>
@@ -147,7 +155,7 @@ export function EmpresasModal({ repo, onClose, onChanged }: {
                   <td>{e.moneda ?? '—'}</td>
                   <td>{e.activa ? 'Activa' : 'Inactiva'}</td>
                   <td style={{ whiteSpace: 'nowrap', textAlign: 'right' }}>
-                    <button type="button" className="btn btn-sm btn-ghost" onClick={() => setD({ id: e.id, clave: e.clave, nombre: e.nombre, rif: e.rif ?? '', moneda: e.moneda ?? '', activa: e.activa })}>Editar</button>
+                    <button type="button" className="btn btn-sm btn-ghost" onClick={() => setD({ id: e.id, clave: e.clave, nombre: e.nombre, rif: e.rif ?? '', moneda: e.moneda ?? '', logoPath: e.logoPath ?? '', activa: e.activa })}>Editar</button>
                     <button type="button" className="btn btn-sm btn-ghost" onClick={() => void alternarActiva(e)}>{e.activa ? 'Desactivar' : 'Activar'}</button>
                     <button type="button" className="btn btn-sm btn-ghost" onClick={() => setAEliminar(e)}>Eliminar</button>
                   </td>

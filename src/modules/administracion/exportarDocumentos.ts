@@ -1,5 +1,5 @@
 /* ============================================================
-   Golden Touch · Administración · Exportación de Documentos y Permisos
+   La Cantera · Administración · Exportación de Documentos y Permisos
    (PDF / Excel / CSV / WhatsApp)
    (04/11/2026)
 
@@ -385,7 +385,7 @@ export async function descargarDocumentosPdf(opts: OpcionesExportarDocsPdf): Pro
   }
 
   // Nombre de archivo con fecha y empresa
-  const slugEmpresa = (empresaNombre || 'GT').replace(/[^a-zA-Z0-9]/g, '_').substring(0, 15);
+  const slugEmpresa = (empresaNombre || 'MITS').replace(/[^a-zA-Z0-9]/g, '_').substring(0, 15);
   const slugFecha = new Date().toISOString().slice(0, 10);
   const nombreArchivo = `Reporte_Documentos_${slugEmpresa}_${slugFecha}.pdf`;
 
@@ -539,7 +539,7 @@ export async function descargarDocumentosExcel(opts: {
   const buf = XLSX.write(wb, { type: 'array', bookType: 'xlsx' });
   const blob = new Blob([buf], { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' });
 
-  const slugEmp = (empresaNombre || 'GT').replace(/[^a-zA-Z0-9]/g, '_').substring(0, 15);
+  const slugEmp = (empresaNombre || 'MITS').replace(/[^a-zA-Z0-9]/g, '_').substring(0, 15);
   const slugF = new Date().toISOString().slice(0, 10);
   previewExcel(blob, `Reporte_Documentos_${slugEmp}_${slugF}.xlsx`);
 }
@@ -596,7 +596,7 @@ export function descargarDocumentosCsv(filas: FilaReporteDoc[], empresaNombre?: 
   const url = URL.createObjectURL(blob);
   const a = document.createElement('a');
   a.href = url;
-  const slug = (empresaNombre || 'GT').replace(/[^a-zA-Z0-9]/g, '_').substring(0, 15);
+  const slug = (empresaNombre || 'MITS').replace(/[^a-zA-Z0-9]/g, '_').substring(0, 15);
   a.download = `Reporte_Documentos_${slug}_${new Date().toISOString().slice(0, 10)}.csv`;
   document.body.appendChild(a);
   a.click();

@@ -1,5 +1,5 @@
 /* ============================================================
-   Golden Touch · Administración · Notificaciones Push y Alertas Inteligentes
+   La Cantera · Administración · Notificaciones Push y Alertas Inteligentes
    (PWA + Web Push + Web Audio + Hitos Descartables de Vigencia)
    ============================================================ */
 
@@ -14,8 +14,8 @@ import {
 import type { DocumentoEmpresa, StatusVencimiento } from './admin.repository';
 import { diasRestantes } from './admin.repository';
 
-const STORAGE_KEY_DESCARTES = 'gt.admin.notif_descartes_v1';
-const STORAGE_KEY_SONIDO_MUTED = 'gt.admin.notif_sonido_muted';
+const STORAGE_KEY_DESCARTES = 'lacantera.admin.notif_descartes_v1';
+const STORAGE_KEY_SONIDO_MUTED = 'lacantera.admin.notif_sonido_muted';
 
 /** Hitos canónicos de tiempo establecido para documentos por vencer o vencidos */
 export type HitoVigencia =
@@ -285,13 +285,13 @@ export function dispararSonidoAlertaAdmin(): void {
  * Envía una notificación Web Push / Notification nativa en el dispositivo
  * para el módulo de Administración (respetando si el módulo está activo en Ajustes)
  */
-export async function emitirNotificacionPushNativa(titulo: string, cuerpo: string, url = '/administracion'): Promise<boolean> {
+export async function emitirNotificacionPushNativa(titulo: string, cuerpo: string, url = '/app/administracion'): Promise<boolean> {
   return await emitirWebPush({
     titulo,
     cuerpo,
     url,
     modulo: 'administracion',
-    tag: 'gt-admin-alerta',
+    tag: 'lacantera-admin-alerta',
     vibrar: true,
   });
 }

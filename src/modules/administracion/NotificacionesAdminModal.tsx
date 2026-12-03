@@ -1,5 +1,5 @@
 /* ============================================================
-   Golden Touch · Administración · Centro de Alertas y Notificaciones Push
+   La Cantera · Administración · Notificaciones y Alertas Inteligentes
    (Modal interactivo, descarte por tiempos establecidos y PWA Push)
    ============================================================ */
 
@@ -96,12 +96,12 @@ export function NotificacionesAdminModal({
   const handleProbarAlertaAdmin = async () => {
     dispararSonidoAlertaAdmin();
     const docEjemplo = alertas[0]?.nombre || 'RIF ACTUALIZADO MINERIA INTERNACIONAL';
-    const empresaEjemplo = alertas[0]?.empresaClave || empresaClave || 'GT';
+    const empresaEjemplo = alertas[0]?.empresaClave || empresaClave || 'MITS';
     const diasEjemplo = alertas[0]?.diasRestantes ?? 3;
     const enviado = await emitirNotificacionPushNativa(
       `💼 Alerta de Documento · ${empresaEjemplo}`,
       `«${docEjemplo}»: Vence en ${diasEjemplo} días. Requiere atención oportuna.`,
-      '/administracion',
+      '/app/administracion',
     );
     if (enviado) {
       toast('Notificación de documento enviada al dispositivo.', 'success');

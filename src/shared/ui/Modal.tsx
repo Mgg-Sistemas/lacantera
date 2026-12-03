@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useId, useRef, useState, type ReactNode } from 'react';
+import { useCallback, useEffect, useId, useRef, useState, type CSSProperties, type ReactNode } from 'react';
 import { createPortal } from 'react-dom';
 import { toast } from '@/shared/ui/Toast';
 import {
@@ -20,9 +20,10 @@ interface ModalProps {
   children: ReactNode;
   footer?: ReactNode;
   className?: string;
+  style?: CSSProperties;
 }
 
-export function Modal({ title, size = 'md', compact = false, onClose, onMinimizar, minimizable, children, footer, className }: ModalProps) {
+export function Modal({ title, size = 'md', compact = false, onClose, onMinimizar, minimizable, children, footer, className, style }: ModalProps) {
   // Minimizar en TODOS los módulos (21/10/2026): salvo que la página traiga su propio onMinimizar o sea un
   // modal pequeño de confirmación, la ventana se oculta sin desmontarse y deja su pestaña en la barra de
   // abajo (hasta MAX_MINIMIZADAS, solo dentro del módulo). Al restaurarla vuelve tal como estaba.
@@ -73,7 +74,7 @@ export function Modal({ title, size = 'md', compact = false, onClose, onMinimiza
   // con la ✕ (o un botón explícito del pie). Así no se pierde lo cargado por error.
   return createPortal(
     <div className={`modal-backdrop ${className ? `${className}-backdrop` : ''}`} style={oculto ? { display: 'none' } : undefined}>
-      <div className={`modal ${compact ? 'modal-compact' : ''} ${size === 'lg' ? 'modal-lg' : size === 'xl' ? 'modal-xl' : ''} ${className ?? ''}`}>
+      <div className={`modal ${compact ? 'modal-compact' : ''} ${size === 'lg' ? 'modal-lg' : size === 'xl' ? 'modal-xl' : ''} ${className ?? ''}`} style={style}>
         <div className="modal-header">
           <h3 style={{ margin: 0, minWidth: 0, flex: '1 1 auto', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{title ?? ''}</h3>
           <div style={{ display: 'flex', gap: '.35rem', flexShrink: 0 }}>

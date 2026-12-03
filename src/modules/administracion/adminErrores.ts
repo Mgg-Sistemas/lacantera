@@ -1,5 +1,5 @@
 /* ============================================================
-   Golden Touch · Administración · Reconocimiento de errores
+   La Cantera · Administración · Reconocimiento de errores
    Fuente ÚNICA del predicado «la tabla aún no existe» para que las
    lecturas degraden con gracia mientras BD no haya aplicado el SQL.
    ============================================================ */

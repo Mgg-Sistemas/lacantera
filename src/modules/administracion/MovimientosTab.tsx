@@ -1,5 +1,5 @@
 /* ============================================================
-   Golden Touch · Administración · pestaña «Movimientos / Histórico»
+   La Cantera · Administración · pestaña «Movimientos / Histórico»
    El histórico de egresos: lista con búsqueda y filtro por estado, «Generar
    pendientes» (→ Tesorería), alta/edición manual, anular, marcar pagado e
    importación (Excel/CSV con validación). Estilo del sistema.

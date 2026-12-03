@@ -1,5 +1,5 @@
 /* ============================================================
-   Golden Touch · Administración · importar histórico (Excel/CSV) con validación
+   La Cantera · Administración · importar histórico (Excel/CSV) con validación
    Mismo patrón que la carga de Depósito Mina: se elige archivo (xlsx/xls/CSV) o
    se pega el CSV, se ANALIZA (válidas / duplicadas / con error, errores por
    columna, duplicado en archivo y contra la base) y solo se importan las filas

@@ -33,6 +33,7 @@ import { SesionProvider, useSesion } from '@/lib/sesion'
 import { useMiPerfil } from '@/lib/api/usuarios'
 import { Logo } from '@/components/Logo'
 import { AvisoVersion } from '@/components/AvisoVersion'
+import { ToastHost } from '@/shared/ui/Toast'
 
 /*
   Cada pantalla, en su propio archivo.
@@ -759,6 +760,7 @@ export default function App() {
     <SesionProvider>
       {/* Fuera del enrutador: da igual en qué pantalla esté quien lo lea. */}
       <AvisoVersion />
+      <ToastHost />
 
       <BrowserRouter>
         <Routes>

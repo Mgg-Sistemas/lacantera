@@ -1,5 +1,5 @@
 /* ============================================================
-   Golden Touch · Administración · Agenda unificada de vencimientos
+   La Cantera · Administración · Agenda unificada de vencimientos
    El eje «Vencimiento» cruza documentos (vigencia), gastos/cuentas por
    pagar (fecha de pago, independiente del período) y gestiones (fecha
    pactada). Lógica PURA: arma la lista ordenada por urgencia y la filtra.

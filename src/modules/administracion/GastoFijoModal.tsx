@@ -1,5 +1,5 @@
 /* ============================================================
-   Golden Touch · Administración · alta/edición de un GASTO FIJO (plantilla)
+   La Cantera · Administración · alta/edición de un GASTO FIJO (plantilla)
    Formulario en Modal (estilo del sistema). Validación por campo en línea,
    tasa BCV precargada con su equivalente en Bs, y el vencimiento guiado según
    la periodicidad, con vista previa del próximo vencimiento. Define solo la
@@ -11,6 +11,8 @@ import { SearchSelect, SearchCreateSelect } from '@/shared/ui/SearchSelect';
 import { toast } from '@/shared/ui/Toast';
 import { proximoVencimiento, type Moneda, type Periodicidad } from './administracionCalculo';
 import { cargarTasaBcv } from './administracionTasa';
+import { listUsuarios } from '@/modules/usuarios/usuarios.repository';
+import type { Usuario } from '@/shared/lib/types';
 import { obtenerListaResponsables, type CentroAcopio } from './administracionCentrosResponsables';
 import type { AdminRepo, Empresa, GastoFijo, GastoFijoInput, OpcionRef } from './admin.repository';
 
@@ -78,8 +80,12 @@ export function GastoFijoModal({ repo, empresas, empresaClaveFija, categorias, p
   // Los centros viven en la base (Configuracion los crea). Antes se leia una lista
   // fija del codigo, asi que lo que la lider creaba no aparecia aqui nunca.
   const [centros, setCentros] = useState<CentroAcopio[]>([]);
-  useEffect(() => { repo.listCentros().then(setCentros).catch(() => setCentros([])); }, [repo]);
-  const opcionesResponsables = useMemo(() => obtenerListaResponsables(centros, [], gasto ? [gasto] : []), [centros, gasto]);
+  const [usuarios, setUsuarios] = useState<Usuario[]>([]);
+  useEffect(() => {
+    repo.listCentros().then(setCentros).catch(() => setCentros([]));
+    listUsuarios().then(setUsuarios).catch(() => setUsuarios([]));
+  }, [repo]);
+  const opcionesResponsables = useMemo(() => obtenerListaResponsables(centros, [], gasto ? [gasto] : [], [], usuarios), [centros, gasto, usuarios]);
 
   const set = <K extends keyof Draft>(k: K, v: Draft[K]) => setD((p) => ({ ...p, [k]: v }));
 
@@ -185,7 +191,7 @@ export function GastoFijoModal({ repo, empresas, empresaClaveFija, categorias, p
             value={d.categoriaGastoId} onChange={(v) => set('categoriaGastoId', v)} />
         </div>
         <div className="form-row">
-          <label htmlFor="gf-centro">🏭 Centro de acopio <span className="muted">(opcional)</span></label>
+          <label htmlFor="gf-centro">🏭 Planta / Alianza <span className="muted">(opcional)</span></label>
           <select
             id="gf-centro"
             className="input"

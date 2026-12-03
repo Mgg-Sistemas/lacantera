@@ -1,5 +1,5 @@
 /* ============================================================
-   Golden Touch · Administración · documentos de la empresa
+   La Cantera · Administración · documentos de la empresa
    Los papeles legales que la empresa necesita a mano: RIF, acta constitutiva,
    actas de modificación, cédula del representante, y cualquier otro. PDF o
    imagen; se previsualizan con una URL firmada (10 min). Subir y borrar van

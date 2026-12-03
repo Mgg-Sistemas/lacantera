@@ -1,5 +1,5 @@
 /* ============================================================
-   Golden Touch · Administración · Pestaña «Documentos y Permisos»
+   La Cantera · Administración · Pestaña «Documentos y Permisos»
    (05/11/2026)
 
    Pilar principal del módulo de Administración para empresas mineras:
@@ -18,7 +18,6 @@
    ============================================================ */
 
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { supabase } from '@/shared/lib/supabase';
 import { toast } from '@/shared/ui/Toast';
 import { EmptyState } from '@/shared/ui/EmptyState';
 import { Modal, ConfirmDialog } from '@/shared/ui/Modal';
@@ -27,14 +26,14 @@ import { SearchSelect, SearchCreateSelect, type SearchOption } from '@/shared/ui
 import { ExportarDocumentosModal } from './ExportarDocumentosModal';
 import { RenovarDocumentoModal } from './RenovarDocumentoModal';
 import { CampoVigenciaVencimiento } from './CampoVigenciaVencimiento';
-import { obtenerListaResponsables, type CentroAcopio } from './administracionCentrosResponsables';
+import { obtenerListaResponsables, ordenarResponsablesParaCarga, type CentroAcopio } from './administracionCentrosResponsables';
 import { mensajeErrorSubidaAdmin } from './adminErrores';
 import { responsablesEfectivosDocumento, nombrePorEmail } from './administracionResponsabilidad';
 import { gestionDelDocumento } from './administracionHonorarios';
 import type { Gestion, Profesional } from './admin.repository';
 import { listUsuarios } from '@/modules/usuarios/usuarios.repository';
-import { usePermissions } from '@/modules/auth/PermissionsContext';
-import { useSession } from '@/modules/auth/authStore';
+import { useMiPerfil } from '@/lib/api/usuarios';
+import { useSesion } from '@/lib/sesion';
 import { useQuien } from '@/shared/lib/directorioUsuarios';
 import {
   resolverActorVisible,
@@ -48,7 +47,15 @@ import {
 } from './GestionarCarpetasModal';
 import {
   obtenerDetalleHoverVigencia,
+  SUGERENCIA_POR_TIPO_DOCUMENTO,
+  PRESETS_TIEMPO_VIGENCIA,
+  sumarTiempoVigencia,
+  calcularStatusPorCercania,
 } from './administracionVigencia';
+import {
+  resolverParafiscalPorTipo,
+} from './administracionParafiscal';
+import { tokenPeriodo, type Moneda } from './administracionCalculo';
 import {
   ETIQUETA_CARPETA,
   TIPO_DOCUMENTO_LABEL,
@@ -58,9 +65,11 @@ import {
   inferirCarpetaYTipo,
   limpiarNombreArchivo,
   type AdminRepo,
+  type Carpeta,
   type DocumentoEmpresa,
   type Empresa,
   type InfoCarpetaDoc,
+  type Prioridad,
   type StatusVencimiento,
   type TipoDocumento,
 } from './admin.repository';
@@ -89,6 +98,7 @@ interface StagedFile {
   file: File;
   empresaClave: string;
   carpeta: string;
+  subcarpetaId: string;
   centroAcopioId?: string;
   responsable?: string;
   tipo: TipoDocumento;
@@ -100,64 +110,236 @@ interface StagedFile {
   entidadEmisora: string;
   numeroRegistro: string;
   notaTramite: string;
+  badgeTexto: string;
+  prioridad: '' | Prioridad;
+  avisoDias: string;
+  costoGestion: string;
+  monedaCosto: Moneda;
+  gestionId: string;
+  periodoRef: string;
 }
 
 const OPCIONES_TIPO_DOC: SearchOption[] = [
   // Permisos Mineros y Ambientales
   { value: 'rupdae', label: 'RUPDAE · Registro Único de Actividades Económicas', hint: 'Min. Minas', group: 'Permisos Mineros y Ambientales', groupIcon: '⛏️' },
   { value: 'ragda', label: 'RAGDA · Registro Ambiental y Degradación', hint: 'MinEc', group: 'Permisos Mineros y Ambientales', groupIcon: '⛏️' },
+  { value: 'rum', label: 'RUM · Registro Único Minero (Vigencia 3 años)', hint: '3 años', group: 'Permisos Mineros y Ambientales', groupIcon: '⛏️', keywords: ['rum', 'registro unico minero', 'minero', '3 anos'] },
+  { value: 'guia_movilizacion', label: 'Guía de Movilización / Circulación Minera', hint: 'Tránsito', group: 'Permisos Mineros y Ambientales', groupIcon: '⛏️', keywords: ['guia', 'movilizacion', 'circulacion', 'minera'] },
   { value: 'permiso_minero', label: 'Permiso / Concesión Minera Oficial', hint: 'Minas', group: 'Permisos Mineros y Ambientales', groupIcon: '⛏️' },
-  { value: 'permiso_ambiental', label: 'Permiso Ambiental / MINEC / Rasda', hint: 'Ambiental', group: 'Permisos Mineros y Ambientales', groupIcon: '⛏️' },
+  { value: 'permiso_ambiental', label: 'Permiso Ambiental / MINEC / RASDA', hint: 'Ambiental', group: 'Permisos Mineros y Ambientales', groupIcon: '⛏️' },
   // Laboral y Parafiscales
-  { value: 'mintras', label: 'MINTRAS · Registro Laboral Obligatorio', hint: 'Trabajo', group: 'Laboral y Parafiscales', groupIcon: '⚖️' },
-  { value: 'inces', label: 'INCES · Solvencia / Certificado de Aporte', hint: 'Parafiscal', group: 'Laboral y Parafiscales', groupIcon: '⚖️' },
-  { value: 'ivss', label: 'IVSS · Solvencia de Seguro Social Obligatorio', hint: 'Parafiscal', group: 'Laboral y Parafiscales', groupIcon: '⚖️' },
-  { value: 'faov', label: 'FAOV / BANAVIH · Solvencia Fondo de Vivienda', hint: 'Parafiscal', group: 'Laboral y Parafiscales', groupIcon: '⚖️' },
+  { value: 'inces_declaracion', label: 'INCES · Declaración (Trimestral)', hint: 'Trimestral', group: 'Laboral y Parafiscales', groupIcon: '⚖️', keywords: ['inces', 'declaracion', 'trimestral'] },
+  { value: 'inces_pago', label: 'INCES · Pagos / Comprobante (Trimestral)', hint: 'Trimestral', group: 'Laboral y Parafiscales', groupIcon: '⚖️', keywords: ['inces', 'pago', 'pagos', 'trimestral'] },
+  { value: 'inces_solvencia', label: 'INCES · Solvencia (Trimestral)', hint: 'Trimestral', group: 'Laboral y Parafiscales', groupIcon: '⚖️', keywords: ['inces', 'solvencia', 'certificado'] },
+  { value: 'inces', label: 'INCES · Expediente General Parafiscal', hint: 'Trimestral', group: 'Laboral y Parafiscales', groupIcon: '⚖️' },
+  { value: 'faov_planilla', label: 'BANAVIH / FAOV · Planilla (Mensual)', hint: 'Mensual', group: 'Laboral y Parafiscales', groupIcon: '⚖️', keywords: ['banavih', 'faov', 'planilla', 'vivienda'] },
+  { value: 'faov_pago', label: 'BANAVIH / FAOV · Pago (Mensual)', hint: 'Mensual', group: 'Laboral y Parafiscales', groupIcon: '⚖️', keywords: ['banavih', 'faov', 'pago', 'vivienda'] },
+  { value: 'faov_solvencia', label: 'BANAVIH / FAOV · Solvencia (Mensual)', hint: 'Mensual', group: 'Laboral y Parafiscales', groupIcon: '⚖️', keywords: ['banavih', 'faov', 'solvencia', 'vivienda'] },
+  { value: 'faov', label: 'BANAVIH / FAOV · Expediente General Vivienda', hint: 'Mensual', group: 'Laboral y Parafiscales', groupIcon: '⚖️' },
+  { value: 'ivss_planilla', label: 'IVSS · Planilla (Trimestral)', hint: 'Trimestral', group: 'Laboral y Parafiscales', groupIcon: '⚖️', keywords: ['ivss', 'seguro social', 'planilla', 'trimestral'] },
+  { value: 'ivss_pago', label: 'IVSS · Pago (Trimestral)', hint: 'Trimestral', group: 'Laboral y Parafiscales', groupIcon: '⚖️', keywords: ['ivss', 'seguro social', 'pago', 'trimestral'] },
+  { value: 'ivss_solvencia', label: 'IVSS · Solvencia (Trimestral)', hint: 'Trimestral', group: 'Laboral y Parafiscales', groupIcon: '⚖️', keywords: ['ivss', 'seguro social', 'solvencia', 'trimestral'] },
+  { value: 'ivss', label: 'IVSS · Expediente General Seguro Social', hint: 'Trimestral', group: 'Laboral y Parafiscales', groupIcon: '⚖️' },
+  { value: 'mintras_declaracion', label: 'MINTRAS / RNET · Declaración (Trimestral)', hint: 'Trimestral', group: 'Laboral y Parafiscales', groupIcon: '⚖️', keywords: ['mintras', 'rnet', 'declaracion', 'trimestral'] },
+  { value: 'mintras_pago', label: 'MINTRAS / RNET · Pago (Trimestral)', hint: 'Trimestral', group: 'Laboral y Parafiscales', groupIcon: '⚖️', keywords: ['mintras', 'rnet', 'pago', 'trimestral'] },
+  { value: 'mintras_solvencia', label: 'MINTRAS / RNET · Solvencia (Trimestral)', hint: 'Trimestral', group: 'Laboral y Parafiscales', groupIcon: '⚖️', keywords: ['mintras', 'rnet', 'solvencia', 'trimestral'] },
+  { value: 'mintras', label: 'MINTRAS / RNET · Registro Laboral Obligatorio', hint: 'Trimestral', group: 'Laboral y Parafiscales', groupIcon: '⚖️', keywords: ['mintras', 'rnet', 'trabajo'] },
+  { value: 'inpsasel', label: 'INPSASEL / LOPCIMAT · Seguridad y Salud Laboral', hint: 'Seguridad', group: 'Laboral y Parafiscales', groupIcon: '⚖️', keywords: ['inpsasel', 'lopcymat', 'seguridad', 'laboral'] },
   // Legal y Estatutario
   { value: 'acta_constitutiva', label: 'Carta / Acta Constitutiva de la Empresa', hint: 'Registro', group: 'Legal y Estatutario', groupIcon: '📜' },
   { value: 'acta_modificacion', label: 'Acta de Asamblea / Modificación Estatutos', hint: 'Estatutos', group: 'Legal y Estatutario', groupIcon: '📜' },
+  { value: 'publicacion_mercantil', label: 'Publicaciones Mercantiles (Registro Mercantil)', hint: 'Legal', group: 'Legal y Estatutario', groupIcon: '📜', keywords: ['publicacion mercantil', 'publicaciones mercantiles', 'gaceta', 'gometal'] },
+  { value: 'registro_mercantil', label: 'Registro Mercantil / SAREN (Expediente)', hint: 'SAREN', group: 'Legal y Estatutario', groupIcon: '📜', keywords: ['registro mercantil', 'saren', 'planilla mercantil'] },
+  { value: 'poder_legal', label: 'Poder Notariado / Representación Legal', hint: 'Notaría', group: 'Legal y Estatutario', groupIcon: '📜', keywords: ['poder', 'notariado', 'representacion legal'] },
   { value: 'rif', label: 'RIF Jurídico de la Empresa (SENIAT)', hint: 'SENIAT', group: 'Legal y Estatutario', groupIcon: '📜' },
   // Socios y Representantes
   { value: 'cedula_socio', label: 'Cédula de Identidad de Socio', hint: 'Identificación', group: 'Socios y Representantes', groupIcon: '👥' },
   { value: 'rif_socio', label: 'RIF Personal de Socio (SENIAT)', hint: 'SENIAT', group: 'Socios y Representantes', groupIcon: '👥' },
   { value: 'cedula', label: 'Cédula de Identidad Representante Legal', hint: 'Identificación', group: 'Socios y Representantes', groupIcon: '👥' },
   // Tributario y Municipal
+  { value: 'islr', label: 'ISLR · Impuesto Sobre la Renta (Declaración / Pago)', hint: 'SENIAT', group: 'Tributario y Municipal', groupIcon: '🏛️', keywords: ['islr', 'impuesto sobre la renta', 'renta', 'dpj', 'ari', 'forma 99026'] },
+  { value: 'iva', label: 'IVA · Impuesto al Valor Agregado (Declaración / Libro)', hint: 'SENIAT', group: 'Tributario y Municipal', groupIcon: '🏛️', keywords: ['iva', 'impuesto al valor agregado', 'valor agregado', 'forma 30', 'libro'] },
+  { value: 'igtf', label: 'IGTF · Grandes Transacciones Financieras', hint: 'SENIAT', group: 'Tributario y Municipal', groupIcon: '🏛️', keywords: ['igtf', 'grandes transacciones', 'financieras'] },
+  { value: 'isae', label: 'ISAE · Impuesto Sobre Actividades Económicas', hint: 'Municipal', group: 'Tributario y Municipal', groupIcon: '🏛️', keywords: ['isae', 'impuesto actividades economicas', 'municipal', 'hacienda'] },
+  { value: 'comprobante_retencion', label: 'Comprobantes de Retención (IVA / ISLR / ISAE)', hint: 'Retenciones', group: 'Tributario y Municipal', groupIcon: '🏛️', keywords: ['retencion', 'retenciones', 'comprobante', 'arc'] },
+  { value: 'solvencia_fiscal', label: 'Solvencia Tributaria / SENIAT / Timbre Fiscal', hint: 'Tributos', group: 'Tributario y Municipal', groupIcon: '🏛️', keywords: ['seniat', 'solvencia fiscal', 'timbre fiscal', 'estadal', 'locti', 'fona'] },
+  { value: 'licencia_actividades_economicas', label: 'Licencia de Actividades Económicas (Vigencia 3 años)', hint: '3 años', group: 'Tributario y Municipal', groupIcon: '🏛️', keywords: ['licencia', 'actividades economicas', 'municipal', 'mits', '3 anos'] },
   { value: 'patente_municipal', label: 'Patente de Industria y Comercio', hint: 'Alcaldía', group: 'Tributario y Municipal', groupIcon: '🏛️' },
-  { value: 'solvencia_municipal', label: 'Solvencia Municipal / Aseo / Inmuebles', hint: 'Alcaldía', group: 'Tributario y Municipal', groupIcon: '🏛️' },
+  { value: 'solvencia_municipal', label: 'Solvencia Municipal / Aseo / Inmuebles / Bomberos', hint: 'Alcaldía', group: 'Tributario y Municipal', groupIcon: '🏛️', keywords: ['solvencia municipal', 'aseo', 'bomberos', 'catastro', 'inmuebles'] },
+  // Contratos y Acuerdos
+  { value: 'contrato_arrendamiento', label: 'Contrato de Arrendamiento', hint: 'Contrato', group: 'Contratos y Acuerdos', groupIcon: '📑', keywords: ['contrato', 'arrendamiento', 'alquiler', 'la cantera'] },
+  { value: 'alianza_estrategica', label: 'Alianza Estratégica', hint: 'Acuerdo', group: 'Contratos y Acuerdos', groupIcon: '📑', keywords: ['alianza', 'estrategica', 'mits', 'convenio'] },
+  { value: 'contrato_servicio', label: 'Contrato de Servicio / Suministro / Convenio', hint: 'Contrato', group: 'Contratos y Acuerdos', groupIcon: '📑', keywords: ['contrato', 'servicio', 'suministro', 'convenio', 'acuerdo'] },
   // Otros
-  { value: 'otro', label: 'Otro Documento / Respaldo General', hint: 'General', group: 'Otros Archivos', groupIcon: '📁' },
+  { value: 'otro', label: 'Otros Documentos / Respaldo General', hint: 'General', group: 'Otros Archivos', groupIcon: '📁', keywords: ['otro', 'otros', 'otros documentos', 'otros archivos', 'respaldo', 'general'] },
 ];
+
+function aplicarMetadatosSugeridosTipo(
+  item: StagedFile,
+  nuevoTipo: TipoDocumento,
+  carpetasMap: Map<string, InfoCarpetaDoc>,
+): StagedFile {
+  const sug = SUGERENCIA_POR_TIPO_DOCUMENTO[nuevoTipo];
+  const pf = resolverParafiscalPorTipo(nuevoTipo);
+  const carpeta = sug?.carpetaSugerida ?? item.carpeta;
+  const carpetaObj = carpetasMap.get(carpeta);
+  const hoyIso = new Date().toISOString().slice(0, 10);
+  const baseFecha = item.fechaEmision || hoyIso;
+  const entidadAnteriorSug = SUGERENCIA_POR_TIPO_DOCUMENTO[item.tipo]?.entidadSugerida ?? '';
+  const entidad = !item.entidadEmisora || item.entidadEmisora === entidadAnteriorSug
+    ? (sug?.entidadSugerida ?? item.entidadEmisora)
+    : item.entidadEmisora;
+
+  let fechaVencimiento = item.fechaVencimiento;
+  let statusVencimiento = item.statusVencimiento;
+  if (sug?.presetId) {
+    const preset = PRESETS_TIEMPO_VIGENCIA.find((p) => p.id === sug.presetId);
+    if (preset?.esNoVence) {
+      fechaVencimiento = '';
+      statusVencimiento = 'no_vence';
+    } else if (preset && (!item.fechaVencimiento || SUGERENCIA_POR_TIPO_DOCUMENTO[item.tipo]?.presetId)) {
+      fechaVencimiento = sumarTiempoVigencia(baseFecha, preset.cantidad, preset.unidad);
+      statusVencimiento = calcularStatusPorCercania(fechaVencimiento).status;
+    }
+  }
+
+  let periodoRef = item.periodoRef;
+  let badgeTexto = item.badgeTexto;
+  if (pf) {
+    periodoRef = tokenPeriodo(baseFecha, pf.organismo.periodicidad);
+    badgeTexto = (pf.pieza ? `${pf.pieza.label} ${periodoRef}` : periodoRef).slice(0, 16);
+  }
+
+  return {
+    ...item,
+    tipo: nuevoTipo,
+    carpeta,
+    centroAcopioId: item.centroAcopioId || carpetaObj?.centroAcopioId || undefined,
+    responsable: item.responsable || carpetaObj?.responsable || '',
+    entidadEmisora: entidad,
+    fechaVencimiento,
+    statusVencimiento,
+    periodoRef,
+    badgeTexto,
+  };
+}
+
+/** Barra contextual compartida para obligaciones parafiscales (INCES, BANAVIH/FAOV, IVSS, MINTRAS/RNET). */
+function AsistenteParafiscalDoc({
+  tipo,
+  periodoRef,
+  disabled,
+  onSelectTipo,
+  onChangePeriodo,
+}: {
+  tipo: TipoDocumento;
+  periodoRef?: string;
+  disabled?: boolean;
+  onSelectTipo: (nuevoTipo: TipoDocumento) => void;
+  onChangePeriodo?: (periodo: string) => void;
+}) {
+  const pf = resolverParafiscalPorTipo(tipo);
+  if (!pf) return null;
+  const { organismo, pieza } = pf;
+
+  return (
+    <div
+      style={{
+        marginTop: '.55rem',
+        padding: '.5rem .65rem',
+        borderRadius: 6,
+        background: 'rgba(168, 85, 247, 0.08)',
+        border: '1px solid rgba(168, 85, 247, 0.35)',
+        display: 'flex',
+        flexDirection: 'column',
+        gap: '.4rem',
+      }}
+    >
+      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '.4rem' }}>
+        <span style={{ fontSize: '.74rem', fontWeight: 700, color: '#c084fc' }}>
+          ⚖ {organismo.nombre} · Periodicidad: {organismo.periodicidadLabel}
+        </span>
+        {onChangePeriodo && (
+          <label style={{ display: 'inline-flex', alignItems: 'center', gap: '.3rem', fontSize: '.7rem' }}>
+            <span className="muted">Período:</span>
+            <input
+              type="text"
+              className="input input-sm"
+              style={{ width: 92, fontSize: '.72rem', padding: '.12rem .35rem' }}
+              value={periodoRef ?? ''}
+              disabled={disabled}
+              placeholder={organismo.periodicidad === 'trimestral' ? '2026-T4' : '2026-12'}
+              onChange={(e) => onChangePeriodo(e.target.value)}
+            />
+          </label>
+        )}
+      </div>
+      <div style={{ display: 'flex', alignItems: 'center', gap: '.35rem', flexWrap: 'wrap' }}>
+        <span className="muted hint" style={{ fontSize: '.7rem' }}>Tipo de soporte:</span>
+        {organismo.piezas.map((p) => {
+          const activa = pieza?.key === p.key;
+          return (
+            <button
+              key={p.key}
+              type="button"
+              disabled={disabled}
+              className={`btn btn-xs ${activa ? 'btn-primary' : 'btn-ghost'}`}
+              style={{
+                fontSize: '.7rem',
+                padding: '.15rem .45rem',
+                border: activa ? '1px solid #a855f7' : '1px solid var(--border)',
+                background: activa ? '#a855f7' : 'var(--surface-1)',
+                color: activa ? '#fff' : 'var(--text)',
+                fontWeight: activa ? 700 : 500,
+              }}
+              onClick={() => onSelectTipo(p.tipoDocumento as TipoDocumento)}
+            >
+              {activa ? '✓ ' : ''}{p.label}
+            </button>
+          );
+        })}
+      </div>
+    </div>
+  );
+}
 
 export function DocumentosTab({
   repo,
   empresaClave,
   empresas,
   puedeEscribir = true,
+  esMultiempresa = true,
 }: {
   repo: AdminRepo;
   empresaClave: string | null;
   empresas: Empresa[];
   puedeEscribir?: boolean;
+  esMultiempresa?: boolean;
 }) {
   const [docs, setDocs] = useState<DocumentoEmpresa[]>([]);
   const [cargando, setCargando] = useState(true);
   const [error, setError] = useState<string | null>(null);
 
-  const { appUser } = usePermissions();
-  const { user } = useSession();
+  const { data: miPerfil } = useMiPerfil();
+  const { usuario: sesionUsuario, nombre: sesionNombre } = useSesion();
   const quien = useQuien();
+  const [usuariosResp, setUsuariosResp] = useState<Usuario[]>([]);
   const currentActor = useMemo(() => {
-    if (appUser) {
-      const nombreCompleto = [appUser.nombre, appUser.apellido].filter(Boolean).join(' ');
-      if (nombreCompleto.trim()) return nombreCompleto.trim();
-    }
-    if (user?.email) {
-      const res = quien(user.email);
+    const nombrePerfil = (miPerfil?.nombre ?? sesionNombre ?? '').trim();
+    if (nombrePerfil) return nombrePerfil;
+    const usr = (miPerfil?.usuario ?? sesionUsuario ?? '').trim();
+    if (usr) {
+      const correo = usr.includes('@') ? usr : `${usr}@lacantera.local`;
+      const encontrado = usuariosResp.find(
+        (u) => u.email.toLowerCase() === correo.toLowerCase() || u.email.split('@')[0].toLowerCase() === usr.toLowerCase(),
+      );
+      if (encontrado?.nombre?.trim()) return encontrado.nombre.trim();
+      const res = quien(correo);
       if (res && !res.includes('@')) return res;
-      return resolverActorVisible(user.email, quien).nombre;
+      return resolverActorVisible(correo, quien).nombre;
     }
-    return 'Administrador';
-  }, [appUser, user, quien]);
+    return '';
+  }, [miPerfil, sesionNombre, sesionUsuario, usuariosResp, quien]);
 
   // Carpetas configuradas (estándar + personalizadas con notas)
   const [carpetas, setCarpetas] = useState<InfoCarpetaDoc[]>(() => leerCarpetasPersonalizadas(empresaClave));
@@ -180,7 +362,6 @@ export function DocumentosTab({
   // Quien responde por cada documento (se asigna en la pestana Responsabilidad).
   // Sin esto se asignaba un analista y al abrir el documento no se veia por ningun lado.
   const [responsabilidades, setResponsabilidades] = useState<Responsabilidad[]>([]);
-  const [usuariosResp, setUsuariosResp] = useState<Usuario[]>([]);
   useEffect(() => {
     repo.listResponsabilidades(empresaClave || undefined).then(setResponsabilidades).catch(() => setResponsabilidades([]));
     async function cargarUsuarios() {
@@ -188,13 +369,6 @@ export function DocumentosTab({
         const u = await listUsuarios();
         if (u && u.length > 0) {
           setUsuariosResp(u);
-          return;
-        }
-      } catch { /* fallback abajo */ }
-      try {
-        const { data } = await supabase.rpc('obtener_directorio_personas');
-        if (data && data.length > 0) {
-          setUsuariosResp(data as Usuario[]);
         }
       } catch { /* sin conexión */ }
     }
@@ -205,17 +379,30 @@ export function DocumentosTab({
   // Honorarios: para enganchar el documento a la gestion que lo tramito.
   const [gestiones, setGestiones] = useState<Gestion[]>([]);
   const [profesionales, setProfesionales] = useState<Profesional[]>([]);
+  const [subcarpetas, setSubcarpetas] = useState<Carpeta[]>([]);
   useEffect(() => {
     repo.listGestiones(empresaClave || undefined).then(setGestiones).catch(() => setGestiones([]));
     repo.listProfesionales().then(setProfesionales).catch(() => setProfesionales([]));
+    repo.listCarpetas(empresaClave || undefined).then(setSubcarpetas).catch(() => setSubcarpetas([]));
   }, [repo, empresaClave]);
   const nombreProf = useMemo(() => new Map(profesionales.map((p) => [p.id, p.nombre])), [profesionales]);
   const mapaCentros = useMemo(() => new Map(centros.map((c) => [c.id, c.nombre])), [centros]);
   const opcionesResponsables = useMemo(() => obtenerListaResponsables(centros, docs, [], carpetas, usuariosResp), [centros, docs, carpetas, usuariosResp]);
+  const opcionesResponsablesCarga = useMemo(
+    () => ordenarResponsablesParaCarga(opcionesResponsables, currentActor),
+    [opcionesResponsables, currentActor],
+  );
 
   // Drag & drop staging
   const [isDragging, setIsDragging] = useState(false);
   const [archivosEnEspera, setArchivosEnEspera] = useState<StagedFile[] | null>(null);
+
+  useEffect(() => {
+    if (!currentActor) return;
+    setArchivosEnEspera((prev) =>
+      prev ? prev.map((it) => (it.responsable ? it : { ...it, responsable: currentActor })) : prev,
+    );
+  }, [currentActor]);
   const [subiendoLote, setSubiendoLote] = useState(false);
   const [progresoLote, setProgresoLote] = useState<{ actual: number; total: number; nombre: string } | null>(null);
 
@@ -397,16 +584,22 @@ export function DocumentosTab({
         continue;
       }
 
-      const { carpeta, tipo } = inferirCarpetaYTipo(f.name);
-      const carpetaObj = carpetas.find((cp) => cp.id === carpeta);
-      validos.push({
+      const inferido = inferirCarpetaYTipo(f.name);
+      const tipoFinal = inferido.tipo;
+      const carpetaFinal =
+        tipoFinal === 'otro'
+          ? 'otros'
+          : (SUGERENCIA_POR_TIPO_DOCUMENTO[tipoFinal]?.carpetaSugerida ?? inferido.carpeta ?? 'otros');
+      const carpetaObj = carpetas.find((cp) => cp.id === carpetaFinal);
+      const baseItem: StagedFile = {
         id: `staged-${Math.random().toString(36).slice(2)}`,
         file: f,
-        empresaClave: empresaClave || empresas[0]?.clave || 'GT',
-        carpeta,
-        centroAcopioId: carpetaObj?.centroAcopioId || (filtroCentro !== 'todos' ? filtroCentro : undefined),
-        responsable: carpetaObj?.responsable || (filtroResponsable !== 'todos' ? filtroResponsable : ''),
-        tipo,
+        empresaClave: empresaClave || empresas.find((e) => e.activa)?.clave || empresas[0]?.clave || 'MITS',
+        carpeta: carpetaFinal,
+        subcarpetaId: '',
+        centroAcopioId: carpetaObj?.centroAcopioId || (filtroCentro !== 'todos' && filtroCentro !== 'general' && filtroCentro !== 'centros' ? filtroCentro : undefined),
+        responsable: currentActor || carpetaObj?.responsable || (filtroResponsable !== 'todos' ? filtroResponsable : ''),
+        tipo: tipoFinal,
         nombre: limpiarNombreArchivo(f.name),
         fechaEmision: '',
         fechaVencimiento: '',
@@ -415,7 +608,15 @@ export function DocumentosTab({
         entidadEmisora: '',
         numeroRegistro: '',
         notaTramite: '',
-      });
+        badgeTexto: '',
+        prioridad: '',
+        avisoDias: '',
+        costoGestion: '',
+        monedaCosto: 'USD',
+        gestionId: '',
+        periodoRef: '',
+      };
+      validos.push(aplicarMetadatosSugeridosTipo(baseItem, tipoFinal, mapaCarpetas));
     }
 
     if (validos.length > 0) {
@@ -445,6 +646,9 @@ export function DocumentosTab({
       const item = archivosEnEspera[i];
       setProgresoLote({ actual: i + 1, total, nombre: `Procesando «${item.file.name}» (${tamanoFmt(item.file.size)})` });
 
+      const avisoNum = item.avisoDias.trim() !== '' ? Math.max(0, Math.round(Number(item.avisoDias) || 0)) : null;
+      const costoNum = item.costoGestion.trim() !== '' ? Number(item.costoGestion.replace(',', '.')) : null;
+
       try {
         await repo.subirDocumento(
           item.empresaClave,
@@ -453,8 +657,9 @@ export function DocumentosTab({
           {
             nombre: item.nombre,
             carpeta: item.carpeta,
+            subcarpetaId: item.subcarpetaId || null,
             centroAcopioId: item.centroAcopioId || mapaCarpetas.get(item.carpeta)?.centroAcopioId || null,
-            responsable: item.responsable || mapaCarpetas.get(item.carpeta)?.responsable || null,
+            responsable: item.responsable || mapaCarpetas.get(item.carpeta)?.responsable || currentActor || null,
             fechaEmision: item.fechaEmision || null,
             fechaVencimiento: item.fechaVencimiento || null,
             statusVencimiento: item.statusVencimiento,
@@ -462,6 +667,12 @@ export function DocumentosTab({
             entidadEmisora: item.entidadEmisora || null,
             numeroRegistro: item.numeroRegistro || null,
             notaTramite: item.notaTramite || null,
+            badgeTexto: item.badgeTexto.trim() || null,
+            prioridad: item.prioridad || null,
+            avisoDias: avisoNum,
+            costoGestion: costoNum !== null && Number.isFinite(costoNum) ? Math.round(costoNum * 100) / 100 : null,
+            monedaCosto: costoNum !== null && Number.isFinite(costoNum) ? item.monedaCosto : null,
+            gestionId: item.gestionId || null,
           },
           currentActor,
           (msg) => {
@@ -515,7 +726,7 @@ export function DocumentosTab({
   const textoAlertaWsp = useMemo(() => {
     const nombreEmp = empresaClave ? (nombreEmpMap.get(empresaClave) || empresaClave) : 'Todas las empresas';
     const lines = [
-      `🏛️ *MINERIA INTERNACIONAL TS, C.A. · CONTROL DE VENCIMIENTOS*`,
+      `🏛️ *MINERÍA INTERNACIONAL TS, C.A. · CONTROL DE VENCIMIENTOS*`,
       `💼 Empresa: *${nombreEmp}*`,
       `📅 Fecha de corte: *${fFecha.format(new Date())}*`,
       '',
@@ -579,7 +790,7 @@ export function DocumentosTab({
             )}
           </div>
           <div className="muted" style={{ fontSize: '.75rem', marginTop: '.2rem' }}>
-            {empresaClave ? `Empresa: ${nombreEmpMap.get(empresaClave) || empresaClave}` : 'Consolidado multiempresa'} · {docs.length} documentos registrados
+            {empresaClave ? `Empresa: ${nombreEmpMap.get(empresaClave) || empresaClave}` : (esMultiempresa ? 'Consolidado multiempresa' : 'Empresa principal')} · {docs.length} documentos registrados
           </div>
         </div>
 
@@ -764,7 +975,7 @@ export function DocumentosTab({
             Arrastra y suelta tus archivos aquí (PDF o Imágenes)
           </div>
           <div className="muted" style={{ fontSize: '.75rem', marginTop: '.25rem' }}>
-            Hasta {MAX_ARCHIVOS_POR_INTENTO} archivos por intento · Admite archivos pesados de +50 MB (hasta 150 MB, optimizados automáticamente en el navegador a ~2-3 MB para cuidar el almacenamiento) · El sistema clasifica automáticamente Rupdae, Mintras, Inces, IVSS, Carta Constitutiva, Cédulas, etc.
+            Hasta {MAX_ARCHIVOS_POR_INTENTO} archivos por intento · Admite archivos pesados de +50 MB (hasta 150 MB, optimizados automáticamente en el navegador a ~2-3 MB para cuidar el almacenamiento) · El sistema clasifica automáticamente ISLR, IVA, IGTF, ISAE, RUPDAE, RUM, MINTRAS, INCES, IVSS, BANAVIH, Cartas Constitutivas, Contratos, Cédulas, etc.
           </div>
         </div>
       )}
@@ -788,9 +999,9 @@ export function DocumentosTab({
           >
             <option value="todos">🌐 Ámbito: Todos los documentos</option>
             <option value="general">🏢 Solo Institucionales (Toda la empresa)</option>
-            <option value="centros">🏭 Solo de Centros de Acopio (Operativos)</option>
+            <option value="centros">🏭 Solo de Plantas / Alianzas (Operativos)</option>
             {centros.length > 0 && (
-              <optgroup label="Centros de Acopio específicos">
+              <optgroup label="Plantas y Alianzas específicas">
                 {centros.map((c) => (
                   <option key={c.id} value={c.id}>
                     🏭 {c.nombre}
@@ -917,6 +1128,21 @@ export function DocumentosTab({
                           <span className="adm-chip" style={{ fontSize: '.7rem' }}>
                             {TIPO_DOCUMENTO_LABEL[d.tipo] || d.tipo}
                           </span>
+                          {d.badgeTexto && (
+                            <span
+                              className="badge"
+                              style={{
+                                fontSize: '.66rem',
+                                background: 'rgba(255, 138, 0, 0.14)',
+                                color: '#ff8a00',
+                                borderColor: 'rgba(255, 138, 0, 0.45)',
+                                padding: '.05rem .32rem',
+                                fontWeight: 700,
+                              }}
+                            >
+                              🏷️ {d.badgeTexto}
+                            </span>
+                          )}
                           {!empresaClave && (
                             <span className="badge" style={{ fontSize: '.68rem', background: 'rgba(255,255,255,0.06)' }}>
                               🏢 {d.empresaClave}
@@ -932,7 +1158,7 @@ export function DocumentosTab({
                                 borderColor: '#eab308',
                                 padding: '.05rem .3rem',
                               }}
-                              title="Centro de Acopio Asignado"
+                              title="Planta / Alianza Asignada"
                             >
                               🏭 {mapaCentros.get(d.centroAcopioId || carpetaInfo?.centroAcopioId || '') || d.centroAcopioId || carpetaInfo?.centroAcopioId}
                             </span>
@@ -1226,6 +1452,27 @@ export function DocumentosTab({
                     </button>
                   </div>
 
+                  {/* Indicador de clasificación automática */}
+                  <div
+                    style={{
+                      display: 'inline-flex',
+                      alignItems: 'center',
+                      gap: '.35rem',
+                      marginBottom: '.5rem',
+                      padding: '.2rem .55rem',
+                      borderRadius: 6,
+                      fontSize: '.72rem',
+                      fontWeight: 600,
+                      background: item.tipo === 'otro' ? 'rgba(148, 163, 184, 0.14)' : 'rgba(16, 185, 129, 0.12)',
+                      color: item.tipo === 'otro' ? 'var(--adm-text-muted)' : '#10b981',
+                      border: `1px solid ${item.tipo === 'otro' ? 'var(--border)' : 'rgba(16, 185, 129, 0.35)'}`,
+                    }}
+                  >
+                    {item.tipo === 'otro'
+                      ? '📁 Sin coincidencia exacta en el nombre → Otros Archivos · Otros Documentos (puedes ajustarlo abajo)'
+                      : `✨ Detectado por nombre: ${mapaCarpetas.get(item.carpeta)?.label || ETIQUETA_CARPETA[item.carpeta] || item.carpeta} · ${TIPO_DOCUMENTO_LABEL[item.tipo]}`}
+                  </div>
+
                   {/* Nombre editable del Documento */}
                   <div style={{ display: 'flex', flexDirection: 'column', gap: '.2rem', marginBottom: '.65rem' }}>
                     <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
@@ -1255,10 +1502,31 @@ export function DocumentosTab({
                     />
                   </div>
 
-                  <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(200px, 1fr))', gap: '.6rem', alignItems: 'flex-start' }}>
-                    {/* Carpeta con Barra de Búsqueda */}
+                  <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(190px, 1fr))', gap: '.6rem', alignItems: 'flex-start' }}>
+                    {/* Empresa */}
                     <div style={{ display: 'flex', flexDirection: 'column', gap: '.2rem' }}>
-                      <span className="muted hint" style={{ fontSize: '.7rem' }}>Carpeta</span>
+                      <span className="muted hint" style={{ fontSize: '.7rem' }}>Empresa</span>
+                      <select
+                        className="select select-sm"
+                        style={{ fontSize: '.78rem' }}
+                        value={item.empresaClave}
+                        disabled={subiendoLote || (!esMultiempresa && Boolean(empresaClave))}
+                        onChange={(e) => {
+                          const val = e.target.value;
+                          setArchivosEnEspera(archivosEnEspera.map((x) => (x.id === item.id ? { ...x, empresaClave: val, subcarpetaId: '' } : x)));
+                        }}
+                      >
+                        {empresas.filter((em) => em.activa || em.clave === item.empresaClave).map((em) => (
+                          <option key={em.id} value={em.clave}>
+                            🏢 {em.nombre} ({em.clave})
+                          </option>
+                        ))}
+                      </select>
+                    </div>
+
+                    {/* Categoría / Carpeta con Barra de Búsqueda */}
+                    <div style={{ display: 'flex', flexDirection: 'column', gap: '.2rem' }}>
+                      <span className="muted hint" style={{ fontSize: '.7rem' }}>Categoría / Carpeta *</span>
                       <SearchSelect
                         options={opcionesCarpetas}
                         value={item.carpeta}
@@ -1271,15 +1539,39 @@ export function DocumentosTab({
                                     ...x,
                                     carpeta: val,
                                     centroAcopioId: cp?.centroAcopioId ?? x.centroAcopioId,
-                                    responsable: cp?.responsable ?? x.responsable,
+                                    responsable: x.responsable || cp?.responsable || currentActor,
                                   }
                                 : x,
                             ),
                           );
                         }}
-                        placeholder="Buscar carpeta…"
+                        placeholder="Buscar categoría o carpeta…"
                       />
                     </div>
+
+                    {/* Subcarpeta si existen subcarpetas configuradas */}
+                    {subcarpetas.length > 0 && (
+                      <div style={{ display: 'flex', flexDirection: 'column', gap: '.2rem' }}>
+                        <span className="muted hint" style={{ fontSize: '.7rem' }}>Subcarpeta (Opcional)</span>
+                        <select
+                          className="select select-sm"
+                          style={{ fontSize: '.78rem' }}
+                          value={item.subcarpetaId}
+                          disabled={subiendoLote}
+                          onChange={(e) => {
+                            const val = e.target.value;
+                            setArchivosEnEspera(archivosEnEspera.map((x) => (x.id === item.id ? { ...x, subcarpetaId: val } : x)));
+                          }}
+                        >
+                          <option value="">Sin subcarpeta</option>
+                          {subcarpetas
+                            .filter((sc) => !sc.empresaClave || sc.empresaClave === item.empresaClave)
+                            .map((sc) => (
+                              <option key={sc.id} value={sc.id}>📂 {sc.nombre}</option>
+                            ))}
+                        </select>
+                      </div>
+                    )}
 
                     {/* Tipo Documento con Barra de Búsqueda */}
                     <div style={{ display: 'flex', flexDirection: 'column', gap: '.2rem' }}>
@@ -1288,15 +1580,19 @@ export function DocumentosTab({
                         options={OPCIONES_TIPO_DOC}
                         value={item.tipo}
                         onChange={(val) => {
-                          setArchivosEnEspera(archivosEnEspera.map((x) => x.id === item.id ? { ...x, tipo: val as TipoDocumento } : x));
+                          setArchivosEnEspera(
+                            archivosEnEspera.map((x) =>
+                              x.id === item.id ? aplicarMetadatosSugeridosTipo(x, val as TipoDocumento, mapaCarpetas) : x,
+                            ),
+                          );
                         }}
                         placeholder="Buscar tipo de documento…"
                       />
                     </div>
 
-                    {/* Centro de Acopio */}
+                    {/* Planta / Alianza */}
                     <div style={{ display: 'flex', flexDirection: 'column', gap: '.2rem' }}>
-                      <span className="muted hint" style={{ fontSize: '.7rem' }}>Centro de Acopio</span>
+                      <span className="muted hint" style={{ fontSize: '.7rem' }}>Planta / Alianza</span>
                       <select
                         className="select select-sm"
                         style={{ fontSize: '.78rem' }}
@@ -1319,7 +1615,7 @@ export function DocumentosTab({
                     <div style={{ display: 'flex', flexDirection: 'column', gap: '.2rem' }}>
                       <span className="muted hint" style={{ fontSize: '.7rem' }}>Analista / Responsable</span>
                       <SearchCreateSelect
-                        options={opcionesResponsables}
+                        options={opcionesResponsablesCarga}
                         value={item.responsable || ''}
                         onChange={(val) => {
                           setArchivosEnEspera(archivosEnEspera.map((x) => x.id === item.id ? { ...x, responsable: val } : x));
@@ -1328,14 +1624,14 @@ export function DocumentosTab({
                       />
                     </div>
 
-                    {/* Nombre del Socio si aplica */}
+                    {/* Socio / Titular / Contraparte */}
                     <div style={{ display: 'flex', flexDirection: 'column', gap: '.2rem' }}>
-                      <span className="muted hint" style={{ fontSize: '.7rem' }}>Socio / Titular (Opcional)</span>
+                      <span className="muted hint" style={{ fontSize: '.7rem' }}>Socio / Titular / Contraparte</span>
                       <input
                         type="text"
                         className="input"
                         style={{ fontSize: '.78rem', padding: '.3rem .5rem' }}
-                        placeholder="Ej: Pedro Pérez"
+                        placeholder="Ej: Mineral Group, C.A. / Pedro Pérez"
                         value={item.socioNombre}
                         onChange={(e) => {
                           const val = e.target.value;
@@ -1345,13 +1641,76 @@ export function DocumentosTab({
                     </div>
                   </div>
 
-                  {/* Campo Dual de Vigencia y Presets */}
+                  {/* Asistente contextual Parafiscal (INCES, BANAVIH, IVSS, MINTRAS/RNET) */}
+                  <AsistenteParafiscalDoc
+                    tipo={item.tipo}
+                    periodoRef={item.periodoRef}
+                    disabled={subiendoLote}
+                    onSelectTipo={(nuevoTipo) => {
+                      setArchivosEnEspera(
+                        archivosEnEspera.map((x) =>
+                          x.id === item.id ? aplicarMetadatosSugeridosTipo(x, nuevoTipo, mapaCarpetas) : x,
+                        ),
+                      );
+                    }}
+                    onChangePeriodo={(periodo) => {
+                      setArchivosEnEspera(
+                        archivosEnEspera.map((x) => {
+                          if (x.id !== item.id) return x;
+                          const pf = resolverParafiscalPorTipo(x.tipo);
+                          const badge = (pf?.pieza ? `${pf.pieza.label} ${periodo}` : periodo).trim().slice(0, 16);
+                          return { ...x, periodoRef: periodo, badgeTexto: badge };
+                        }),
+                      );
+                    }}
+                  />
+
+                  {/* Sugerencia legal de vigencia (ej. RUM 3 años, Licencia Act. Económicas 3 años) */}
+                  {SUGERENCIA_POR_TIPO_DOCUMENTO[item.tipo] && !resolverParafiscalPorTipo(item.tipo) && (
+                    <div
+                      style={{
+                        marginTop: '.45rem',
+                        padding: '.3rem .55rem',
+                        borderRadius: 6,
+                        background: 'rgba(255, 138, 0, 0.08)',
+                        border: '1px solid rgba(255, 138, 0, 0.3)',
+                        fontSize: '.72rem',
+                        color: '#ff8a00',
+                        fontWeight: 600,
+                      }}
+                    >
+                      ⭐ {TIPO_DOCUMENTO_LABEL[item.tipo]} · {SUGERENCIA_POR_TIPO_DOCUMENTO[item.tipo]?.vigenciaTexto}
+                    </div>
+                  )}
+
+                  {/* Campo Dual de Vigencia, Fecha de Emisión y Presets */}
                   <div style={{ marginTop: '.65rem', paddingTop: '.6rem', borderTop: '1px dashed var(--border)' }}>
                     <CampoVigenciaVencimiento
                       fechaEmision={item.fechaEmision || null}
+                      onChangeFechaEmision={(nuevaEmision) => {
+                        setArchivosEnEspera(
+                          archivosEnEspera.map((x) => {
+                            if (x.id !== item.id) return x;
+                            const emisionStr = nuevaEmision || '';
+                            const sug = SUGERENCIA_POR_TIPO_DOCUMENTO[x.tipo];
+                            const preset = sug ? PRESETS_TIEMPO_VIGENCIA.find((p) => p.id === sug.presetId) : undefined;
+                            if (emisionStr && preset && !preset.esNoVence) {
+                              const venc = sumarTiempoVigencia(emisionStr, preset.cantidad, preset.unidad);
+                              return {
+                                ...x,
+                                fechaEmision: emisionStr,
+                                fechaVencimiento: venc,
+                                statusVencimiento: calcularStatusPorCercania(venc).status,
+                              };
+                            }
+                            return { ...x, fechaEmision: emisionStr };
+                          }),
+                        );
+                      }}
                       fechaVencimiento={item.fechaVencimiento || null}
                       statusVencimiento={item.statusVencimiento}
                       notaTramite={item.notaTramite || null}
+                      presetSugeridoId={SUGERENCIA_POR_TIPO_DOCUMENTO[item.tipo]?.presetId ?? null}
                       disabled={subiendoLote}
                       compacto
                       onChange={(v) => {
@@ -1369,6 +1728,174 @@ export function DocumentosTab({
                         );
                       }}
                     />
+                  </div>
+
+                  {/* Registro, Organismo, Prioridad, Honorario y Nota */}
+                  <div
+                    style={{
+                      marginTop: '.6rem',
+                      paddingTop: '.55rem',
+                      borderTop: '1px dashed var(--border)',
+                      display: 'grid',
+                      gridTemplateColumns: 'repeat(auto-fit, minmax(175px, 1fr))',
+                      gap: '.5rem',
+                    }}
+                  >
+                    <label style={{ display: 'flex', flexDirection: 'column', gap: '.18rem' }}>
+                      <span className="muted hint" style={{ fontSize: '.7rem' }}>Entidad u Organismo Emisor</span>
+                      <input
+                        type="text"
+                        className="input input-sm"
+                        style={{ fontSize: '.76rem' }}
+                        placeholder="Ej: INCES, IVSS, Alcaldía, Registro Mercantil…"
+                        value={item.entidadEmisora}
+                        disabled={subiendoLote}
+                        onChange={(e) => {
+                          const val = e.target.value;
+                          setArchivosEnEspera(archivosEnEspera.map((x) => (x.id === item.id ? { ...x, entidadEmisora: val } : x)));
+                        }}
+                      />
+                    </label>
+
+                    <label style={{ display: 'flex', flexDirection: 'column', gap: '.18rem' }}>
+                      <span className="muted hint" style={{ fontSize: '.7rem' }}>N° Registro / Planilla / Expediente</span>
+                      <input
+                        type="text"
+                        className="input input-sm"
+                        style={{ fontSize: '.76rem' }}
+                        placeholder="Ej: RUM-2026-001, Planilla N°…"
+                        value={item.numeroRegistro}
+                        disabled={subiendoLote}
+                        onChange={(e) => {
+                          const val = e.target.value;
+                          setArchivosEnEspera(archivosEnEspera.map((x) => (x.id === item.id ? { ...x, numeroRegistro: val } : x)));
+                        }}
+                      />
+                    </label>
+
+                    <label style={{ display: 'flex', flexDirection: 'column', gap: '.18rem' }}>
+                      <span className="muted hint" style={{ fontSize: '.7rem' }}>Etiqueta corta / Período</span>
+                      <input
+                        type="text"
+                        maxLength={16}
+                        className="input input-sm"
+                        style={{ fontSize: '.76rem' }}
+                        placeholder="Ej: 2026-T4, 3 años"
+                        value={item.badgeTexto}
+                        disabled={subiendoLote}
+                        onChange={(e) => {
+                          const val = e.target.value;
+                          setArchivosEnEspera(archivosEnEspera.map((x) => (x.id === item.id ? { ...x, badgeTexto: val } : x)));
+                        }}
+                      />
+                    </label>
+
+                    <label style={{ display: 'flex', flexDirection: 'column', gap: '.18rem' }}>
+                      <span className="muted hint" style={{ fontSize: '.7rem' }}>Prioridad</span>
+                      <select
+                        className="select select-sm"
+                        style={{ fontSize: '.76rem' }}
+                        value={item.prioridad}
+                        disabled={subiendoLote}
+                        onChange={(e) => {
+                          const val = e.target.value as '' | Prioridad;
+                          setArchivosEnEspera(archivosEnEspera.map((x) => (x.id === item.id ? { ...x, prioridad: val } : x)));
+                        }}
+                      >
+                        <option value="">Sin prioridad</option>
+                        <option value="alta">🔴 Alta</option>
+                        <option value="media">🟠 Media</option>
+                        <option value="baja">🟢 Baja</option>
+                      </select>
+                    </label>
+
+                    <label style={{ display: 'flex', flexDirection: 'column', gap: '.18rem' }}>
+                      <span className="muted hint" style={{ fontSize: '.7rem' }}>Avisar (días antes)</span>
+                      <input
+                        type="number"
+                        min={0}
+                        step={1}
+                        className="input input-sm"
+                        style={{ fontSize: '.76rem' }}
+                        placeholder="30"
+                        value={item.avisoDias}
+                        disabled={subiendoLote}
+                        onChange={(e) => {
+                          const val = e.target.value;
+                          setArchivosEnEspera(archivosEnEspera.map((x) => (x.id === item.id ? { ...x, avisoDias: val } : x)));
+                        }}
+                      />
+                    </label>
+
+                    <label style={{ display: 'flex', flexDirection: 'column', gap: '.18rem' }}>
+                      <span className="muted hint" style={{ fontSize: '.7rem' }}>Costo / Arancel (Opcional)</span>
+                      <div style={{ display: 'flex', gap: '.25rem' }}>
+                        <input
+                          type="number"
+                          min={0}
+                          step="0.01"
+                          className="input input-sm"
+                          style={{ fontSize: '.76rem', flex: 1 }}
+                          placeholder="0.00"
+                          value={item.costoGestion}
+                          disabled={subiendoLote}
+                          onChange={(e) => {
+                            const val = e.target.value;
+                            setArchivosEnEspera(archivosEnEspera.map((x) => (x.id === item.id ? { ...x, costoGestion: val } : x)));
+                          }}
+                        />
+                        <select
+                          className="select select-sm"
+                          style={{ width: 64, fontSize: '.76rem' }}
+                          value={item.monedaCosto}
+                          disabled={subiendoLote}
+                          onChange={(e) => {
+                            const val = e.target.value === 'Bs' ? 'Bs' : 'USD';
+                            setArchivosEnEspera(archivosEnEspera.map((x) => (x.id === item.id ? { ...x, monedaCosto: val } : x)));
+                          }}
+                        >
+                          <option value="USD">USD</option>
+                          <option value="Bs">Bs</option>
+                        </select>
+                      </div>
+                    </label>
+
+                    <label style={{ display: 'flex', flexDirection: 'column', gap: '.18rem' }}>
+                      <span className="muted hint" style={{ fontSize: '.7rem' }}>💼 Enlazar a Honorario / Gestión</span>
+                      <select
+                        className="select select-sm"
+                        style={{ fontSize: '.76rem' }}
+                        value={item.gestionId}
+                        disabled={subiendoLote}
+                        onChange={(e) => {
+                          const val = e.target.value;
+                          setArchivosEnEspera(archivosEnEspera.map((x) => (x.id === item.id ? { ...x, gestionId: val } : x)));
+                        }}
+                      >
+                        <option value="">Sin enlazar</option>
+                        {gestiones.filter((g) => g.estado !== 'anulada').map((g) => (
+                          <option key={g.id} value={g.id}>
+                            {g.concepto} · {nombreProf.get(g.profesionalId ?? '') ?? 'sin prof.'} ({g.costoTotal} {g.moneda})
+                          </option>
+                        ))}
+                      </select>
+                    </label>
+
+                    <label style={{ display: 'flex', flexDirection: 'column', gap: '.18rem', gridColumn: 'span 2' }}>
+                      <span className="muted hint" style={{ fontSize: '.7rem' }}>Nota / Observación / Referencia</span>
+                      <input
+                        type="text"
+                        className="input input-sm"
+                        style={{ fontSize: '.76rem' }}
+                        placeholder="Ej: Trimestre T4 2026 · Contrato a Mineral Group, C.A."
+                        value={item.notaTramite}
+                        disabled={subiendoLote}
+                        onChange={(e) => {
+                          const val = e.target.value;
+                          setArchivosEnEspera(archivosEnEspera.map((x) => (x.id === item.id ? { ...x, notaTramite: val } : x)));
+                        }}
+                      />
+                    </label>
                   </div>
                 </div>
               );
@@ -1594,7 +2121,7 @@ export function DocumentosTab({
 
                 <div>
                   <span className="muted hint" style={{ fontSize: '.72rem', display: 'block', marginBottom: '.25rem' }}>
-                    🏭 Centro de Acopio Asociado
+                    🏭 Planta / Alianza Asociada
                   </span>
                   <select
                     className="select select-sm"
@@ -1608,10 +2135,10 @@ export function DocumentosTab({
                           docDetalle.id,
                           { centroAcopioId: val },
                           undefined,
-                          val ? `Centro de acopio asignado: ${mapaCentros.get(val) || val}` : 'Desvinculado de centro de acopio específico',
+                          val ? `Planta / alianza asignada: ${mapaCentros.get(val) || val}` : 'Desvinculado de planta o alianza específica',
                         );
                         setDocDetalle(act);
-                        toast('Centro de acopio actualizado.', 'success');
+                        toast('Planta / alianza actualizada.', 'success');
                         await cargar();
                       } catch (err) {
                         toast(err instanceof Error ? err.message : 'Error al actualizar', 'error');
@@ -1655,6 +2182,26 @@ export function DocumentosTab({
                   />
                 </div>
               </div>
+
+              <AsistenteParafiscalDoc
+                tipo={docDetalle.tipo}
+                disabled={!puedeEscribir}
+                onSelectTipo={async (nuevoTipo) => {
+                  try {
+                    const act = await repo.editarDocumento(
+                      docDetalle.id,
+                      { tipo: nuevoTipo },
+                      undefined,
+                      `Soporte parafiscal clasificado como: ${TIPO_DOCUMENTO_LABEL[nuevoTipo] || nuevoTipo}`,
+                    );
+                    setDocDetalle(act);
+                    toast('Clasificación parafiscal actualizada.', 'success');
+                    await cargar();
+                  } catch (err) {
+                    toast(err instanceof Error ? err.message : 'Error al actualizar', 'error');
+                  }
+                }}
+              />
             </div>
 
             {/* Formulario Interactivo de Vigencia y Presets */}
@@ -1665,9 +2212,25 @@ export function DocumentosTab({
 
               <CampoVigenciaVencimiento
                 fechaEmision={docDetalle.fechaEmision}
+                onChangeFechaEmision={async (nuevaEmision) => {
+                  try {
+                    const act = await repo.editarDocumento(
+                      docDetalle.id,
+                      { fechaEmision: nuevaEmision },
+                      undefined,
+                      `Fecha de emisión actualizada: ${nuevaEmision || 'Sin fecha'}`,
+                    );
+                    setDocDetalle(act);
+                    toast('Fecha de emisión actualizada.', 'success');
+                    await cargar();
+                  } catch (err) {
+                    toast(err instanceof Error ? err.message : 'Error al actualizar', 'error');
+                  }
+                }}
                 fechaVencimiento={docDetalle.fechaVencimiento}
                 statusVencimiento={docDetalle.statusVencimiento}
                 notaTramite={docDetalle.notaTramite}
+                presetSugeridoId={SUGERENCIA_POR_TIPO_DOCUMENTO[docDetalle.tipo]?.presetId ?? null}
                 disabled={!puedeEscribir}
                 onChange={async (vals) => {
                   try {

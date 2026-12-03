@@ -1,5 +1,5 @@
 /* ============================================================
-   Golden Touch · Administración · Exportación de Reportes (PDF / Excel / CSV)
+   La Cantera · Administración · Exportación de Reportes (PDF / Excel / CSV)
    (04/11/2026)
 
    Módulo de exportación profesional para el reporte dinámico de

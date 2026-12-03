@@ -1,5 +1,5 @@
 /* ============================================================
-   Golden Touch · Administración · Honorarios (lógica pura)
+   La Cantera · Administración · Honorarios (lógica pura)
    Saldo, estado derivado y estado de cuenta por profesional.
    Monedas POR MONEDA NATIVA: USD y Bs se suman por separado, nunca
    se reconvierten (igual criterio que el reporte de Tesorería).

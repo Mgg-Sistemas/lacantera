@@ -1,5 +1,5 @@
 /* ============================================================================
-   Golden Touch · Administración · generar pendientes (lógica pura)
+   La Cantera · Administración · generar pendientes (lógica pura)
    Por cada gasto fijo activo, crea el/los movimientos «pendientes» que faltan
    hasta un corte (hoy por defecto), SIN duplicar los que ya existen. Es el
    núcleo de la recurrencia semiautomática: la UI llama esto y manda los nuevos

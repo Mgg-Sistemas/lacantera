@@ -1,5 +1,5 @@
 /* ============================================================
-   Golden Touch · Administración · pestaña «Responsabilidad»
+   La Cantera · Administración · pestaña «Responsabilidad»
    Cuatro vistas: Carga por analista (gerencia), Mis responsabilidades
    (analista, ordenable), Avisos (bandeja interna) y Asignar/compartir.
    Responsables = usuarios del sistema. Herencia por carpeta.
@@ -121,7 +121,7 @@ export function ResponsabilidadTab({ repo, empresaClave, puedeEscribir = true }:
     const objetivoId = rest.join(':');
     setOcupado(true);
     try {
-      await repo.asignarResponsabilidad({ empresaClave: empresaClave || 'GT', usuarioEmail: usuarioSel, objetivoTipo: tipo as ObjetivoResp, objetivoId });
+      await repo.asignarResponsabilidad({ empresaClave: empresaClave || 'MITS', usuarioEmail: usuarioSel, objetivoTipo: tipo as ObjetivoResp, objetivoId });
       toast('Responsable asignado.', 'success');
       setUsuarioSel('');
       await cargar();

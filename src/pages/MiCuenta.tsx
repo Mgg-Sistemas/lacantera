@@ -4,6 +4,7 @@ import { Card, CardHeader } from '@/components/ui/Card'
 import { Chip } from '@/components/ui/Chip'
 import { Cargando, ErrorDeCarga } from '@/components/ui/Estado'
 import { TarjetaHuella } from '@/components/TarjetaHuella'
+import { TarjetaNotificacionesPwa } from '@/components/TarjetaNotificacionesPwa'
 import { FormularioClave } from '@/components/FormularioClave'
 import { TarjetaFirma } from '@/components/TarjetaFirma'
 import { useMiPerfil, useRoles } from '@/lib/api/usuarios'
@@ -101,6 +102,8 @@ export function MiCuenta() {
         <TarjetaHuella />
 
         <TarjetaFirma nombre={yo.nombre} de={{ tipo: 'usuario' }} />
+
+        <TarjetaNotificacionesPwa />
       </div>
     </>
   )

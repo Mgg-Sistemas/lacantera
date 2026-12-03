@@ -1,5 +1,5 @@
 /* ============================================================
-   Golden Touch · Administración · Resumen del tablero (lógica pura)
+   La Cantera · Administración · Resumen del tablero (lógica pura)
    Agrega lo que ya calculan las fases 2-4 en los KPIs de apertura del módulo:
    agenda (vencimientos), pendiente por profesional, cuentas por enviar, carga
    por analista y cobertura por centro. POR MONEDA NATIVA (sin reconvertir).

@@ -1,5 +1,5 @@
 /* ============================================================================
-   Golden Touch · Administración (Gastos fijos) · cálculos puros
+   La Cantera · Administración (Gastos fijos) · cálculos puros
    Períodos, vencimientos y totales. Sin React, sin base, deterministas.
    Fuente única de los tipos de valor del módulo (Periodicidad, Moneda).
    El token de período coincide con el CHECK de BD:

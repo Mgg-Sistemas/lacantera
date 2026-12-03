@@ -76,12 +76,27 @@ export function cargarDirectorioUsuarios(forzar = false): Promise<void> {
   if (!forzar && cargadoEn && Date.now() - cargadoEn < TTL_MS) return Promise.resolve();
   enCurso = (async () => {
     try {
-      const { data, error } = await supabase.rpc('obtener_directorio_personas');
-      if (error) throw error;
       const mapa: Directorio = new Map();
-      for (const u of (data ?? []) as FilaDirectorio[]) {
-        const nom = nombreYApellido(u.nombre, u.apellido);
-        if (u.email && nom) mapa.set(u.email.toLowerCase().trim(), nom);
+      const { data, error } = await supabase.rpc('obtener_directorio_personas');
+      if (!error && Array.isArray(data)) {
+        for (const u of data as FilaDirectorio[]) {
+          const nom = nombreYApellido(u.nombre, u.apellido);
+          if (u.email && nom) mapa.set(u.email.toLowerCase().trim(), nom);
+        }
+      } else {
+        // Fallback nativo de La Cantera sobre `public.perfiles`
+        const { data: perfiles } = await supabase
+          .from('perfiles')
+          .select('usuario, nombre')
+          .eq('activo', true);
+        for (const p of (perfiles ?? []) as { usuario?: string | null; nombre?: string | null }[]) {
+          const nom = (p.nombre ?? '').trim();
+          const usr = (p.usuario ?? '').trim().toLowerCase();
+          if (usr && nom) {
+            mapa.set(usr, nom);
+            mapa.set(`${usr}@lacantera.local`, nom);
+          }
+        }
       }
       directorio = mapa;
       cargadoEn = Date.now();
