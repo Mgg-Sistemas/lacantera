@@ -29,7 +29,7 @@ import { useSesion } from '@/lib/sesion'
   Solo lee: no escribe nada en la base.
 */
 
-export function BotonPlanillaDeEntrada() {
+export function BotonPlanillaDeEntrada({ variant = 'ghost' }: { variant?: 'ghost' | 'outline' } = {}) {
   const { data: almacenes } = useAlmacenes()
   const { data: unidades } = useUnidades()
   const { data: categorias } = useCategoriasDeInventario()
@@ -89,7 +89,7 @@ export function BotonPlanillaDeEntrada() {
   return (
     <>
       <Button
-        variant="ghost"
+        variant={variant}
         size="sm"
         title="Imprimir una planilla en blanco para anotar a mano lo que entra al almacén"
         onClick={() => {

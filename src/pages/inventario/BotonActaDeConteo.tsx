@@ -34,11 +34,13 @@ export function BotonActaDeConteo({
   sitio,
   filtro,
   renglones,
+  variant = 'ghost',
 }: {
   /** El almacén que se está mirando; nulo es toda la empresa. */
   sitio: string | null
   /** Lo que está filtrado, dicho con palabras. */
   filtro: string | null
+  variant?: 'ghost' | 'outline'
   renglones: RenglonParaActa[]
 }) {
   const { data: empresa } = useEmpresa()
@@ -77,7 +79,7 @@ export function BotonActaDeConteo({
   return (
     <>
       <Button
-        variant="ghost"
+        variant={variant}
         size="sm"
         title="Imprimir el acta para contar a mano lo que se está viendo"
         disabled={renglones.length === 0 || armando}

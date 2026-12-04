@@ -563,7 +563,7 @@ export function InventarioPrincipal() {
           <span className="text-ink/40">Política ABC · A 120% · B 100% · C 80% del stock mínimo</span>
         </p>
 
-        <nav aria-label="Almacenes del inventario" className="mt-4 flex flex-wrap items-center gap-2">
+        <nav aria-label="Almacenes del inventario" className="mt-4 flex flex-wrap items-stretch gap-2 [&_button]:min-h-10 [&_button]:focus-visible:outline-2 [&_button]:focus-visible:outline-offset-2 [&_button]:focus-visible:outline-tierra-600">
           <Button variant={almacenSel ? 'outline' : 'primary'} size="sm" aria-pressed={!almacenSel}
             onClick={() => setAlmacenSel('')}>Inventario general</Button>
           {almacenesUsables.map((almacen) => (
@@ -572,21 +572,21 @@ export function InventarioPrincipal() {
               onClick={() => setAlmacenSel(String(almacen.id))}>{almacen.nombre}</Button>
           ))}
           {(escribe || puedeAccion('INVENTARIO.GUARDAR_ALMACEN')) && (
-            <Link to="/app/inventario/almacenes?nuevo=1"><Button size="sm">+ Crear depósito</Button></Link>
+            <Link to="/app/inventario/almacenes?nuevo=1"><Button variant="outline" size="sm" className="border-dashed text-tierra-700 dark:text-tierra-300">+ Crear depósito</Button></Link>
           )}
         </nav>
 
-        <div className="mt-4 flex flex-wrap items-center gap-2">
+        <div className="mt-4 grid grid-cols-[repeat(auto-fit,minmax(min(100%,13rem),1fr))] gap-2 [&_button]:h-full [&_button]:min-h-10 [&_button]:w-full [&_button]:justify-start [&_button]:gap-2 [&_button]:whitespace-normal [&_button]:text-left [&_button]:leading-snug [&_button]:py-2 [&_button]:focus-visible:outline-2 [&_button]:focus-visible:outline-offset-2 [&_button]:focus-visible:outline-tierra-600">
           <Link
             to="/app/inventario/almacen"
             title="Inventario y Almacenes con botones grandes para el teléfono: producto nuevo, entrada, salida, traslado y WhatsApp"
           >
-            <Button variant="ghost" size="sm">📱 Vista teléfono</Button>
+            <Button variant="outline" size="sm">📱 Vista teléfono</Button>
           </Link>
           {/* La cola de recepciones vive en «Solicitudes de pedido» desde la
               fase 5b de compras: el botón lleva allí, no la duplica. */}
           <Link to="/app/solicitudes-pedido?pestana=recepciones" title="Órdenes de compra por recibir">
-            <Button variant="ghost" size="sm">
+            <Button variant="outline" size="sm">
               Recepciones
               {recepciones > 0 ? <Chip tone="warning">{recepciones}</Chip> : null}
             </Button>
@@ -602,7 +602,7 @@ export function InventarioPrincipal() {
           {almacenista ? (
             <>
               <Button
-                variant="ghost"
+                variant="outline"
                 size="sm"
                 title="Material que entra sin una compra: saldo inicial, compra por fuera, donación. Varios renglones a la vez."
                 onClick={() => setEntrando({ almacen: almacenSel, articulo: '' })}
@@ -610,7 +610,7 @@ export function InventarioPrincipal() {
                 + Registrar entrada
               </Button>
               <Button
-                variant="ghost"
+                variant="outline"
                 size="sm"
                 title="Pedir una salida de material: sale cuando la aprueba quien responde por el almacén"
                 onClick={() =>
@@ -622,7 +622,7 @@ export function InventarioPrincipal() {
                 Solicitar salida
               </Button>
               <Button
-                variant="ghost"
+                variant="outline"
                 size="sm"
                 title="Trasladar material de un almacén a otro, con su nota de traslado"
                 onClick={() => setTrasladando(true)}
@@ -630,7 +630,7 @@ export function InventarioPrincipal() {
                 ⇄ Trasladar
               </Button>
               <Button
-                variant="ghost"
+                variant="outline"
                 size="sm"
                 title="Mandar a reparar algo reparable. Vuelve, no se consume."
                 onClick={() => setAlTallerSuelto(true)}
@@ -638,6 +638,7 @@ export function InventarioPrincipal() {
                 Mandar al taller
               </Button>
               <BotonActaDeConteo
+                variant="outline"
                 sitio={nombreAlmacenSel ?? null}
                 filtro={filtroDelActa}
                 renglones={renglonesDelActa}
@@ -646,7 +647,7 @@ export function InventarioPrincipal() {
           ) : null}
           {alcanza('INVENTARIO', 'TOTAL') ? (
             <Button
-              variant="ghost"
+              variant="outline"
               size="sm"
               title="Gestionar categorías y medidas (crear, depurar, eliminar)"
               onClick={() => setCategoriasAbiertas(true)}
@@ -657,7 +658,7 @@ export function InventarioPrincipal() {
           {/* La plantilla de «Cargar artículos por planilla»: la misma que lee
               «↑ Importar Excel». */}
           <Button
-            variant="ghost"
+            variant="outline"
             size="sm"
             title="Descargar plantilla de carga masiva"
             onClick={() => descargarPlantilla('plantilla-articulos.xlsx', 'artículos', columnasDePlantilla)}
@@ -665,10 +666,10 @@ export function InventarioPrincipal() {
             ↓ Plantilla
           </Button>
           {/* La planilla en papel para anotar a mano lo que entra (12/11/2026). */}
-          <BotonPlanillaDeEntrada />
+          <BotonPlanillaDeEntrada variant="outline" />
           {escribe ? (
             <Button
-              variant="ghost"
+              variant="outline"
               size="sm"
               title="Importar productos desde un Excel"
               onClick={() => setCabecera('importar')}
@@ -680,7 +681,7 @@ export function InventarioPrincipal() {
               es lo que entró «sin valorar» y sigue en un almacén. */}
           {sinCosto > 0 ? (
             <Button
-              variant="ghost"
+              variant="outline"
               size="sm"
               title="Existencias con stock pero sin valorar: cargales el costo unitario"
               onClick={() => setCabecera('sinCosto')}
@@ -690,25 +691,25 @@ export function InventarioPrincipal() {
           ) : null}
           {deshabilitados > 0 ? (
             <Button
-              variant="ghost"
+              variant="outline"
               size="sm"
               title="Productos deshabilitados: mientras no se reactiven, no existen para el sistema"
               onClick={() => setCabecera('deshabilitados')}
             >
-              🗄 PRODUCTOS DESHABILITADOS <Chip tone="neutral">{deshabilitados}</Chip>
+              🗄 Deshabilitados <Chip tone="neutral">{deshabilitados}</Chip>
             </Button>
           ) : null}
-          {veValor && <Button variant="ghost" size="sm" onClick={() => setCabecera('resumen')}>Resumen</Button>}
+          {veValor && <Button variant="outline" size="sm" onClick={() => setCabecera('resumen')}>Resumen</Button>}
           <Link to="/app/solicitudes-pedido?pestana=recepciones&historico=1">
-            <Button variant="ghost" size="sm">Histórico de recepciones</Button>
+            <Button variant="outline" size="sm">Histórico de recepciones</Button>
           </Link>
-          <Button variant="ghost" size="sm" title="Exportar inventario filtrado" onClick={() => setCabecera('exportar')}>
+          <Button variant="outline" size="sm" title="Exportar inventario filtrado" onClick={() => setCabecera('exportar')}>
             ↓ Exportar
           </Button>
           {escribe ? (
             // 09/11/2026: la ventana se abre aquí mismo. Antes llevaba al
             // Catálogo y, al cerrar, quedaba en el módulo viejo.
-            <Button size="sm" className="sm:ml-auto" onClick={() => setCabecera('nuevo')}>
+            <Button size="sm" className="shadow-none" onClick={() => setCabecera('nuevo')}>
               + Nuevo producto
             </Button>
           ) : null}
