@@ -21,7 +21,7 @@
 
 import { logoComoImagen } from './logo'
 import type { ArchivoArmado } from './armado'
-import { ABAJO, ANCHO_UTIL, ARRIBA, DER, IZQ } from './hoja'
+import { ABAJO, ajustar, ANCHO_UTIL, ARRIBA, DER, IZQ } from './hoja'
 import {
   bloqueEtiquetado,
   type Columna,
@@ -37,6 +37,7 @@ import {
   membrete,
   notaAlPie,
   pieDePagina,
+  ROTULO,
   seccion,
   tabla,
   TINTA,
@@ -178,7 +179,16 @@ export interface MaquinaDelInforme {
   clase: string
   tipo: string
   marcaModelo: string
+  anio?: number | null
+  serial?: string | null
   propietario: string
+  operador?: string | null
+  ubicacion?: string | null
+  horometro?: string | null
+  horasParaMant?: string | null
+  ultimoMantenimiento?: string | null
+  averiasPendientes?: number
+  diasEnTaller?: number | null
   /** Ya traducido a lo que se lee: «Activa», «Fuera de servicio». */
   estado: string
 }
@@ -198,31 +208,62 @@ export interface DatosInformeFlota {
   empresa: EmpresaPapel
 }
 
-/*
-  Los anchos suman los 150 mm útiles, como en los demás listados del sistema.
+/**
+ * Informe ejecutivo de la flota en A4 horizontal (297 × 210 mm) para dar cabida
+ * a toda la información técnica, operativa y de mantenimiento sin apretar columnas.
+ */
+const ANCHO_LANDSCAPE = 297
+const MARGEN_L = 16
+const DER_L = ANCHO_LANDSCAPE - MARGEN_L
+const ANCHO_UTIL_L = DER_L - MARGEN_L // 265 mm
+const ABAJO_L = 192
 
-  El nombre se lleva la porción más grande porque es lo único que no se puede
-  adivinar: un código se reconoce, un estado es una de cuatro palabras, pero
-  «CAMIÓN ARTICULADO» recortado a «CAMIÓN ARTIC…» deja de distinguirse del
-  otro camión articulado de la lista.
-*/
-const COLUMNAS: Columna[] = [
-  { titulo: 'Código', ancho: 24 },
-  { titulo: 'Nombre', ancho: 34 },
-  { titulo: 'Clase · Tipo', ancho: 26 },
-  { titulo: 'Marca · Modelo', ancho: 30 },
-  { titulo: 'Propietario', ancho: 20 },
-  { titulo: 'Estado', ancho: 16 },
+const COLUMNAS_L: Array<{ titulo: string; ancho: number; alinear?: 'left' | 'right' }> = [
+  { titulo: 'Código', ancho: 26 },
+  { titulo: 'Equipo · Clase', ancho: 48 },
+  { titulo: 'Marca · Modelo · Año', ancho: 46 },
+  { titulo: 'Serial / Chasis', ancho: 34 },
+  { titulo: 'Propietario', ancho: 28 },
+  { titulo: 'Operador · Ubicación', ancho: 41 },
+  { titulo: 'Horómetro · Mant.', ancho: 22, alinear: 'right' },
+  { titulo: 'Estado · Alertas', ancho: 20 },
 ]
 
-const celdas = (m: MaquinaDelInforme): string[] => [
-  texto(m.codigo),
-  texto(m.nombre),
-  [m.clase, m.tipo].filter((x) => x !== '').join(' · ') || SIN_DATO,
-  texto(m.marcaModelo),
-  texto(m.propietario),
-  texto(m.estado),
-]
+const VERDE_EJECUTIVO = '#1f9d55'
+const NARANJA_EJECUTIVO = '#C2500A'
+const AZUL_EJECUTIVO = '#2f6fed'
+
+const celdasEjecutivas = (m: MaquinaDelInforme): string[] => {
+  const claseTipo = [m.clase, m.tipo].filter(Boolean).join(' · ')
+  const equipo = claseTipo ? `${texto(m.nombre)}\n${claseTipo}` : texto(m.nombre)
+  const marcaAnio = [texto(m.marcaModelo), m.anio ? String(m.anio) : null]
+    .filter((x) => x && x !== SIN_DATO)
+    .join(' · ') || SIN_DATO
+  const opUbic = [m.operador, m.ubicacion].filter(Boolean).join('\n') || SIN_DATO
+
+  const partesHoro: string[] = [m.horometro ? `${m.horometro} h` : SIN_DATO]
+  if (m.horasParaMant) partesHoro.push(`Próx: ${m.horasParaMant} h`)
+  if (m.ultimoMantenimiento) partesHoro.push(`Últ: ${fechaCorta(m.ultimoMantenimiento)}`)
+
+  const alertas: string[] = [texto(m.estado)]
+  if ((m.averiasPendientes ?? 0) > 0) {
+    alertas.push(`${m.averiasPendientes} avería${m.averiasPendientes === 1 ? '' : 's'}`)
+  }
+  if ((m.diasEnTaller ?? 0) > 0) {
+    alertas.push(`${m.diasEnTaller} d taller`)
+  }
+
+  return [
+    texto(m.codigo),
+    equipo,
+    marcaAnio,
+    texto(m.serial),
+    texto(m.propietario),
+    opUbic,
+    partesHoro.join('\n'),
+    alertas.join('\n'),
+  ]
+}
 
 /** Cuántas hay de cada cosa, de la más numerosa a la que menos. */
 function contar(lista: MaquinaDelInforme[], de: (m: MaquinaDelInforme) => string) {
@@ -234,77 +275,296 @@ function contar(lista: MaquinaDelInforme[], de: (m: MaquinaDelInforme) => string
   return [...cuenta.entries()].sort((a, b) => b[1] - a[1])
 }
 
-export async function armarInformeDeFlota(d: DatosInformeFlota): Promise<ArchivoArmado> {
-  const { jsPDF } = await import('jspdf')
-  const logo = await logoComoImagen()
-  const doc = new jsPDF({ unit: 'mm', format: 'a4', compress: true })
+/** Cabecera ejecutiva estilo Notas de Despacho: logo prominente + tarjeta derecha. */
+function cabeceraFlota(doc: Doc, logo: string, d: DatosInformeFlota): number {
+  const y = 13
+  const ANCHO_CAJA = 68
+  const xCaja = DER_L - ANCHO_CAJA
+  const LADO_LOGO = 21
 
-  let y = membrete(doc, logo, {
-    empresa: d.empresa,
-    datos: [
-      ['UNIDADES', String(d.maquinas.length)],
-      ['GENERADO', fechaLarga(d.momento)],
-    ],
-  })
+  if (logo) doc.addImage(logo, 'PNG', MARGEN_L, y, LADO_LOGO, LADO_LOGO)
 
-  y = tituloDocumento(doc, y, 'Informe de la flota')
+  const xTexto = logo ? MARGEN_L + LADO_LOGO + 4.5 : MARGEN_L
+  const anchoNombre = xCaja - xTexto - 5
 
-  if (d.alcance !== null) {
-    y = notaAlPie(doc, y, d.alcance) + 2
+  let talla = 14.5
+  doc.setFont('helvetica', 'bold')
+  const nombreEmpresa = d.empresa.razonSocial.toUpperCase()
+  while (talla > 9.5) {
+    doc.setFontSize(talla)
+    if (doc.getTextWidth(nombreEmpresa) <= anchoNombre) break
+    talla -= 0.5
   }
 
-  /*
-    EL RESUMEN ANTES DEL DETALLE.
+  doc.setTextColor(MARCA).setFontSize(talla)
+  doc.text(ajustar(doc, nombreEmpresa, anchoNombre), xTexto, y + 4.8)
 
-    Quien pide este papel casi siempre quiere el conteo, no la lista: cuántas
-    hay, cuántas trabajan y de quién son. Si eso estuviera al final habría que
-    pasar tres hojas para responder la pregunta con la que se abrió el papel.
-  */
-  y = seccion(doc, y, 'Resumen')
-  y =
-    etiquetaValor(doc, y, [
-      ['Unidades en total', String(d.maquinas.length)],
-      ...contar(d.maquinas, (m) => m.estado).map(
-        ([estado, cuantas]) => [estado, String(cuantas)] as [string, string],
-      ),
-      ...contar(d.maquinas, (m) => m.propietario).map(
-        ([dueno, cuantas]) => [`Propiedad de ${dueno}`, String(cuantas)] as [string, string],
-      ),
-    ]) + 4
+  let bajoIzq = y + 4.8
+  if (d.empresa.actividad) {
+    doc.setFont('helvetica', 'bold').setFontSize(7.8).setTextColor(ROTULO)
+    doc.text(ajustar(doc, d.empresa.actividad.toUpperCase(), anchoNombre), xTexto, y + 9.4)
+    bajoIzq = y + 9.4
+  }
 
-  /*
-    El detalle va agrupado por estado y no por código.
+  const rifTexto = `RIF: ${d.empresa.rif}`
+  doc.setFont('helvetica', 'bold').setFontSize(7.8).setTextColor(TINTA)
+  doc.text(rifTexto, xTexto, y + 13.8)
+  if (d.empresa.contacto) {
+    const xContacto = xTexto + doc.getTextWidth(rifTexto)
+    doc.setFont('helvetica', 'normal').setTextColor(GRIS)
+    doc.text(
+      ajustar(doc, `  ·  ${d.empresa.contacto}`, Math.max(12, anchoNombre - (xContacto - xTexto))),
+      xContacto,
+      y + 13.8,
+    )
+  }
+  bajoIzq = y + 13.8
 
-    Ordenado por código, saber cuántas están paradas obliga a recorrer la
-    columna de estado de arriba abajo. Agrupado, cada bloque lleva su cuenta
-    en el rótulo y la pregunta se responde sin leer una sola fila.
-  */
+  if (d.empresa.domicilio) {
+    doc.setFont('helvetica', 'normal').setFontSize(7).setTextColor(GRIS)
+    const lineas = (
+      doc.splitTextToSize(d.empresa.domicilio.toUpperCase(), anchoNombre) as string[]
+    ).slice(0, 2)
+    doc.text(lineas, xTexto, y + 17.8, { lineHeightFactor: 1.28 })
+    bajoIzq = y + 17.8 + (lineas.length - 1) * 2.9
+  }
+  bajoIzq = Math.max(bajoIzq, y + LADO_LOGO - 0.5)
+
+  // Tarjeta derecha (estilo Nota de Despacho)
+  const filasCaja: Array<{
+    etiqueta: string
+    valor: string
+    destacado?: boolean
+    separador?: 'dashed' | 'solid'
+  }> = [
+    { etiqueta: 'UNIDADES', valor: String(d.maquinas.length), destacado: true },
+    { etiqueta: 'FECHA', valor: fechaLarga(d.momento), separador: 'solid' },
+    { etiqueta: 'EMITIDO POR', valor: d.emitidoPor, separador: 'dashed' },
+  ]
+  if (d.alcance) {
+    filasCaja.push({ etiqueta: 'ALCANCE', valor: d.alcance, separador: 'dashed' })
+  }
+
+  const ALTO_CABECERA_CAJA = 6.5
+  const ALTO_FILA_CAJA = 5.2
+  const altoCaja = ALTO_CABECERA_CAJA + filasCaja.length * ALTO_FILA_CAJA + 2.2
+  const yCaja = y - 0.5
+
+  doc.setFillColor('#faf8f6').setDrawColor('#d6d3d1').setLineWidth(0.3)
+  doc.roundedRect(xCaja, yCaja, ANCHO_CAJA, altoCaja, 1.4, 1.4, 'FD')
+
+  doc.setFillColor(MARCA)
+  doc.rect(xCaja, yCaja, ANCHO_CAJA, ALTO_CABECERA_CAJA, 'F')
+  doc.setFont('helvetica', 'bold').setFontSize(8.5).setTextColor('#FFFFFF')
+  doc.text('INFORME DE FLOTA', xCaja + ANCHO_CAJA / 2, yCaja + 4.5, { align: 'center' })
+
+  let yFila = yCaja + ALTO_CABECERA_CAJA + 4.2
+  for (const f of filasCaja) {
+    if (f.separador) {
+      doc.setDrawColor(HAIRLINE).setLineWidth(0.22)
+      if (f.separador === 'dashed') doc.setLineDashPattern([0.9, 0.9], 0)
+      doc.line(xCaja + 3, yFila - 3.6, DER_L - 3, yFila - 3.6)
+      if (f.separador === 'dashed') doc.setLineDashPattern([], 0)
+    }
+    doc.setFont('helvetica', 'bold').setFontSize(6.8).setTextColor(GRIS)
+    doc.text(`${f.etiqueta}:`, xCaja + 3, yFila)
+    doc
+      .setFont('helvetica', 'bold')
+      .setFontSize(f.destacado ? 9.5 : 7.5)
+      .setTextColor(f.destacado ? MARCA : TINTA)
+    doc.text(ajustar(doc, f.valor, 41), DER_L - 3, yFila, { align: 'right' })
+    yFila += ALTO_FILA_CAJA
+  }
+
+  const regla = Math.max(bajoIzq + 3, yCaja + altoCaja + 3)
+  doc.setDrawColor(MARCA).setLineWidth(0.75)
+  doc.line(MARGEN_L, regla, DER_L, regla)
+  return regla + 5
+}
+
+function tarjetaKpiFlota(
+  doc: Doc,
+  x: number,
+  y: number,
+  w: number,
+  h: number,
+  color: string,
+  etiqueta: string,
+  valor: string,
+  sub: string,
+) {
+  doc.setFillColor('#ffffff').setDrawColor(HAIRLINE).setLineWidth(0.25)
+  doc.roundedRect(x, y, w, h, 1.8, 1.8, 'FD')
+  doc.setFillColor(color)
+  doc.roundedRect(x, y, 2.6, h, 0.9, 0.9, 'F')
+
+  const util = w - 8
+  doc.setFont('helvetica', 'bold').setFontSize(6.8).setTextColor(GRIS)
+  doc.text(ajustar(doc, etiqueta, util), x + 5.5, y + 4.8)
+
+  doc.setFont('helvetica', 'bold').setFontSize(13).setTextColor(TINTA)
+  doc.text(ajustar(doc, valor, util), x + 5.5, y + 10.8)
+
+  doc.setFont('helvetica', 'normal').setFontSize(6.5).setTextColor(GRIS_SUAVE)
+  doc.text(ajustar(doc, sub, util), x + 5.5, y + 14.8)
+}
+
+export async function armarInformeDeFlota(d: DatosInformeFlota): Promise<ArchivoArmado> {
+  const { jsPDF } = await import('jspdf')
+  const { default: autoTable } = await import('jspdf-autotable')
+  const logo = await logoComoImagen()
+  const doc = new jsPDF({ unit: 'mm', format: 'a4', orientation: 'landscape', compress: true })
+
+  let y = cabeceraFlota(doc, logo, d)
+
+  // ── Tarjetas KPI con barra lateral de acento ─────────────────────────────
+  const total = d.maquinas.length
+  const activas = d.maquinas.filter((m) => m.estado.toLowerCase().includes('activa')).length
+  const fuera = d.maquinas.filter((m) => m.estado.toLowerCase().includes('fuera')).length
+  const taller = d.maquinas.filter(
+    (m) => m.estado.toLowerCase().includes('mantenimiento') || (m.diasEnTaller ?? 0) > 0,
+  ).length
+  const averiasTotal = d.maquinas.reduce((s, m) => s + (m.averiasPendientes ?? 0), 0)
+  const proxMant = d.maquinas.filter((m) => {
+    const h = Number(m.horasParaMant)
+    return m.horasParaMant !== null && m.horasParaMant !== undefined && !Number.isNaN(h) && h <= 50
+  }).length
+  const pctDisp = total > 0 ? Math.round((activas / total) * 100) : 0
+
+  const clasesResumen = contar(d.maquinas, (m) => m.clase)
+    .slice(0, 3)
+    .map(([k, v]) => `${k}: ${v}`)
+    .join(' · ')
+  const duenos = contar(d.maquinas, (m) => m.propietario)
+    .slice(0, 2)
+    .map(([k, v]) => `${k}: ${v}`)
+    .join(' · ')
+
+  const tarjetas = [
+    {
+      color: MARCA,
+      etiqueta: 'TOTAL FLOTA',
+      valor: String(total),
+      sub: clasesResumen || 'Unidades registradas',
+    },
+    {
+      color: VERDE_EJECUTIVO,
+      etiqueta: 'OPERATIVAS / ACTIVAS',
+      valor: `${activas} (${pctDisp}%)`,
+      sub: duenos || 'Disponibilidad operativa',
+    },
+    {
+      color: NARANJA_EJECUTIVO,
+      etiqueta: 'FUERA DE SERVICIO',
+      valor: String(fuera),
+      sub: taller > 0 ? `${taller} unidad${taller === 1 ? '' : 'es'} en taller` : 'Sin unidades en taller',
+    },
+    {
+      color: AZUL_EJECUTIVO,
+      etiqueta: 'AVERÍAS / PRÓX. MANT.',
+      valor: `${averiasTotal} / ${proxMant}`,
+      sub: 'Averías abiertas / Mant. <= 50 h',
+    },
+  ]
+
+  const gap = 4.5
+  const anchoCard = (ANCHO_UTIL_L - gap * (tarjetas.length - 1)) / tarjetas.length
+  const altoCard = 17.5
+
+  tarjetas.forEach((t, idx) => {
+    const cx = MARGEN_L + idx * (anchoCard + gap)
+    tarjetaKpiFlota(doc, cx, y, anchoCard, altoCard, t.color, t.etiqueta, t.valor, t.sub)
+  })
+
+  y += altoCard + 6
+
+  // ── Tablas agrupadas por estado ──────────────────────────────────────────
   for (const [estado, cuantas] of contar(d.maquinas, (m) => m.estado)) {
     const grupo = d.maquinas
       .filter((m) => (m.estado === '' ? SIN_DATO : m.estado) === estado)
       .sort((a, b) => a.codigo.localeCompare(b.codigo, 'es'))
 
-    /*
-      Que quepan el rótulo, la cabecera y dos filas; si no, a la hoja
-      siguiente. Un bloque que deja su última fila al otro lado se lee como si
-      faltaran equipos, que es lo contrario de lo que este papel certifica.
-    */
-    if (y + 26 > ABAJO - 20) {
+    if (y + 24 > ABAJO_L) {
       doc.addPage()
-      y = ARRIBA
+      y = 16
     }
 
-    doc.setFont('helvetica', 'bold').setFontSize(8.5).setTextColor(TINTA)
-    doc.text(`${estado.toUpperCase()} · ${cuantas}`, IZQ, y)
-    y += 4.5
+    const esActiva = estado.toLowerCase().includes('activa')
+    const colorGrupo = esActiva ? VERDE_EJECUTIVO : MARCA
 
-    y = tabla(doc, y, COLUMNAS, grupo.map(celdas)) - 1
+    doc.setFillColor(colorGrupo).roundedRect(MARGEN_L, y - 3.2, 2.2, 4.2, 0.6, 0.6, 'F')
+    doc.setFont('helvetica', 'bold').setFontSize(9).setTextColor(TINTA)
+    doc.text(`${estado.toUpperCase()} · ${cuantas} ${cuantas === 1 ? 'unidad' : 'unidades'}`, MARGEN_L + 4, y)
+    y += 2.8
+
+    autoTable(doc, {
+      startY: y,
+      margin: { left: MARGEN_L, right: MARGEN_L, bottom: 16 },
+      head: [COLUMNAS_L.map((c) => c.titulo)],
+      body: grupo.map(celdasEjecutivas),
+      theme: 'grid',
+      styles: {
+        font: 'helvetica',
+        fontSize: 7.2,
+        cellPadding: { top: 2.2, right: 2.2, bottom: 2.2, left: 2.2 },
+        textColor: TINTA,
+        lineColor: HAIRLINE,
+        lineWidth: 0.2,
+        valign: 'middle',
+        overflow: 'linebreak',
+      },
+      headStyles: {
+        fillColor: MARCA,
+        textColor: '#FFFFFF',
+        fontStyle: 'bold',
+        fontSize: 7.2,
+        halign: 'left',
+      },
+      alternateRowStyles: {
+        fillColor: '#FAF6F3',
+      },
+      columnStyles: Object.fromEntries(
+        COLUMNAS_L.map((c, i) => [
+          i,
+          { cellWidth: c.ancho, ...(c.alinear ? { halign: c.alinear } : {}) },
+        ]),
+      ),
+      didParseCell(hookData) {
+        if (hookData.section === 'body' && hookData.column.index === 7) {
+          const textoCelda = String(hookData.cell.raw ?? '').toLowerCase()
+          hookData.cell.styles.fontStyle = 'bold'
+          if (textoCelda.includes('fuera')) {
+            hookData.cell.styles.textColor = MARCA
+          } else if (textoCelda.includes('avería') || textoCelda.includes('taller')) {
+            hookData.cell.styles.textColor = NARANJA_EJECUTIVO
+          } else if (textoCelda.includes('activa')) {
+            hookData.cell.styles.textColor = VERDE_EJECUTIVO
+          }
+        }
+      },
+    })
+
+    const ultimoY = (doc as unknown as { lastAutoTable?: { finalY?: number } }).lastAutoTable?.finalY
+    y = (ultimoY ?? y + 15) + 6
   }
 
-  pieDePagina(doc, `Generado el ${fechaLarga(d.momento)} por ${d.emitidoPor} · Documento interno`)
+  // Pie de página en todas las hojas
+  const totalPaginas = doc.getNumberOfPages()
+  for (let p = 1; p <= totalPaginas; p++) {
+    doc.setPage(p)
+    doc.setDrawColor(HAIRLINE).setLineWidth(0.25)
+    doc.line(MARGEN_L, 198, DER_L, 198)
+    doc.setFont('helvetica', 'normal').setFontSize(7).setTextColor(GRIS)
+    doc.text(
+      `${d.empresa.razonSocial} · Informe de la flota · Generado el ${fechaLarga(d.momento)} por ${d.emitidoPor}`,
+      MARGEN_L,
+      202.5,
+    )
+    doc.text(`Página ${p} de ${totalPaginas}`, DER_L, 202.5, { align: 'right' })
+  }
 
   doc.setProperties({
-    title: 'Informe de la flota',
+    title: 'Informe ejecutivo de la flota',
     subject: 'Maquinaria, vehículos y equipos',
     author: d.empresa.razonSocial,
   })

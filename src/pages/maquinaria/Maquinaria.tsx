@@ -429,7 +429,16 @@ export function Maquinaria() {
       clase: ETIQUETA_CLASE[(m.clase ?? 'MAQUINA') as ClaseDeMaquina],
       tipo: TIPOS_MAQUINA.find((t) => t.valor === m.tipo)?.etiqueta ?? m.tipo,
       marcaModelo: [m.marca, m.modelo].filter(Boolean).join(' · '),
+      anio: m.anio,
+      serial: m.serial,
       propietario: nombreDeDueno(m.propietario ?? LA_CASA),
+      operador: m.operador,
+      ubicacion: m.almacen,
+      horometro: m.horometro_actual,
+      horasParaMant: m.horas_para_el_tope,
+      ultimoMantenimiento: m.ultimo_mantenimiento,
+      averiasPendientes: m.averias_pendientes,
+      diasEnTaller: m.dias_en_taller,
       estado: ETIQUETA_ESTADO[m.estado],
     }))
 
