@@ -1027,7 +1027,7 @@ export function OrdenDetailModal({
                       })
                     }
                   >
-                    💬 Ver msj WhatsApp
+                    💬 Ver msj de WhatsApp
                   </Button>
                 ) : null}
               </div>

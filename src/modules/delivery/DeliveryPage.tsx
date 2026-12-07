@@ -27,8 +27,7 @@ import {
 } from './delivery';
 import {
   cancelarPedido, listHistorialDelivery, listPedidosDelivery, listProveedoresMapa,
-  listRechazosDelivery, listUbicaciones, toggleDeliveryConectado, urlFotoDelivery,
-  useDeliveryConectado, type FilaHistorialCruda,
+  listRechazosDelivery, listUbicaciones, urlFotoDelivery, type FilaHistorialCruda,
 } from './delivery.repository';
 import {
   RANGOS_DELIVERY, armarFilasHistorial, conteoPorEstado, duracionTxt, mensajeDelPedido,
@@ -87,8 +86,6 @@ export function DeliveryPage({ canal: canalInicial = 'delivery' }: { canal?: Can
   }, [canalInicial]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const cfgCanal = CANALES_DELIVERY[canal];
-  const conectado = useDeliveryConectado();
-  const [cambiandoConexion, setCambiandoConexion] = useState(false);
   const supervisor = isAdmin || puede(cfgCanal.modulo, 'TOTAL') || acciones.puede(`${cfgCanal.modulo}.CONTROL`);
   const tieneTelefono = isAdmin || acciones.puede(`${cfgCanal.modulo}.TELEFONO`);
   const puedeAmbos = flotas.length > 1;
@@ -149,25 +146,6 @@ export function DeliveryPage({ canal: canalInicial = 'delivery' }: { canal?: Can
     if (enHistorico) void recargarHistorial();
   });
 
-  async function cambiarConexionCompras() {
-    if (conectado === null || cambiandoConexion) return;
-    setCambiandoConexion(true);
-    try {
-      const nuevo = await toggleDeliveryConectado(!conectado);
-      toast(
-        nuevo
-          ? 'Delivery conectado a Compras: las órdenes con retiro confirmado ya aparecen aquí.'
-          : 'Delivery desconectado de Compras.',
-        nuevo ? 'success' : 'info',
-      );
-      void recargarTablero();
-    } catch (e) {
-      toast(msgError(e, 'No se pudo cambiar la conexión con Compras.'), 'error');
-    } finally {
-      setCambiandoConexion(false);
-    }
-  }
-
   return (
     <div>
       <div className="dlv-centro-head">
@@ -195,41 +173,11 @@ export function DeliveryPage({ canal: canalInicial = 'delivery' }: { canal?: Can
               ))}
             </div>
           )}
-          {isAdmin && conectado !== null && (
-            <button
-              type="button"
-              className={`btn btn-sm ${conectado ? 'btn-ghost' : 'btn-primary'}`}
-              disabled={cambiandoConexion}
-              onClick={() => void cambiarConexionCompras()}
-              title="Activa o pausa el enlace de Compras con Delivery / Carga pesada"
-            >
-              {cambiandoConexion ? 'Guardando…' : conectado ? '🔗 Conectado con Compras' : '🔌 Conectar con Compras'}
-            </button>
-          )}
           {tieneTelefono && <Link to={cfgCanal.rutaTelefono} className="btn btn-ghost btn-sm">📱 Vista de teléfono</Link>}
         </div>
       </div>
 
-      {conectado === false && (
-        <div className="aviso info" style={{ marginBottom: '1rem', alignItems: 'center' }}>
-          <span className="aviso-icono">ℹ</span>
-          <div style={{ flex: 1 }}>
-            <strong>Delivery todavía no está conectado a Compras.</strong> Cuando la administración lo active, acá llegarán las órdenes
-            de productos cuyo retiro en tienda confirme Compras o Almacén desde ese momento. Mientras tanto las listas quedan vacías.
-          </div>
-          {isAdmin && (
-            <button
-              type="button"
-              className="btn btn-primary btn-sm"
-              disabled={cambiandoConexion}
-              onClick={() => void cambiarConexionCompras()}
-            >
-              {cambiandoConexion ? 'Activando…' : 'Activar conexión'}
-            </button>
-          )}
-        </div>
-      )}
-      {errorCarga && conectado !== false && (
+      {errorCarga && (
         <div className="aviso warning" style={{ marginBottom: '1rem' }}>
           <span className="aviso-icono">⚠</span><div>{errorCarga}</div>
         </div>

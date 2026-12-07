@@ -9,7 +9,11 @@ import { Input } from '@/components/ui/Input'
 import { Segmento } from '@/components/ui/Segmento'
 import { Cargando, Vacio } from '@/components/ui/Estado'
 import { cn } from '@/lib/cn'
-import { useProveedores } from '@/lib/api/catalogo'
+import { useMisRoles, useProveedores } from '@/lib/api/catalogo'
+import { useMisAcciones } from '@/lib/api/usuarios'
+import { useEmpresa, empresaDelPapel } from '@/lib/api/empresa'
+import { useAlmacenes } from '@/lib/api/inventario'
+import { ModalWhatsappCompra } from '@/pages/compras/ModalWhatsappCompra'
 import {
   useAprobarOrden,
   useCancelarOrden,
@@ -47,7 +51,12 @@ import { useTasasCotizacion } from '@/lib/tasasCotizacion'
 import { esCredito, nombreMetodoPago, montoAPagar, saldoCredito, totalRetenciones } from '@/lib/pagos'
 import { mensajeDe, toast } from '@/lib/avisosFlotantes'
 import { CrearOrdenModal } from './CrearOrdenModal'
-import { esperaRetiro, etiquetaRetiroMotorizado } from './ConfirmarRetiroModal'
+import {
+  ConfirmarRetiroModal,
+  esperaRetiro,
+  etiquetaRetiroMotorizado,
+  mensajeConfirmarRetiroWhatsapp,
+} from './ConfirmarRetiroModal'
 import { EstadoBadge, OrdenDetailModal } from './OrdenDetailModal'
 import { MODALIDADES_ENTREGA } from '@/shared/lib/types'
 import { ConfirmDialog, MotivoModal } from './Dialogos'
@@ -154,6 +163,8 @@ type ModalKind =
   | { kind: 'edit'; orden: Orden }
   | { kind: 'approve'; orden: Orden }
   | { kind: 'cancel'; orden: Orden }
+  | { kind: 'confirmar_retiro'; orden: Orden }
+  | { kind: 'whatsapp_retiro'; titulo: string; texto: string }
 
 const ACENTO: Record<TonoEstado, string> = {
   info: 'bg-info',
@@ -220,15 +231,44 @@ function Pagina({ permisos, pedidos }: { permisos: PermisosPedidos; pedidos: Ret
   const cancelar = useCancelarOrden()
   const navigate = useNavigate()
   const { tasas: tasasCot } = useTasasCotizacion()
+  const { roles: misRoles } = useMisRoles()
+  const acciones = useMisAcciones()
+  const puedeConfirmarRetiro = misRoles.includes('ADMIN') || acciones.puede('COMPRAS.CONFIRMAR_RETIRO')
+  const { data: empresa } = useEmpresa()
+  const empresaNombre = empresaDelPapel(empresa).razonSocial
+  const { data: almacenes } = useAlmacenes()
 
   const ordenes = useMemo(() => pedidos.data ?? [], [pedidos.data])
 
   const proveedoresQ = useProveedores(false)
+  const proveedorDe = useMemo(() => {
+    const m = new Map<number, { nombre: string; direccion?: string | null }>()
+    for (const p of proveedoresQ.data ?? []) m.set(p.id, p)
+    return (id: number | null | undefined) => (id ? (m.get(id) ?? null) : null)
+  }, [proveedoresQ.data])
   const nombreProveedor = useMemo(() => {
     const m = new Map<number, string>()
     for (const p of proveedoresQ.data ?? []) m.set(p.id, p.nombre)
     return (id: number | null | undefined) => (id ? (m.get(id) ?? null) : null)
   }, [proveedoresQ.data])
+  const abrirWhatsappRetiro = useCallback(
+    (o: Orden) => {
+      const p = proveedorDe(o.proveedor_id)
+      const almNombre =
+        (almacenes ?? []).find((a) => a.id === o.almacen_entrega_id)?.nombre ?? 'Almacén General'
+      const texto = mensajeConfirmarRetiroWhatsapp({
+        orden: o,
+        proveedorNombre: p?.nombre ?? '—',
+        proveedorDireccion: p?.direccion,
+        almacenNombre: almNombre,
+        modalidad: o.modalidad_entrega ?? 'delivery',
+        empresaNombre,
+        confirmadoPor: o.retiro_confirmado_por_nombre,
+      })
+      setModal({ kind: 'whatsapp_retiro', titulo: `Avisar retiro por WhatsApp · OC ${o.oc_codigo ?? o.codigo}`, texto })
+    },
+    [almacenes, empresaNombre, proveedorDe],
+  )
   const noLeidos = useNoLeidos(permisos.yo)
 
   // Servicios muestra solo clase='servicio'; el resto, solo productos. Sin
@@ -546,6 +586,8 @@ function Pagina({ permisos, pedidos }: { permisos: PermisosPedidos; pedidos: Ret
               tasas={tasasCot}
               onOpen={(id) => setModal({ kind: 'detail', ordenId: id })}
               onVerMas={(estado) => void navigate(`/app/pedidos/historico?estado=${estado}`)}
+              onConfirmarRetiro={puedeConfirmarRetiro ? (o) => setModal({ kind: 'confirmar_retiro', orden: o }) : undefined}
+              onVerWhatsappRetiro={abrirWhatsappRetiro}
             />
           ) : (
             <OrdenesTable
@@ -664,6 +706,31 @@ function Pagina({ permisos, pedidos }: { permisos: PermisosPedidos; pedidos: Ret
               toast(mensajeDe(e, 'No se pudo cancelar la orden'), 'error')
             }
           }}
+        />
+      ) : null}
+
+      {modal.kind === 'confirmar_retiro' ? (
+        <ConfirmarRetiroModal
+          orden={modal.orden}
+          proveedorNombre={proveedorDe(modal.orden.proveedor_id)?.nombre ?? '—'}
+          proveedorDireccion={proveedorDe(modal.orden.proveedor_id)?.direccion}
+          empresaNombre={empresaNombre}
+          onClose={() => setModal({ kind: 'none' })}
+          onConfirmado={(textoWs) =>
+            setModal({
+              kind: 'whatsapp_retiro',
+              titulo: `Avisar retiro por WhatsApp · OC ${modal.orden.oc_codigo ?? modal.orden.codigo}`,
+              texto: textoWs,
+            })
+          }
+        />
+      ) : null}
+
+      {modal.kind === 'whatsapp_retiro' ? (
+        <ModalWhatsappCompra
+          titulo={modal.titulo}
+          texto={modal.texto}
+          onCerrar={() => setModal({ kind: 'none' })}
         />
       ) : null}
 
@@ -898,6 +965,8 @@ function KanbanBoard({
   tasas,
   onOpen,
   onVerMas,
+  onConfirmarRetiro,
+  onVerWhatsappRetiro,
 }: {
   ordenes: Orden[]
   cols: { key: EstadoOrden; label: string }[]
@@ -909,6 +978,8 @@ function KanbanBoard({
   tasas: MapaTasasCotizacion
   onOpen: (id: number) => void
   onVerMas: (estado: EstadoOrden) => void
+  onConfirmarRetiro?: (o: Orden) => void
+  onVerWhatsappRetiro?: (o: Orden) => void
 }) {
   const byState = useMemo(() => {
     const map = new Map<EstadoOrden, Orden[]>()
@@ -957,6 +1028,8 @@ function KanbanBoard({
                     sinLeer={noLeidos?.get(o.id) ?? 0}
                     tasas={tasas}
                     onOpen={onOpen}
+                    onConfirmarRetiro={onConfirmarRetiro}
+                    onVerWhatsappRetiro={onVerWhatsappRetiro}
                   />
                 ))
               )}
@@ -984,6 +1057,8 @@ const KanbanCard = memo(function KanbanCard({
   sinLeer,
   tasas,
   onOpen,
+  onConfirmarRetiro,
+  onVerWhatsappRetiro,
 }: {
   orden: Orden
   hijas: Orden[] | undefined
@@ -991,6 +1066,8 @@ const KanbanCard = memo(function KanbanCard({
   sinLeer: number
   tasas: MapaTasasCotizacion
   onOpen: (id: number) => void
+  onConfirmarRetiro?: (o: Orden) => void
+  onVerWhatsappRetiro?: (o: Orden) => void
 }) {
   const tr = resolverTasaOrden(orden, null, tasas)
   const solicita = quienSolicita(orden)
@@ -1143,13 +1220,43 @@ const KanbanCard = memo(function KanbanCard({
           ) : null
         })() : null}
         {esperaRetiro(orden) ? (
-          <Chip tone="warning" title="Confirmar retiro para liberar a Delivery / Carga pesada">
-            ⏳ Confirmar retiro
-          </Chip>
+          <div className="w-full space-y-1">
+            <Chip tone="warning" title="Confirmar retiro para liberar a Delivery / Carga pesada">
+              📦 Confirmar retiro
+            </Chip>
+            {onConfirmarRetiro ? (
+              <button
+                type="button"
+                className="bg-royal-600 hover:bg-royal-700 w-full rounded-[6px] px-2 py-1 text-xs font-semibold text-white shadow-xs transition-colors"
+                title="Confirmar cómo se retira esta OC para enviarla a Delivery o Carga pesada"
+                onClick={(e) => {
+                  e.stopPropagation()
+                  onConfirmarRetiro(orden)
+                }}
+              >
+                ✓ Confirmar retiro…
+              </button>
+            ) : null}
+          </div>
         ) : orden.retiro_confirmado_en && ['por_recibir', 'pagada'].includes(orden.estado) && !orden.recibida_en ? (
-          <Chip tone="success" title={`Retiro confirmado · ${fechaHoraVE(orden.retiro_confirmado_en)}`}>
-            ✓ Retiro confirmado
-          </Chip>
+          <div className="w-full space-y-1">
+            <Chip tone="success" title={`Retiro confirmado · ${fechaHoraVE(orden.retiro_confirmado_en)}`}>
+              ✅ Retiro confirmado
+            </Chip>
+            {onVerWhatsappRetiro ? (
+              <button
+                type="button"
+                className="border-hairline hover:bg-ink/5 text-ink/80 w-full rounded-[6px] border px-2 py-1 text-xs font-medium transition-colors"
+                title="Abrir el mensaje de WhatsApp del retiro confirmado para copiar o compartir"
+                onClick={(e) => {
+                  e.stopPropagation()
+                  onVerWhatsappRetiro(orden)
+                }}
+              >
+                💬 Ver msj de WhatsApp
+              </button>
+            ) : null}
+          </div>
         ) : null}
         {/* «¿Se pagará esta OC?» → No (09/11/2026): mientras siga por aprobar. */}
         {orden.estado === 'oc_creada' && orden.no_pago_motivo ? (

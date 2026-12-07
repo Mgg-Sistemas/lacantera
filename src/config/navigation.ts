@@ -1,7 +1,6 @@
 import {
   ScanLine,
   Banknote,
-  Bike,
   Fuel,
   HandHelping,
   Wrench,
@@ -12,6 +11,7 @@ import {
   Gauge,
   Landmark,
   Network,
+  PackageCheck,
   PackageMinus,
   Pickaxe,
   Receipt,
@@ -453,7 +453,7 @@ export const PANTALLAS_DE_TELEFONO: PantallaDeTelefono[] = [
   // La de compras (07/11/2026). Desde la fase 5b lleva a «Pedidos / Compras»:
   // la pantalla de teléfono del flujo anterior se retiró con él.
   { accion: 'COMPRAS.TELEFONO', ruta: '/app/pedidos', label: 'Compras', icon: ShoppingCart },
-  { accion: 'DELIVERY.TELEFONO', ruta: '/app/delivery/telefono', label: 'Delivery', icon: Bike },
+  { accion: 'DELIVERY.TELEFONO', ruta: '/app/delivery/telefono', label: 'Delivery', icon: PackageCheck },
   { accion: 'CARGA_PESADA.TELEFONO', ruta: '/app/carga-pesada/telefono', label: 'Carga pesada', icon: Truck },
   // La revisión de las solicitudes de pedido en el almacén (07/11/2026, MGG
   // vista «solicitudes»). La última: solo aterriza aquí quien no tiene otra.
@@ -829,7 +829,7 @@ export const navigation: NavSection[] = [
       },
       {
         label: 'Delivery',
-        icon: Bike,
+        icon: PackageCheck,
         children: [
           { label: 'Delivery (Centro de control)', to: '/app/delivery' },
           { label: 'Carga pesada', to: '/app/carga-pesada' },
