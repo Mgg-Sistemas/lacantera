@@ -253,4 +253,144 @@ export const PREGUNTAS_FRECUENTES: PreguntaFrecuente[] = [
     textoRuta: 'Ir a Mina y Producción',
     palabrasClave: ['cubicacion', 'toneladas', 'metros cubicos', 'densidad', 'tajo', 'esponjamiento', 'romana'],
   },
+  {
+    id: 'qa-hacer-solicitud-pedido',
+    pregunta: '¿Cómo hacer una Solicitud de Pedido (SP) paso a paso?',
+    area: 'INVENTARIO_ALMACEN',
+    respuestaCorta:
+      'Entre a Pedidos / Compras, pulse «+ Nueva solicitud», indique unidad solicitante, urgencia, productos/cantidades y guarde. Si Almacén general participa en revisión, confirmará primero qué tiene en stock antes de pasar el faltante a Compras.',
+    causaRaiz:
+      'Unificar todas las peticiones en Pedidos evita comprar repuestos que ya existen en depósito y conserva trazabilidad desde quien pide hasta quien recibe.',
+    accionSolucion:
+      '1. Vaya a Solicitud de pedido (/app/pedidos) y presione «+ Nueva solicitud».\n2. Indique unidad/máquina o frente destino, si es urgente, motivo y agregue cada ítem del catálogo (o uno temporal si aún no existe) con su cantidad.\n3. Al guardar, si requiere revisión de almacén, aparecerá en «Revisión Almacén». El almacén despacha lo que ya posee y solo la columna «A comprar» sigue hacia Compras.',
+    rutaRecomendada: '/app/pedidos',
+    textoRuta: 'Ir a Solicitudes de Pedido',
+    palabrasClave: ['solicitud de pedido', 'sp', 'nueva solicitud', 'pedir', 'requisicion', 'compras', 'almacen'],
+  },
+  {
+    id: 'qa-avanzar-flujo-compras',
+    pregunta: '¿Cómo avanza una compra desde Solicitud hasta Finalizada en el flujo de Compras?',
+    area: 'COMPRAS_RETENCIONES',
+    respuestaCorta:
+      'El circuito pasa por 6 etapas: Solicitud (Revisión Almacén / Aprobación SP) → Cotización y selección de oferta (OC creada) → Aprobación de OC → Método y pago/crédito → Confirmación de retiro y recepción en almacén → Finalización con factura y evaluación.',
+    causaRaiz:
+      'Cada cambio de estado habilita únicamente los botones válidos de esa etapa para impedir pagar sin aprobación o recibir sin orden emitida.',
+    accionSolucion:
+      '1. En «✉ Solicitudes de Pedido», apruebe la SP («Aprobar Solicitud de Pedido»).\n2. Cargue una o varias cotizaciones en «Ofertas y comparativa» y elija ganador (o reparta por producto) para generar la OC.\n3. Quien aprueba OC pulsa «✔ Aprobar OC».\n4. Indique condición/método («💳 Indicar método de pago / Enviar para Pagar») o marque «💵 Marcar pagada» / abonos en crédito.\n5. Pulse «🚚 Confirmar retiro» para habilitar Delivery/Carga pesada o marcar entrega del proveedor, y luego confirme recepción en Inventario › Recepciones.\n6. Con recepción y pago completos, pulse «✓ Finalizar orden» evaluando al proveedor.',
+    rutaRecomendada: '/app/pedidos',
+    textoRuta: 'Abrir Pedidos y Compras',
+    palabrasClave: ['flujo de compras', 'avanzar', 'etapas', 'orden de compra', 'oc', 'aprobar', 'finalizar'],
+  },
+  {
+    id: 'qa-escoger-proveedor-multiproveedor',
+    pregunta: '¿Cómo escoger un proveedor o repartir una compra en modalidad multi-proveedor?',
+    area: 'COMPRAS_RETENCIONES',
+    respuestaCorta:
+      'Cargue las cotizaciones de cada proveedor (indicando tasa BCV, USDT o USD efectivo). Luego puede aceptar una oferta completa para toda la orden, o pulsar «🧩 Asignar por producto (multi-proveedor)» para dividir ítems y generar una sub-OC por proveedor.',
+    causaRaiz:
+      'Es habitual que un proveedor tenga mejor precio en filtros y otro en lubricantes o correas. Dividir por renglón optimiza costos sin perder el vínculo con la solicitud original.',
+    accionSolucion:
+      '1. Con la SP aprobada, abra el detalle de la orden y cargue al menos dos ofertas con «Agregar oferta» (incluya tasa, marcas, IVA y adjuntos).\n2. En el panel «Ofertas y comparativa», revise precios equivalentes en Bs y USD.\n3. Para compra única: pulse aceptar en la oferta ganadora, elija marca si hubo varias y escriba el motivo de elección.\n4. Para compra dividida: pulse «🧩 Asignar por producto (multi-proveedor)», seleccione cada proveedor y marque los ítems que se le comprarán. El sistema crea automáticamente sub-órdenes independientes por proveedor conservando el historial en la orden madre.',
+    rutaRecomendada: '/app/pedidos',
+    textoRuta: 'Ver comparativa en Pedidos',
+    palabrasClave: ['multiproveedor', 'multi-proveedor', 'cotizacion', 'ofertas', 'escoger proveedor', 'sub-oc', 'comparativa'],
+  },
+  {
+    id: 'qa-reintentar-corregir-error-compras',
+    pregunta: '¿Cómo reintentar, devolver o corregir una orden si hubo un error en Compras o el proveedor falló?',
+    area: 'COMPRAS_RETENCIONES',
+    respuestaCorta:
+      'No es necesario borrar ni crear todo desde cero: según la etapa, la orden ofrece «✎ Editar OC (todo)», «↩ Re-elegir oferta», «⚠ Proveedor desistió», «✎ Modificar OC / Editar método de pago» o «🔄 Reelegir transporte».',
+    causaRaiz:
+      'Cambios de precio, errores de tasa, falta de stock del proveedor o fallos al cargar método/transporte requieren corregir sobre la misma trazabilidad auditada.',
+    accionSolucion:
+      '• Antes de aprobar la SP: use «✎ Editar orden» o «Cancelar orden».\n• Con la OC creada sin aprobar: pulse «✎ Editar OC (todo)» para ajustar ítems/precios/IVA/IGTF, «↩ Re-elegir oferta» para volver a las cotizaciones, o «⚠ Proveedor desistió» si no cumplió (deja la orden libre para otro).\n• Ya aprobada (sin pagos ni recepción): «✎ Modificar OC» la devuelve a aprobación si cambia proveedor/condición, o «💳 Editar método de pago / datos» corrige cuenta, documento o retenciones; «⊘ Anular OC» la cancela.\n• Si erró el vehículo de retiro (antes de recibir): use «🔄 Reelegir transporte».\n• Si llegó menos material físico en almacén: registre «Recepción parcial» y complete la entrega pendiente cuando llegue el resto.',
+    rutaRecomendada: '/app/pedidos',
+    textoRuta: 'Ir a Pedidos / Compras',
+    palabrasClave: ['reintentar', 'error', 'corregir', 'desistio', 're-elegir', 'anular', 'modificar oc', 'devolver'],
+  },
+  {
+    id: 'qa-indicar-delivery-retiro-o-domicilio',
+    pregunta: '¿Cómo indicarle a Delivery que un pedido ya puede ser retirado, o si lo entrega el proveedor a domicilio?',
+    area: 'COMPRAS_RETENCIONES',
+    respuestaCorta:
+      'Dentro de la Orden de Compra, en el bloque amarillo «Esperando confirmación de retiro» (o en el botón «🚚 Confirmar retiro»), elija «🛵 Delivery» (Moto Delivery o Motocarga), «🚚 Carga pesada» o «🏠 Con entrega a domicilio».',
+    causaRaiz:
+      'Para evitar viajes en vano de motorizados o camiones, Delivery y Carga Pesada solo ven la orden cuando el pago (o contra entrega / crédito) está listo y Compras confirma que el proveedor ya preparó el paquete.',
+    accionSolucion:
+      '1. Abra la OC en «🧾 Órdenes de Compra».\n2. Pulse «🚚 Confirmar retiro».\n3. Seleccione quién entrega:\n   • «🛵 Delivery» (elija Moto Delivery o Motocarga): aparece de inmediato en /app/delivery.\n   • «🚚 Carga pesada»: aparece exclusivamente en /app/carga-pesada.\n   • «🏠 Con entrega a domicilio»: indica que el proveedor la lleva directo; NO se envía a las colas de Delivery ni Carga Pesada.\n4. Elija el almacén destino de recepción y envíe si desea el mensaje de WhatsApp generado.',
+    rutaRecomendada: '/app/delivery',
+    textoRuta: 'Abrir Panel Delivery',
+    palabrasClave: ['delivery', 'retiro', 'confirmar retiro', 'domicilio', 'proveedor entrega', 'motocarga', 'moto'],
+  },
+  {
+    id: 'qa-cambiar-delivery-moto-a-carga-pesada',
+    pregunta: '¿Cómo cambiar una orden de Delivery (Moto) a Carga Pesada o viceversa?',
+    area: 'COMPRAS_RETENCIONES',
+    respuestaCorta:
+      'Abra el detalle de la Orden de Compra y en la tarjeta de modalidad de entrega pulse «🔄 Reelegir transporte» (disponible mientras la orden no haya sido recibida en almacén ni cerrada/anulada).',
+    causaRaiz:
+      'Un pedido pensado para motorizado puede resultar más pesado o voluminoso al momento de facturar o embalar, requiriendo camioneta o camión de Carga Pesada.',
+    accionSolucion:
+      '1. Ingrese a la OC desde Pedidos (/app/pedidos) con usuario autorizado para confirmar retiro.\n2. En el bloque superior de «Modalidad de entrega / Retiro confirmado», pulse «🔄 Reelegir transporte».\n3. Cambie entre «🛵 Delivery», «🚚 Carga pesada» o «🏠 Con entrega a domicilio», ajuste el almacén destino si aplica, escriba el motivo y guarde.\n4. La orden desaparece automáticamente de la cola anterior y aparece en la flota seleccionada. En PC, también puede alternar ambas vistas desde Delivery (/app/delivery y /app/carga-pesada).',
+    rutaRecomendada: '/app/carga-pesada',
+    textoRuta: 'Ver Carga Pesada',
+    palabrasClave: ['cambiar delivery', 'carga pesada', 'moto', 'reelegir transporte', 'motocarga', 'camion'],
+  },
+  {
+    id: 'qa-crear-almacen-tercero-y-nuevo-dueno',
+    pregunta: '¿Cómo crear un almacén o container de alguien más (ej. Gobernación) y cómo añadir un nuevo dueño?',
+    area: 'INVENTARIO_ALMACEN',
+    respuestaCorta:
+      'Si el propietario es nuevo, agréguelo primero en Inventario › Dueños del material («+ Nuevo dueño»). Luego cree el almacén, patio o container seleccionando ese dueño en «Dueño del material» para mantener su inventario aislado.',
+    causaRaiz:
+      'En La Cantera, la propiedad del material la define el almacén o container donde ingresa. Así un mismo catálogo de artículos permite separar lo propio de lo resguardado para Gobernación u otros entes.',
+    accionSolucion:
+      '1. Para registrar un propietario nuevo: vaya a Inventario › Dueños del material (/app/inventario/duenos), pulse «Nuevo dueño», indique código y nombre y guarde.\n2. Para crear su almacén o container: entre a Inventario General («+ Nuevo sitio») o Almacenes y sitios («+ Nuevo almacén»), seleccione Tipo (ej. Container o Almacén), escriba el nombre (el código es automático) y en «Dueño del material» elija al propietario.\n3. Al crear o ingresar existencias allí, el stock hereda automáticamente ese dueño sin alterar el valor del inventario propio de La Cantera.',
+    rutaRecomendada: '/app/inventario/duenos',
+    textoRuta: 'Ir a Dueños del material',
+    palabrasClave: ['dueno', 'nuevo dueno', 'gobernacion', 'tercero', 'container', 'almacen', 'propiedad', 'aislado'],
+  },
+  {
+    id: 'qa-cargar-documentos-administracion',
+    pregunta: '¿Cómo cargar y renovar documentos legales o solvencias en Administración?',
+    area: 'COMPRAS_RETENCIONES',
+    respuestaCorta:
+      'Entre a Administración › Documentos (/app/administracion?tab=documentos), seleccione la empresa arriba, arrastre o elija hasta 10 archivos (PDF/imagen), asigne el tipo de documento y su fecha de vencimiento (o «No vence»).',
+    causaRaiz:
+      'Centralizar RIF, actas, pólizas, solvencias (INCES, BANAVIH/FAOV, IVSS, MINTRAS, municipales) con su fecha de caducidad activa el semáforo de alertas tempranas (60, 30 y 15 días).',
+    accionSolucion:
+      '1. Abra Administración (/app/administracion) y asegúrese de tener seleccionada la empresa correcta en el selector de cabecera (o active «Multiempresa» para gestionar varias).\n2. Vaya a la pestaña «Documentos».\n3. Arrastre o seleccione los archivos (hasta 10 por carga).\n4. Para cada archivo indique su categoría/tipo y la fecha de vencimiento o período de vigencia sugerido.\n5. Al renovar un documento vencido o por vencer, utilice «Renovar» para subir el nuevo soporte y actualizar su vigencia sin perder el histórico.',
+    rutaRecomendada: '/app/administracion?tab=documentos',
+    textoRuta: 'Ir a Documentos en Administración',
+    palabrasClave: ['documentos', 'administracion', 'subir', 'cargar', 'renovar', 'solvencia', 'rif', 'vigencia'],
+  },
+  {
+    id: 'qa-como-retener-correctamente',
+    pregunta: '¿Cómo practicar correctamente una retención de IVA, ISLR, Municipal o IGTF sin errores?',
+    area: 'COMPRAS_RETENCIONES',
+    respuestaCorta:
+      'Seleccione primero la empresa receptora en cabecera, abra la factura desde «Por hacer» o «📥 Buzón Móvil», verifique RIF, número de control, fecha de factura, bases y alícuotas según tipo de contribuyente y emita el comprobante oficial.',
+    causaRaiz:
+      'Errores en el número de control, fecha de factura fuera de período, porcentaje de IVA incorrecto (75% vs 100%) o concepto ISLR inadecuado provocan rechazos en el TXT/XML del SENIAT.',
+    accionSolucion:
+      '1. Confirme arriba qué empresa recibe la factura (ej. MITS o empresa relacionada).\n2. En «Por hacer» (órdenes con FACTURA) o «📥 Buzón Móvil» (facturas subidas desde teléfono), pulse sobre la factura pendiente.\n3. Verifique RIF del proveedor, N° Factura, N° Control (con guion exacto) y fecha de emisión.\n4. Seleccione el % de IVA (75% regla general o 100% según supuesto/consulta fiscal), concepto ISLR (Decreto 1.808) o alícuota municipal si corresponde.\n5. Si una factura no lleva retención, use «No aplica» registrando el motivo; si la OC ya estaba pagada, se enviará automáticamente a «Reintegros» tras emitir.',
+    rutaRecomendada: '/app/retenciones',
+    textoRuta: 'Ir a Retenciones',
+    palabrasClave: ['retener', 'como retener', 'iva', 'islr', 'igtf', 'municipal', 'buzon', 'seniat', 'no aplica'],
+  },
+  {
+    id: 'qa-como-configurar-modulo-retencion',
+    pregunta: '¿Cómo configurar los parámetros, correlativos, empresas y porcentajes del módulo de Retenciones?',
+    area: 'COMPRAS_RETENCIONES',
+    respuestaCorta:
+      'En Retenciones (/app/retenciones), pulse el botón «⚙ Parámetros» en la cabecera para abrir el panel de configuración básica (empresa, firma/sello, flujo de compras, buzón) y avanzada (impuestos ISLR, UT/IGTF, supuestos, períodos y régimen fiscal).',
+    causaRaiz:
+      'La parametrización fiscal controla qué órdenes entran a cola, desde qué correlativo R14 arranca cada empresa y qué porcentajes y membretes salen en el PDF/TXT.',
+    accionSolucion:
+      '1. Ingrese a Retenciones (/app/retenciones) con usuario de Administración/Configuración fiscal y pulse «⚙ Parámetros».\n2. En Ajustes iniciales configure: Ficha fiscal (RIF, Original/Copia), Flujo de compras y kanban (estados elegibles e impuestos que practica), Firma y sello (logo PNG/JPG y firmas con vigencia), Gestión de empresas multi-empresa y activación del Buzón móvil.\n3. En Ajustes avanzados ajuste: Impuestos y reglas ISLR, Valores (UT y % IGTF), Supuestos del % (100% IVA), Períodos y numeración (serie inicial del R14) y Régimen fiscal (Agente de IVA / Contribuyente Especial).\n4. Use «Perfil fiscal de proveedor» en la barra superior para ajustar domicilio, correo o retención habitual de proveedores puntuales.',
+    rutaRecomendada: '/app/retenciones',
+    textoRuta: 'Configurar Retenciones',
+    palabrasClave: ['configurar retencion', 'parametros', 'correlativo', 'firma', 'sello', 'agente', 'regimen', 'multi-empresa'],
+  },
 ]

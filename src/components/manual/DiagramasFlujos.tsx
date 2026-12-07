@@ -16,11 +16,16 @@ import {
   FileText,
   Layers,
   Sparkles,
+  ShoppingCart,
+  Truck,
+  RefreshCw,
+  SlidersHorizontal,
 } from 'lucide-react'
 import { Button } from '@/components/ui/Button'
 
 type CategoriaDiagrama =
   | 'TODOS'
+  | 'COMPRAS'
   | 'ROMANA'
   | 'FISCAL'
   | 'COMBUSTIBLE'
@@ -36,12 +41,13 @@ interface CategoriaFiltro {
 }
 
 const CATEGORIAS: CategoriaFiltro[] = [
-  { id: 'TODOS', label: 'Todos los casos', icono: '🗺️', conteo: 8 },
+  { id: 'TODOS', label: 'Todos los casos', icono: '🗺️', conteo: 12 },
+  { id: 'COMPRAS', label: 'Compras y Delivery', icono: '🛒', conteo: 2 },
   { id: 'ROMANA', label: 'Romana y Despachos', icono: '⚖️', conteo: 1 },
-  { id: 'FISCAL', label: 'Fiscal y Retenciones', icono: '🧾', conteo: 2 },
+  { id: 'FISCAL', label: 'Fiscal, Admin y Retenciones', icono: '🧾', conteo: 3 },
   { id: 'COMBUSTIBLE', label: 'Mina y Combustible', icono: '⛽', conteo: 2 },
   { id: 'MAQUINARIA', label: 'Flota y Mantenimiento', icono: '🚜', conteo: 1 },
-  { id: 'ALMACEN', label: 'Almacén y Herramientas', icono: '📦', conteo: 1 },
+  { id: 'ALMACEN', label: 'Almacén, Terceros y Herramientas', icono: '📦', conteo: 2 },
   { id: 'BANCOS', label: 'Bancos y Feriados', icono: '🏦', conteo: 1 },
 ]
 
@@ -917,6 +923,300 @@ export function DiagramasFlujos() {
                 <p className="text-xs font-bold text-emerald-700 dark:text-emerald-300">Cruce de Extractos</p>
                 <p className="text-2xs text-ink/80">
                   Cobros y pagos se auditan contra las cartolas bancarias garantizando cero descuadre por diferencial.
+                </p>
+              </div>
+            </div>
+          </div>
+        </section>
+      )}
+
+      {/* ========================================================================= */}
+      {/* CASO 9: SOLICITUD, FLUJO DE COMPRAS, MULTIPROVEEDOR Y REINTENTOS */}
+      {/* ========================================================================= */}
+      {coincide('COMPRAS') && (
+        <section className="rounded-card border border-hairline bg-surface p-5 sm:p-6 shadow-card space-y-5">
+          <div className="flex flex-col sm:flex-row sm:items-start justify-between gap-4">
+            <div className="flex items-center gap-3">
+              <div className="size-11 rounded-control bg-tierra-600/10 text-tierra-600 flex items-center justify-center shrink-0">
+                <ShoppingCart className="size-6" />
+              </div>
+              <div>
+                <div className="flex items-center gap-2">
+                  <span className="text-2xs font-bold uppercase tracking-wider px-2 py-0.5 rounded bg-sky-500/10 text-sky-600 font-mono">
+                    CASO 09 · PEDIDOS Y COMPRAS
+                  </span>
+                  <span className="text-2xs text-ink/50">Circuito Completo &amp; Reintentos</span>
+                </div>
+                <h3 className="font-titular text-base sm:text-lg font-bold text-ink">
+                  Flujo de Solicitud a OC, Compra Multi-Proveedor y Recuperación ante Errores
+                </h3>
+                <p className="text-xs text-ink/65">
+                  Recorrido desde «+ Nueva solicitud» y revisión de almacén hasta adjudicación única o por producto y rutas de corrección.
+                </p>
+              </div>
+            </div>
+            <Link to="/app/pedidos">
+              <Button size="sm" variant="outline" icon={<ExternalLink className="size-3.5" />}>
+                Ir a Pedidos
+              </Button>
+            </Link>
+          </div>
+
+          <div className="p-4 rounded-control bg-canvas/80 border border-hairline space-y-4">
+            <div className="grid grid-cols-1 md:grid-cols-4 gap-3 text-xs">
+              <div className="p-3 rounded-control bg-surface border border-hairline space-y-1">
+                <span className="text-2xs font-bold text-sky-600 uppercase font-mono">1. SOLICITUD Y REVISIÓN</span>
+                <p className="font-bold text-ink">+ Nueva solicitud (SP)</p>
+                <p className="text-2xs text-ink/70">
+                  Almacén revisa stock primero. Si tiene todo → atendida en depósito; si falta → solo «A comprar» pasa a Compras tras aprobar SP.
+                </p>
+              </div>
+              <div className="p-3 rounded-control bg-surface border-2 border-amber-500/40 space-y-1">
+                <span className="text-2xs font-bold text-amber-600 uppercase font-mono">2. COTIZAR (BIFURCACIÓN)</span>
+                <p className="font-bold text-ink">Único o Multi-Proveedor</p>
+                <p className="text-2xs text-ink/70">
+                  Carga ofertas (BCV/USDT/USD). Elige una oferta completa o pulsa «🧩 Asignar por producto» para generar una sub-OC por proveedor.
+                </p>
+              </div>
+              <div className="p-3 rounded-control bg-surface border border-hairline space-y-1">
+                <span className="text-2xs font-bold text-tierra-600 uppercase font-mono">3. APROBAR Y PAGAR</span>
+                <p className="font-bold text-ink">✔ Aprobar OC y Método</p>
+                <p className="text-2xs text-ink/70">
+                  Aprobador autoriza la OC; Compras indica método/pago o crédito y habilita retiro antes de recibir en almacén.
+                </p>
+              </div>
+              <div className="p-3 rounded-control bg-emerald-500/10 border border-emerald-500/30 space-y-1">
+                <span className="text-2xs font-bold text-emerald-600 uppercase font-mono">4. CIERRE</span>
+                <p className="font-bold text-emerald-700 dark:text-emerald-300">Recepción y Finalizar</p>
+                <p className="text-2xs text-ink/80">
+                  Almacén recibe total o parcial, se adjunta factura/nota y «✓ Finalizar orden» guarda evaluación del proveedor.
+                </p>
+              </div>
+            </div>
+
+            <div className="p-3.5 rounded-control bg-rose-500/5 border border-rose-500/25 space-y-2">
+              <div className="flex items-center gap-2 text-xs font-bold text-rose-600 dark:text-rose-400">
+                <RefreshCw className="size-4 shrink-0" />
+                <span>¿Cómo reintentar o corregir si hubo un error?</span>
+              </div>
+              <div className="grid grid-cols-1 sm:grid-cols-3 gap-2 text-2xs text-ink/80">
+                <div className="p-2 rounded bg-surface border border-hairline">
+                  <strong className="text-ink">En OC por aprobar:</strong> «✎ Editar OC (todo)», «↩ Re-elegir oferta» o «⚠ Proveedor desistió» para reasignar sin borrar la SP.
+                </div>
+                <div className="p-2 rounded bg-surface border border-hairline">
+                  <strong className="text-ink">Ya aprobada / Por pagar:</strong> «✎ Modificar OC» (vuelve a aprobación), «💳 Editar método de pago» o «⊘ Anular OC» si no tiene abonos.
+                </div>
+                <div className="p-2 rounded bg-surface border border-hairline">
+                  <strong className="text-ink">En entrega o almacén:</strong> «🔄 Reelegir transporte» antes de recibir, o «Recepción parcial» cuando llega incompleta.
+                </div>
+              </div>
+            </div>
+          </div>
+        </section>
+      )}
+
+      {/* ========================================================================= */}
+      {/* CASO 10: LOGÍSTICA DE RETIRO (DELIVERY MOTO VS CARGA PESADA VS DOMICILIO) */}
+      {/* ========================================================================= */}
+      {coincide('COMPRAS') && (
+        <section className="rounded-card border border-hairline bg-surface p-5 sm:p-6 shadow-card space-y-5">
+          <div className="flex flex-col sm:flex-row sm:items-start justify-between gap-4">
+            <div className="flex items-center gap-3">
+              <div className="size-11 rounded-control bg-tierra-600/10 text-tierra-600 flex items-center justify-center shrink-0">
+                <Truck className="size-6" />
+              </div>
+              <div>
+                <div className="flex items-center gap-2">
+                  <span className="text-2xs font-bold uppercase tracking-wider px-2 py-0.5 rounded bg-amber-500/15 text-amber-600 font-mono">
+                    CASO 10 · LOGÍSTICA Y DELIVERY
+                  </span>
+                  <span className="text-2xs text-ink/50">Confirmar Retiro &amp; Reelección</span>
+                </div>
+                <h3 className="font-titular text-base sm:text-lg font-bold text-ink">
+                  Confirmar Retiro: Delivery (Moto), Carga Pesada o Entrega a Domicilio
+                </h3>
+                <p className="text-xs text-ink/65">
+                  Cómo habilitar una orden al motorizado o camión y cómo cambiar entre flotas si varía la carga.
+                </p>
+              </div>
+            </div>
+            <div className="flex gap-2">
+              <Link to="/app/delivery">
+                <Button size="sm" variant="outline" icon={<ExternalLink className="size-3.5" />}>
+                  Delivery
+                </Button>
+              </Link>
+              <Link to="/app/carga-pesada">
+                <Button size="sm" variant="outline" icon={<ExternalLink className="size-3.5" />}>
+                  Carga Pesada
+                </Button>
+              </Link>
+            </div>
+          </div>
+
+          <div className="p-4 rounded-control bg-canvas/80 border border-hairline space-y-4">
+            <div className="grid grid-cols-1 md:grid-cols-3 gap-3 text-xs">
+              <div className="p-3.5 rounded-control bg-surface border border-sky-500/35 space-y-1.5">
+                <span className="text-2xs font-bold text-sky-600 uppercase font-mono">OPCIÓN A · 🛵 DELIVERY</span>
+                <p className="font-bold text-ink">Moto Delivery / Motocarga</p>
+                <p className="text-2xs text-ink/70">
+                  Al pulsar «🚚 Confirmar retiro» en la OC, elija «Delivery» y marque Moto Delivery o Motocarga. Aparece al instante en /app/delivery.
+                </p>
+              </div>
+              <div className="p-3.5 rounded-control bg-surface border border-amber-500/40 space-y-1.5">
+                <span className="text-2xs font-bold text-amber-600 uppercase font-mono">OPCIÓN B · 🚚 CARGA PESADA</span>
+                <p className="font-bold text-ink">Camiones y Fletes</p>
+                <p className="text-2xs text-ink/70">
+                  Selecciónelo cuando la mercancía exceda el peso/volumen de moto. La orden queda visible solo para el rol Carga Pesada (/app/carga-pesada).
+                </p>
+              </div>
+              <div className="p-3.5 rounded-control bg-surface border border-emerald-500/35 space-y-1.5">
+                <span className="text-2xs font-bold text-emerald-600 uppercase font-mono">OPCIÓN C · 🏠 DOMICILIO</span>
+                <p className="font-bold text-ink">Entrega el Proveedor</p>
+                <p className="text-2xs text-ink/70">
+                  Indica que el proveedor despacha directo al almacén destino elegido. NO entra en colas de Delivery ni Carga Pesada.
+                </p>
+              </div>
+            </div>
+
+            <div className="p-3 rounded-control bg-tierra-600/8 border border-tierra-600/25 flex flex-col sm:flex-row sm:items-center justify-between gap-2 text-xs">
+              <div>
+                <strong className="text-ink">Cambio de Delivery Moto a Carga Pesada (y viceversa):</strong>{' '}
+                <span className="text-ink/75">
+                  Dentro de la OC (mientras no se haya recibido en almacén), pulse «🔄 Reelegir transporte», elija la nueva modalidad, almacén y motivo. La orden migra automáticamente de cola.
+                </span>
+              </div>
+            </div>
+          </div>
+        </section>
+      )}
+
+      {/* ========================================================================= */}
+      {/* CASO 11: DUEÑOS DE MATERIAL Y ALMACENES/CONTAINERS DE TERCEROS */}
+      {/* ========================================================================= */}
+      {coincide('ALMACEN') && (
+        <section className="rounded-card border border-hairline bg-surface p-5 sm:p-6 shadow-card space-y-5">
+          <div className="flex flex-col sm:flex-row sm:items-start justify-between gap-4">
+            <div className="flex items-center gap-3">
+              <div className="size-11 rounded-control bg-tierra-600/10 text-tierra-600 flex items-center justify-center shrink-0">
+                <Layers className="size-6" />
+              </div>
+              <div>
+                <div className="flex items-center gap-2">
+                  <span className="text-2xs font-bold uppercase tracking-wider px-2 py-0.5 rounded bg-emerald-500/15 text-emerald-600 font-mono">
+                    CASO 11 · PROPIEDAD DE INVENTARIO
+                  </span>
+                  <span className="text-2xs text-ink/50">Aislamiento Patrimonial</span>
+                </div>
+                <h3 className="font-titular text-base sm:text-lg font-bold text-ink">
+                  Dueños de Material, Almacenes de Terceros (Gobernación) y Alta en 1 Paso
+                </h3>
+                <p className="text-xs text-ink/65">
+                  Regla base: todo producto ingresado o creado en un almacén o container hereda automáticamente el dueño de ese sitio.
+                </p>
+              </div>
+            </div>
+            <div className="flex gap-2">
+              <Link to="/app/inventario/duenos">
+                <Button size="sm" variant="outline" icon={<ExternalLink className="size-3.5" />}>
+                  Dueños
+                </Button>
+              </Link>
+              <Link to="/app/inventario/almacenes">
+                <Button size="sm" variant="outline" icon={<ExternalLink className="size-3.5" />}>
+                  Almacenes
+                </Button>
+              </Link>
+            </div>
+          </div>
+
+          <div className="p-4 rounded-control bg-canvas/80 border border-hairline">
+            <div className="grid grid-cols-1 sm:grid-cols-4 gap-3 text-xs">
+              <div className="p-3 rounded bg-surface border border-hairline space-y-1">
+                <span className="text-2xs font-bold text-tierra-600 uppercase">1. Registrar Dueño</span>
+                <p className="font-bold text-ink">Dueños del material</p>
+                <p className="text-2xs text-ink/70">En /app/inventario/duenos pulse «Nuevo dueño» (código y nombre, ej. Gobernación o tercero).</p>
+              </div>
+              <div className="p-3 rounded bg-surface border border-hairline space-y-1">
+                <span className="text-2xs font-bold text-amber-600 uppercase">2. Crear Almacén / Container</span>
+                <p className="font-bold text-ink">Asignar Propietario</p>
+                <p className="text-2xs text-ink/70">Desde «+ Nuevo sitio» o Almacenes, elija Tipo (Almacén o Container) y seleccione su dueño.</p>
+              </div>
+              <div className="p-3 rounded bg-surface border border-hairline space-y-1">
+                <span className="text-2xs font-bold text-sky-600 uppercase">3. Alta en 1 Paso</span>
+                <p className="font-bold text-ink">Producto + Stock Inicial</p>
+                <p className="text-2xs text-ink/70">Al crear un artículo eligiendo ese sitio en stock inicial (sin costo si es tercero), hereda su dueño.</p>
+              </div>
+              <div className="p-3 rounded bg-emerald-500/10 border border-emerald-500/30 space-y-1">
+                <span className="text-2xs font-bold text-emerald-600 uppercase">4. Reportes Aislados</span>
+                <p className="font-bold text-emerald-700 dark:text-emerald-300">Balance Separado</p>
+                <p className="text-2xs text-ink/80">Pestaña «Gobernación / Terceros» y «Reporte Dinámico» sin contaminar el valor de La Cantera.</p>
+              </div>
+            </div>
+          </div>
+        </section>
+      )}
+
+      {/* ========================================================================= */}
+      {/* CASO 12: CONFIGURACIÓN DE RETENCIONES Y DOCUMENTOS EN ADMINISTRACIÓN */}
+      {/* ========================================================================= */}
+      {coincide('FISCAL') && (
+        <section className="rounded-card border border-hairline bg-surface p-5 sm:p-6 shadow-card space-y-5">
+          <div className="flex flex-col sm:flex-row sm:items-start justify-between gap-4">
+            <div className="flex items-center gap-3">
+              <div className="size-11 rounded-control bg-tierra-600/10 text-tierra-600 flex items-center justify-center shrink-0">
+                <SlidersHorizontal className="size-6" />
+              </div>
+              <div>
+                <div className="flex items-center gap-2">
+                  <span className="text-2xs font-bold uppercase tracking-wider px-2 py-0.5 rounded bg-violet-500/15 text-violet-600 font-mono">
+                    CASO 12 · CONFIGURACIÓN Y DOCUMENTOS
+                  </span>
+                  <span className="text-2xs text-ink/50">Administración &amp; Parámetros Fiscales</span>
+                </div>
+                <h3 className="font-titular text-base sm:text-lg font-bold text-ink">
+                  Carga Documental en Administración y Parámetros del Módulo de Retenciones
+                </h3>
+                <p className="text-xs text-ink/65">
+                  Cómo mantener vigencias documentales y ajustar agente de retención, firma/sello, empresas, buzón e impuestos.
+                </p>
+              </div>
+            </div>
+            <div className="flex gap-2">
+              <Link to="/app/administracion?tab=documentos">
+                <Button size="sm" variant="outline" icon={<ExternalLink className="size-3.5" />}>
+                  Administración
+                </Button>
+              </Link>
+              <Link to="/app/retenciones">
+                <Button size="sm" variant="outline" icon={<ExternalLink className="size-3.5" />}>
+                  Retenciones
+                </Button>
+              </Link>
+            </div>
+          </div>
+
+          <div className="p-4 rounded-control bg-canvas/80 border border-hairline">
+            <div className="grid grid-cols-1 md:grid-cols-3 gap-3 text-xs">
+              <div className="p-3.5 rounded-control bg-surface border border-hairline space-y-1.5">
+                <span className="text-2xs font-bold text-sky-600 uppercase font-mono">ADMINISTRACIÓN · DOCUMENTOS</span>
+                <p className="font-bold text-ink">Vigencias y Alertas (60/30/15d)</p>
+                <p className="text-2xs text-ink/70">
+                  Elija la empresa en cabecera, suba hasta 10 archivos por lote (RIF, solvencias, permisos) con fecha de vencimiento. Al actualizar use «Renovar».
+                </p>
+              </div>
+              <div className="p-3.5 rounded-control bg-surface border border-hairline space-y-1.5">
+                <span className="text-2xs font-bold text-tierra-600 uppercase font-mono">RETENCIONES · AJUSTES INICIALES</span>
+                <p className="font-bold text-ink">⚙ Parámetros (Empresa y Flujo)</p>
+                <p className="text-2xs text-ink/70">
+                  Configure ficha fiscal, firma/sello, estados del kanban que retienen, empresas multi-empresa, buzón móvil y «Perfil fiscal de proveedor».
+                </p>
+              </div>
+              <div className="p-3.5 rounded-control bg-surface border border-violet-500/35 space-y-1.5">
+                <span className="text-2xs font-bold text-violet-600 uppercase font-mono">RETENCIONES · AVANZADOS</span>
+                <p className="font-bold text-ink">Correlativos, Régimen y Tasas</p>
+                <p className="text-2xs text-ink/70">
+                  Defina Agente de IVA, Contribuyente Especial, UT, IGTF, conceptos ISLR (Decreto 1.808), supuestos 100% y serie inicial de R14 por período.
                 </p>
               </div>
             </div>
