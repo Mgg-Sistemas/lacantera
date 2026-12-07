@@ -1,6 +1,7 @@
 import {
   ScanLine,
   Banknote,
+  Bike,
   Fuel,
   HandHelping,
   Wrench,
@@ -175,6 +176,8 @@ const MODULO_POR_PREFIJO: [string, string][] = [
   ['/app/solicitudes-pedido', 'INVENTARIO'],
   ['/app/despachos', 'DESPACHOS'],
   ['/app/administracion', 'COMPRAS'],
+  ['/app/delivery', 'DELIVERY'],
+  ['/app/carga-pesada', 'CARGA_PESADA'],
   ['/app/compras', 'COMPRAS'],
   ['/app/retenciones', 'RETENCIONES'],
   // Abierta a todos por `RUTAS_PROPIAS`; el módulo decide solo quién la ve
@@ -335,6 +338,8 @@ export const CLAVES_DE_BUSQUEDA: Record<string, string> = {
   '/app/compras/proveedores': 'rif suplidor',
   '/app/compras/recepciones': 'recibir entrada mercancia llegada',
   '/app/retenciones': 'retenciones retencion comprobante iva islr isae reintegro seniat txt fiscal gaceta 43484',
+  '/app/delivery': 'delivery despacho motorizado repartidor ruta gps entrega retiro mapa',
+  '/app/carga-pesada': 'carga pesada camion gandola flete chofer ruta gps entrega',
   '/app/tesoreria/libro-mayor': 'iva impuesto seniat fiscal credito libro mayor compras',
   '/app/facturacion': 'factura fac cobrar cobro emitir fiscal numero de control',
   '/app/facturacion/notas-credito': 'nota de credito ncr devolucion descuento correccion',
@@ -448,6 +453,8 @@ export const PANTALLAS_DE_TELEFONO: PantallaDeTelefono[] = [
   // La de compras (07/11/2026). Desde la fase 5b lleva a «Pedidos / Compras»:
   // la pantalla de teléfono del flujo anterior se retiró con él.
   { accion: 'COMPRAS.TELEFONO', ruta: '/app/pedidos', label: 'Compras', icon: ShoppingCart },
+  { accion: 'DELIVERY.TELEFONO', ruta: '/app/delivery/telefono', label: 'Delivery', icon: Bike },
+  { accion: 'CARGA_PESADA.TELEFONO', ruta: '/app/carga-pesada/telefono', label: 'Carga pesada', icon: Truck },
   // La revisión de las solicitudes de pedido en el almacén (07/11/2026, MGG
   // vista «solicitudes»). La última: solo aterriza aquí quien no tiene otra.
   {
@@ -775,6 +782,8 @@ export const navigation: NavSection[] = [
           // factura pertenece a alguien, y es ahí donde se busca. Como entrada
           // suelta invitaba a registrarla sin decir contra qué orden.
           { label: 'Proveedores', to: '/app/compras/proveedores' },
+          { label: 'Delivery', to: '/app/delivery' },
+          { label: 'Carga pesada', to: '/app/carga-pesada' },
           { label: 'Retenciones fiscales', to: '/app/retenciones' },
           // «Recepciones» (las órdenes del flujo anterior por recibir) salió del
           // menú en la fase 5b: lo de Pedidos / Compras lo recibe el almacén en

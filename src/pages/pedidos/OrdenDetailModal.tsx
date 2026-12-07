@@ -24,6 +24,7 @@ import {
   useEditarCantidades,
   useEstadisticasProveedores,
   useEvaluacionDeOrden,
+  useFacturasDeliveryOrden,
   useMarcarComprar,
   useOfertas,
   useReabrirOc,
@@ -123,6 +124,9 @@ import { RecibirOrdenModal } from './RecibirOrdenModal'
 import { DevolucionesDeOrden } from './DevolucionesDeOrden'
 import { ComprobanteOcModal, FinalizarPedidoModal, RecepcionesDeOrdenModal } from './FinalizarPedidoModal'
 import { ServicioRealizadoModal } from './ServicioRealizadoModal'
+import { ConfirmarRetiroModal, esperaRetiro } from './ConfirmarRetiroModal'
+import { FacturasDeliveryModal } from './FacturasDeliveryModal'
+import { MODALIDADES_ENTREGA } from '@/shared/lib/types'
 
 /*
   EL DETALLE DE UNA ORDEN (MGG `OrdenDetailModal`), FASES 1 Y 2
@@ -213,6 +217,8 @@ type SubModal =
   | { kind: 'finalizar' }
   | { kind: 'comprobante' }
   | { kind: 'realizado' }
+  | { kind: 'confirmar_retiro' }
+  | { kind: 'facturas_delivery' }
 
 /** El WhatsApp que se ofrece después de cada paso del pago. */
 type AvisoWs =
@@ -222,6 +228,7 @@ type AvisoWs =
   | { tipo: 'abono'; abono: Abono }
   | { tipo: 'recepcion'; recepcion: Recepcion }
   | { tipo: 'finalizada' }
+  | { tipo: 'retiro'; texto: string }
 
 export function OrdenDetailModal({
   orden: o,
@@ -295,6 +302,8 @@ export function OrdenDetailModal({
   const tasaOc = useMemo(() => resolverTasaOrden(o, ofertas, tasasCot), [o, ofertas, tasasCot])
   const evaluacionQ = useEvaluacionDeOrden(o.id, permisos.compras && o.estado === 'finalizada')
   const evaluacion = evaluacionQ.data
+  const facturasDeliveryQ = useFacturasDeliveryOrden(o.id, !!o.oc_codigo && o.clase !== 'servicio')
+  const tieneFacturasDelivery = (facturasDeliveryQ.data?.length ?? 0) > 0
   // Un servicio no lo recibe el almacén: Compras confirma que se prestó (MGG «🔧 Servicio realizado»).
   const recibible = permisos.recibe_almacen === true && !esServicio && esRecibible(o)
   const servicioRealizable =
@@ -484,7 +493,9 @@ export function OrdenDetailModal({
   // El WhatsApp de cada paso se arma con la orden ya al día (el canal en vivo la trae).
   const avisoTexto: { titulo: string; texto: string } | null = !avisoPaso
     ? null
-    : avisoPaso.tipo === 'aprobada'
+    : avisoPaso.tipo === 'retiro'
+      ? { titulo: `Avisar retiro por WhatsApp · OC ${o.oc_codigo ?? o.codigo}`, texto: avisoPaso.texto }
+      : avisoPaso.tipo === 'aprobada'
       ? { titulo: `Avisar por WhatsApp · OC ${o.oc_codigo ?? o.codigo} aprobada`, texto: textoOcAprobada(o, datosMensaje) }
       : avisoPaso.tipo === 'pago'
         ? { titulo: `Avisar por WhatsApp · OC ${o.oc_codigo ?? o.codigo} para pagar`, texto: textoPago() }
@@ -816,6 +827,20 @@ export function OrdenDetailModal({
           ↓ OC PDF
         </Button>
       ) : null}
+      {esperaRetiro(o) && (canManageProcurement || permisos.compras) ? (
+        <Button
+          className="bg-warning text-ink hover:brightness-95"
+          title="Confirmar retiro y habilitar orden para Delivery / Carga pesada"
+          onClick={() => setSub({ kind: 'confirmar_retiro' })}
+        >
+          🚚 Confirmar retiro
+        </Button>
+      ) : null}
+      {tieneFacturasDelivery && (permisos.compras || permisos.recibe_almacen) ? (
+        <Button variant="ghost" onClick={() => setSub({ kind: 'facturas_delivery' })}>
+          📷 Facturas Delivery
+        </Button>
+      ) : null}
       {o.pagada_en && o.pago_monto_usd != null && permisos.compras ? (
         <>
           <Button
@@ -910,6 +935,35 @@ export function OrdenDetailModal({
         acciones={buttons}
       >
         <CadenaDeCompra o={o} madre={madre} />
+
+        {o.oc_codigo && !esServicio && (esperaRetiro(o) || o.retiro_confirmado_en) ? (() => {
+          const mod = MODALIDADES_ENTREGA.find((m) => m.key === (o.modalidad_entrega ?? 'delivery'))
+          return (
+            <div
+              className={cn(
+                'mb-3 flex flex-wrap items-center justify-between gap-2 rounded-[6px] border px-3 py-2 text-sm',
+                o.retiro_confirmado_en ? 'border-success/50 bg-success/5' : 'border-warning/60 bg-warning/8',
+              )}
+            >
+              <div>
+                <div className="font-semibold">
+                  {o.retiro_confirmado_en ? '✅ Retiro confirmado' : '⏳ Esperando confirmación de retiro'} ·{' '}
+                  {mod ? `${mod.icono} ${mod.label}` : '🛵 Delivery'}
+                </div>
+                <div className="text-ink/60 text-xs">
+                  {o.retiro_confirmado_en
+                    ? `Habilitado el ${fechaHoraVE(o.retiro_confirmado_en)}${o.retiro_confirmado_por_nombre ? ` por ${o.retiro_confirmado_por_nombre}` : ''}.`
+                    : 'Confirma la modalidad de retiro para liberar la OC en Delivery o Carga pesada.'}
+                </div>
+              </div>
+              {esperaRetiro(o) && (canManageProcurement || permisos.compras) ? (
+                <Button size="sm" onClick={() => setSub({ kind: 'confirmar_retiro' })}>
+                  🚚 Confirmar retiro
+                </Button>
+              ) : null}
+            </div>
+          )
+        })() : null}
 
         {o.oc_codigo && (o.factura_tipo ?? o.comprobante_tipo) === 'factura'
           && !['cancelada', 'anulada', 'desistida_proveedor'].includes(o.estado) ? (
@@ -2020,6 +2074,24 @@ export function OrdenDetailModal({
 
       {sub.kind === 'realizado' ? (
         <ServicioRealizadoModal orden={o} onClose={() => setSub({ kind: 'none' })} onListo={() => setSub({ kind: 'none' })} />
+      ) : null}
+
+      {sub.kind === 'confirmar_retiro' ? (
+        <ConfirmarRetiroModal
+          orden={o}
+          proveedorNombre={prov?.nombre ?? '—'}
+          proveedorDireccion={prov?.direccion}
+          empresaNombre={empresaNombre}
+          onClose={() => setSub({ kind: 'none' })}
+          onConfirmado={(textoWs) => {
+            setSub({ kind: 'none' })
+            setAvisoPaso({ tipo: 'retiro', texto: textoWs })
+          }}
+        />
+      ) : null}
+
+      {sub.kind === 'facturas_delivery' ? (
+        <FacturasDeliveryModal orden={o} onClose={() => setSub({ kind: 'none' })} />
       ) : null}
 
       {avisoTexto ? <ModalWhatsappCompra titulo={avisoTexto.titulo} texto={avisoTexto.texto} onCerrar={() => setAvisoPaso(null)} /> : null}

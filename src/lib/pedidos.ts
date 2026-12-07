@@ -223,6 +223,12 @@ const EVENTOS: Record<string, string> = {
   facturas_actualizadas: 'Facturas actualizadas',
   // 09/11/2026: «¿Se pagará esta OC?» al aprobar → No.
   no_se_pagara: 'No se pagará por ahora · sigue por aprobar',
+  retiro_confirmado: 'Retiro confirmado para entrega',
+  modalidad_entrega: 'Modalidad de entrega indicada',
+  delivery_tomado: 'Delivery · pedido tomado',
+  delivery_en_ruta: 'Delivery · en camino',
+  delivery_entregado: 'Delivery · entregado en almacén',
+  delivery_cancelado: 'Delivery · liberado / cancelado',
 }
 
 /*
@@ -289,6 +295,12 @@ const CLASE_EVENTO: Record<string, TonoEstado> = {
   montos_editados: 'warning',
   facturas_actualizadas: 'info',
   no_se_pagara: 'warning',
+  retiro_confirmado: 'info',
+  modalidad_entrega: 'info',
+  delivery_tomado: 'info',
+  delivery_en_ruta: 'info',
+  delivery_entregado: 'success',
+  delivery_cancelado: 'warning',
 }
 
 export const claseEvento = (ev: string): TonoEstado => CLASE_EVENTO[ev] ?? 'neutral'
@@ -318,6 +330,15 @@ export function extraEvento(h: EventoHistorial): string {
   }
   if (h.evento === 'modalidad_pago_cambiada') {
     return ` · ${h.a === 'usd' ? 'Pago en $ (Divisa)' : 'Pago en Bs al cambio (tasa BCV)'}`
+  }
+  if (h.evento === 'retiro_confirmado' || h.evento === 'modalidad_entrega') {
+    const mod = h.modalidad === 'carga_pesada' ? '🚛 Carga pesada' : h.modalidad === 'proveedor' ? '🚚 Proveedor a domicilio' : '🛵 Delivery'
+    return ` · ${mod}${typeof h.almacen === 'string' && h.almacen ? ` · ${h.almacen}` : ''}`
+  }
+  if (h.evento === 'delivery_tomado' || h.evento === 'delivery_en_ruta' || h.evento === 'delivery_entregado' || h.evento === 'delivery_cancelado') {
+    const rep = typeof h.repartidor === 'string' && h.repartidor.trim() ? h.repartidor.trim() : null
+    const alm = typeof h.almacen === 'string' && h.almacen.trim() ? ` · ${h.almacen.trim()}` : ''
+    return `${rep ? ` · ${rep}` : ''}${alm}${motivo}`
   }
   const pago = extraPago(h)
   if (pago) return pago

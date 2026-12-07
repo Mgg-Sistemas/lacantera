@@ -776,6 +776,8 @@ export interface Proveedor {
   tipo_persona?: string | null
   /** Teléfono o contacto de administración para retenciones. */
   numero_administracion?: string | null
+  lat?: number | null
+  lng?: number | null
   activo: boolean
   notas: string | null
 }
@@ -834,6 +836,21 @@ export function useGuardarProveedor() {
       })
     },
     onSuccess: () => void qc.invalidateQueries({ queryKey: ['proveedores'] }),
+  })
+}
+
+export function useGuardarUbicacionProveedor() {
+  const qc = useQueryClient()
+  return useMutation({
+    mutationFn: (v: { proveedorId: number; lat: number | null; lng: number | null }) =>
+      rpc('guardar_ubicacion_proveedor', {
+        p_proveedor_id: v.proveedorId,
+        p_lat: v.lat,
+        p_lng: v.lng,
+      }),
+    onSuccess: () => {
+      void qc.invalidateQueries({ queryKey: ['proveedores'] })
+    },
   })
 }
 

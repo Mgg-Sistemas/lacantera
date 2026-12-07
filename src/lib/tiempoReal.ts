@@ -279,6 +279,7 @@ const AFECTA: Record<string, string[][]> = {
   notificaciones_leidas: [['notificaciones']],
   tasas_cambio: [['tasas'], ['tasa-vigente']],
   perfiles: [['perfiles'], ['usuarios']],
+  delivery_pedidos: [['pedidos']],
 }
 
 /**

@@ -17,6 +17,7 @@ import {
   useDatosFiscalesPago,
   useDocumentoRetenciones,
   useIndicarMetodoPago,
+  useIndicarModalidadEntrega,
   useMetodoPagoServicioDirecto,
   useTelefonoAdministracion,
   type ArchivoSubido,
@@ -26,6 +27,7 @@ import {
 } from '@/lib/api/pedidos'
 import { money } from '@/lib/pedidos'
 import { infoModalidad, moneyBs, r2 } from '@/lib/ofertas'
+import { MODALIDADES_ENTREGA, type ModalidadEntrega } from '@/shared/lib/types'
 import { useTasaVigente } from '@/lib/api/tasas'
 import {
   BASE_RETENCION,
@@ -447,9 +449,12 @@ export function MetodoPagoModal({
   const indicar = useIndicarMetodoPago()
   const corregir = useCorregirMetodoPago()
   const metodoDirecto = useMetodoPagoServicioDirecto()
+  const indicarModalidad = useIndicarModalidadEntrega()
   const deQue = directo ? 'el servicio' : 'la OC'
   const { data: cuentas = [] } = useCuentasProveedor(o.proveedor_id)
   const { data: telFicha } = useTelefonoAdministracion(o.proveedor_id)
+
+  const [modalidadEntrega, setModalidadEntrega] = useState<ModalidadEntrega>(o.modalidad_entrega ?? 'delivery')
 
   const [patas, setPatas] = useState<Pata[]>(() =>
     corrigiendo && o.metodo_pago?.length
@@ -569,6 +574,9 @@ export function MetodoPagoModal({
         : corrigiendo
           ? await corregir.mutateAsync({ id: o.id, datos })
           : await indicar.mutateAsync({ id: o.id, datos })
+      if (!directo && o.clase !== 'servicio') {
+        await indicarModalidad.mutateAsync({ id: o.id, modalidad: modalidadEntrega })
+      }
       const sujeto = directo ? `Servicio directo ${directo.codigo}` : `OC ${ocCodigo}`
       toast(
         corrigiendo
@@ -781,6 +789,35 @@ export function MetodoPagoModal({
                 ) : null}
               </div>
             </>
+          ) : null}
+
+          {!directo && o.clase !== 'servicio' ? (
+            <div className="border-hairline mb-3 rounded-[8px] border p-3">
+              <div className="text-ink/85 mb-2 text-sm font-semibold">🛵 ¿Quién entrega esta OC?</div>
+              <div className="grid gap-2 sm:grid-cols-3">
+                {MODALIDADES_ENTREGA.map((m) => {
+                  const activo = modalidadEntrega === m.key
+                  return (
+                    <button
+                      key={m.key}
+                      type="button"
+                      onClick={() => setModalidadEntrega(m.key)}
+                      className={cn(
+                        'rounded-[8px] border p-2 text-left text-xs transition-colors',
+                        activo
+                          ? 'border-royal-600 bg-royal-600/10 text-ink'
+                          : 'border-hairline hover:bg-ink/5 text-ink/70',
+                      )}
+                    >
+                      <div className="font-semibold">
+                        {m.icono} {m.label}
+                      </div>
+                      <div className="text-ink/55 mt-0.5 text-[11px]">{m.ayuda}</div>
+                    </button>
+                  )
+                })}
+              </div>
+            </div>
           ) : null}
 
           <div className="space-y-2">

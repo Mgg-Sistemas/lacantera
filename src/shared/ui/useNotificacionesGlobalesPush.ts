@@ -40,7 +40,7 @@ function mapearModuloNotif(modulo: string): ModuloNotifKey | undefined {
   if (m === 'cocina' || m === 'alimentacion') return 'cocina';
   if (m === 'acopio' || m === 'costos' || m === 'centro_costo') return 'acopio';
   if (m === 'contabilidad') return 'contabilidad';
-  if (m === 'delivery') return 'delivery';
+  if (m === 'delivery' || m === 'carga_pesada') return 'delivery';
   return undefined;
 }
 

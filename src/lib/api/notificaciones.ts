@@ -26,6 +26,8 @@ import { desenvolver, rpc } from './rpc'
 */
 export type Modulo =
   | 'COMPRAS'
+  | 'DELIVERY'
+  | 'CARGA_PESADA'
   | 'NOMINA'
   | 'MAQUINARIA'
   | 'COMBUSTIBLE'

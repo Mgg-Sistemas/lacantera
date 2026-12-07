@@ -1,9 +1,9 @@
-import { useState } from 'react'
+import { useMemo, useState } from 'react'
 import { Button } from '@/components/ui/Button'
 import { Vacio } from '@/components/ui/Estado'
 import { cn } from '@/lib/cn'
 import { useEmpresa, empresaDelPapel } from '@/lib/api/empresa'
-import type { PorRecibir, Recepcion } from '@/lib/api/pedidos'
+import { useDeliveryPorRecepcionar, type EntregaDeliveryPorRecepcionar, type PorRecibir, type Recepcion } from '@/lib/api/pedidos'
 import { ETIQUETA_ALMACEN, progresoRecepcion, relTime, renglonesARecibir } from '@/lib/pedidos'
 import { mensajeDe } from '@/lib/avisosFlotantes'
 import { mensajeRecepcion } from '@/lib/ficha/pedidosWhatsapp'
@@ -38,6 +38,12 @@ export function RecepcionesTelefono({
 }) {
   const { data: empresa } = useEmpresa()
   const empresaNombre = empresaDelPapel(empresa).razonSocial
+  const { data: entregasDelivery } = useDeliveryPorRecepcionar(true)
+  const deliveryPorOrden = useMemo(() => {
+    const m = new Map<number, EntregaDeliveryPorRecepcionar>()
+    for (const e of entregasDelivery ?? []) m.set(Number(e.orden_id), e)
+    return m
+  }, [entregasDelivery])
   const [vista, setVista] = useState<'lista' | 'historico'>('lista')
   const [elegida, setElegida] = useState<PorRecibir | null>(null)
   const [listo, setListo] = useState<RecepcionHecha | null>(null)
@@ -141,6 +147,14 @@ export function RecepcionesTelefono({
                     <span className="text-ink/55 block text-xs">
                       {renglonesARecibir(o).length} material(es) · {relTime(o.pagada_en ?? o.oc_aprobada_en ?? o.creado_en)}
                     </span>
+                    {(() => {
+                      const dlv = deliveryPorOrden.get(o.id)
+                      return dlv ? (
+                        <span className="text-info block text-xs font-medium">
+                          {dlv.flota === 'carga_pesada' ? '🚛 Carga pesada' : '🛵 Delivery'} · {dlv.repartidor_nombre ?? 'En almacén'}
+                        </span>
+                      ) : null
+                    })()}
                     {prog.parcial ? (
                       <span className="text-warning block text-xs">
                         Recepción parcial · {prog.completos}/{prog.total} completos

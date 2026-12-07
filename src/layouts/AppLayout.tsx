@@ -92,6 +92,10 @@ export function AppLayout() {
   // lo que se está mirando, es la base.
   const tiempoReal = useTiempoReal()
 
+  const esTelefonoDelivery =
+    pathname === '/app/delivery/telefono' ||
+    pathname === '/app/carga-pesada/telefono'
+
   useEffect(() => {
     localStorage.setItem(CLAVE_COLAPSADO, String(collapsed))
   }, [collapsed])
@@ -104,6 +108,18 @@ export function AppLayout() {
     const liberar = bloquearScroll()
     return liberar
   }, [mobileOpen])
+
+  if (esTelefonoDelivery) {
+    return (
+      <div className="bg-canvas min-h-svh">
+        <Suspense fallback={<Cargando />}>
+          <FronteraDePantalla>
+            <Outlet />
+          </FronteraDePantalla>
+        </Suspense>
+      </div>
+    )
+  }
 
   return (
     <div className="bg-canvas min-h-svh">

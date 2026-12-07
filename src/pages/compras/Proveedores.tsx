@@ -15,7 +15,9 @@ import { Modal } from '@/components/ui/Modal'
 import { Select } from '@/components/ui/Select'
 import { Textarea } from '@/components/ui/Textarea'
 import { Cargando, ErrorDeCarga, Vacio } from '@/components/ui/Estado'
-import { CONDICIONES_PAGO, useGuardarProveedor, useProveedores } from '@/lib/api/catalogo'
+import { CONDICIONES_PAGO, useGuardarProveedor, useGuardarUbicacionProveedor, useProveedores } from '@/lib/api/catalogo'
+import { SelectorUbicacionMapa } from '@/modules/proveedores/SelectorUbicacionMapa'
+import { coordsTxt, puntoValido } from '@/modules/proveedores/ubicacionProveedor'
 import type { Proveedor } from '@/lib/api/catalogo'
 import { useMonedasUsables } from '@/lib/api/tasas'
 import { useMetodosPago } from '@/lib/api/metodosPago'
@@ -37,6 +39,8 @@ const vacio = {
   moneda_preferida: 'USD',
   metodo_pago_preferido: null as string | null,
   notas: '',
+  lat: null as number | null,
+  lng: null as number | null,
   activo: true,
 }
 
@@ -69,6 +73,7 @@ export function Proveedores() {
   const { data: monedas } = useMonedasUsables()
   const { data: metodos } = useMetodosPago()
   const guardar = useGuardarProveedor()
+  const guardarUbicacion = useGuardarUbicacionProveedor()
   const [edicion, setEdicion] = useState<(typeof vacio & { id?: number }) | null>(null)
   const [modalDescarga, setModalDescarga] = useState(false)
 
@@ -88,6 +93,8 @@ export function Proveedores() {
             metodo_pago_preferido: p.metodo_pago_preferido,
             moneda_preferida: p.moneda_preferida,
             notas: p.notas ?? '',
+            lat: p.lat ?? null,
+            lng: p.lng ?? null,
             activo: p.activo,
           }
         : { ...vacio },
@@ -209,6 +216,11 @@ export function Proveedores() {
                       {p.nombre_comercial ? (
                         <p className="text-ink/45 text-xs">{p.nombre_comercial}</p>
                       ) : null}
+                      {puntoValido(p.lat, p.lng) ? (
+                        <span className="text-royal-600 dark:text-royal-300 mt-0.5 inline-block text-[11px] font-medium">
+                          📍 Ubicado en mapa ({coordsTxt({ lat: Number(p.lat), lng: Number(p.lng) })})
+                        </span>
+                      ) : null}
                     </td>
                     <td className="tabular text-ink/70 px-3 py-3">{documento(p.rif)}</td>
                     <td className="text-ink/70 px-3 py-3">
@@ -281,13 +293,21 @@ export function Proveedores() {
                 Cancelar
               </Button>
               <Button
-                disabled={guardar.isPending}
+                disabled={guardar.isPending || guardarUbicacion.isPending}
                 onClick={async () => {
-                  await guardar.mutateAsync(edicion)
+                  const id = await guardar.mutateAsync(edicion)
+                  const pid = edicion.id ?? id
+                  if (pid) {
+                    await guardarUbicacion.mutateAsync({
+                      proveedorId: pid,
+                      lat: edicion.lat,
+                      lng: edicion.lng,
+                    })
+                  }
                   setEdicion(null)
                 }}
               >
-                {guardar.isPending ? 'Guardando…' : 'Guardar'}
+                {guardar.isPending || guardarUbicacion.isPending ? 'Guardando…' : 'Guardar'}
               </Button>
             </>
           }
@@ -366,6 +386,17 @@ export function Proveedores() {
             value={edicion.direccion}
             onChange={(e) => cambiar({ direccion: e.target.value })}
           />
+
+          <div className="mt-4">
+            <label className="text-ink/75 mb-1.5 block text-sm font-medium">
+              Ubicación en el mapa (para Delivery / Carga pesada)
+            </label>
+            <SelectorUbicacionMapa
+              value={puntoValido(edicion.lat, edicion.lng)}
+              onChange={(pt) => cambiar({ lat: pt?.lat ?? null, lng: pt?.lng ?? null })}
+              direccion={edicion.direccion}
+            />
+          </div>
 
           <Textarea
             label="Notas"

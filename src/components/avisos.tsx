@@ -1,4 +1,5 @@
 import {
+  Bike,
   Boxes,
   Fuel,
   HandHelping,
@@ -6,6 +7,7 @@ import {
   Receipt,
   Settings,
   ShoppingCart,
+  Truck,
   Users,
   Wrench,
 } from 'lucide-react'
@@ -33,6 +35,8 @@ import type { Importancia, Modulo } from '@/lib/api/notificaciones'
 */
 export const ICONO_DE_MODULO: Record<Modulo, LucideIcon> = {
   COMPRAS: ShoppingCart,
+  DELIVERY: Bike,
+  CARGA_PESADA: Truck,
   NOMINA: Users,
   MAQUINARIA: Wrench,
   COMBUSTIBLE: Fuel,
@@ -49,6 +53,8 @@ export const ICONO_DE_MODULO: Record<Modulo, LucideIcon> = {
 
 export const NOMBRE_DE_MODULO: Record<Modulo, string> = {
   COMPRAS: 'Compras',
+  DELIVERY: 'Delivery',
+  CARGA_PESADA: 'Carga pesada',
   NOMINA: 'Nómina',
   MAQUINARIA: 'Maquinaria',
   COMBUSTIBLE: 'Combustible',

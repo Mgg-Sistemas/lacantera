@@ -237,6 +237,11 @@ export interface Orden {
   factura_path: string | null
   factura_nombre: string | null
   factura_tipo: 'factura' | 'nota_entrega' | null
+  modalidad_entrega?: 'delivery' | 'carga_pesada' | 'proveedor' | null
+  retiro_confirmado_en?: string | null
+  retiro_confirmado_por?: string | null
+  retiro_confirmado_por_nombre?: string | null
+  almacen_entrega_id?: number | null
   retencion_finalizada?: boolean
   finalizada_por_nombre: string | null
   finalizada_en: string | null
@@ -1953,5 +1958,70 @@ export function useComprasAnteriores(activo = true) {
         await supabase.from('v_compras_anteriores').select('*').order('creada_en', { ascending: false }),
       ),
     enabled: activo,
+  })
+}
+
+// ---------------------------------------------------------------------------
+// 🛵 Delivery / Carga pesada (integración con Pedidos y Almacén)
+// ---------------------------------------------------------------------------
+
+export interface FacturaDeliveryToma {
+  pedido_id: string
+  repartidor: string | null
+  entregado_en: string | null
+  fotos: Array<{ path: string; filename: string }>
+}
+
+export interface EntregaDeliveryPorRecepcionar {
+  orden_id: number
+  flota: string
+  repartidor_nombre: string | null
+  entregado_en: string | null
+  almacen_entrega: string | null
+  nota_entrega: string | null
+  fotos_recibo: Array<{ path: string; filename: string }>
+  fotos_entrega: Array<{ path: string; filename: string }>
+  fotos_factura: Array<{ path: string; filename: string }>
+}
+
+export function useIndicarModalidadEntrega() {
+  const invalidar = useInvalidar()
+  return useMutation({
+    mutationFn: (d: { id: number; modalidad: 'delivery' | 'carga_pesada' | 'proveedor'; almacenId?: number | null }) =>
+      rpc('compras_indicar_modalidad_entrega', {
+        p_id: d.id,
+        p_modalidad: d.modalidad,
+        p_almacen_id: d.almacenId ?? null,
+      }),
+    onSuccess: invalidar,
+  })
+}
+
+export function useConfirmarRetiroOc() {
+  const invalidar = useInvalidar()
+  return useMutation({
+    mutationFn: (d: { id: number; modalidad: 'delivery' | 'carga_pesada' | 'proveedor'; almacenId?: number | null }) =>
+      rpc('compras_confirmar_retiro', {
+        p_id: d.id,
+        p_modalidad: d.modalidad,
+        p_almacen_id: d.almacenId ?? null,
+      }),
+    onSuccess: invalidar,
+  })
+}
+
+export function useFacturasDeliveryOrden(ordenId: number, activo = true) {
+  return useQuery({
+    queryKey: ['pedidos', 'facturas-delivery', ordenId],
+    enabled: activo && !!ordenId,
+    queryFn: () => rpc<FacturaDeliveryToma[]>('orden_facturas_delivery', { p_orden_id: ordenId }),
+  })
+}
+
+export function useDeliveryPorRecepcionar(activo = true) {
+  return useQuery({
+    queryKey: ['pedidos', 'delivery-por-recepcionar'],
+    enabled: activo,
+    queryFn: () => rpc<EntregaDeliveryPorRecepcionar[]>('delivery_por_recepcionar'),
   })
 }

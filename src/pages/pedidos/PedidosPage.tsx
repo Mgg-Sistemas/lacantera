@@ -47,7 +47,9 @@ import { useTasasCotizacion } from '@/lib/tasasCotizacion'
 import { esCredito, nombreMetodoPago, montoAPagar, saldoCredito, totalRetenciones } from '@/lib/pagos'
 import { mensajeDe, toast } from '@/lib/avisosFlotantes'
 import { CrearOrdenModal } from './CrearOrdenModal'
+import { esperaRetiro } from './ConfirmarRetiroModal'
 import { EstadoBadge, OrdenDetailModal } from './OrdenDetailModal'
+import { MODALIDADES_ENTREGA } from '@/shared/lib/types'
 import { ConfirmDialog, MotivoModal } from './Dialogos'
 import { NuevoServicioModal } from './NuevoServicioModal'
 import { SolicitudMercadoModal } from './SolicitudMercadoModal'
@@ -1128,6 +1130,23 @@ const KanbanCard = memo(function KanbanCard({
         {orden.revisada_almacen_en ? (
           <Chip tone="info" title={`Revisada por almacén · ${fechaHoraVE(orden.revisada_almacen_en)}`}>
             📦 Revisada por almacén
+          </Chip>
+        ) : null}
+        {orden.oc_codigo && orden.clase !== 'servicio' && orden.modalidad_entrega ? (() => {
+          const mod = MODALIDADES_ENTREGA.find((m) => m.key === orden.modalidad_entrega)
+          return mod ? (
+            <Chip tone={mod.key === 'carga_pesada' ? 'warning' : 'neutral'} title={mod.ayuda}>
+              {mod.icono} {mod.label}
+            </Chip>
+          ) : null
+        })() : null}
+        {esperaRetiro(orden) ? (
+          <Chip tone="warning" title="Confirmar retiro para liberar a Delivery / Carga pesada">
+            ⏳ Confirmar retiro
+          </Chip>
+        ) : orden.retiro_confirmado_en && ['por_recibir', 'pagada'].includes(orden.estado) && !orden.recibida_en ? (
+          <Chip tone="success" title={`Retiro confirmado · ${fechaHoraVE(orden.retiro_confirmado_en)}`}>
+            ✓ Retiro confirmado
           </Chip>
         ) : null}
         {/* «¿Se pagará esta OC?» → No (09/11/2026): mientras siga por aprobar. */}

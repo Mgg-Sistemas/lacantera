@@ -6,7 +6,7 @@ import { Input } from '@/components/ui/Input'
 import { Vacio } from '@/components/ui/Estado'
 import { cn } from '@/lib/cn'
 import { useEmpresa, empresaDelPapel } from '@/lib/api/empresa'
-import { useRecepcionesEntre, type PorRecibir, type Recepcion } from '@/lib/api/pedidos'
+import { useDeliveryPorRecepcionar, useRecepcionesEntre, type EntregaDeliveryPorRecepcionar, type PorRecibir, type Recepcion } from '@/lib/api/pedidos'
 import {
   ETIQUETA_ALMACEN,
   etiquetaEstado,
@@ -61,6 +61,12 @@ export function RecepcionesPorRecibir({
 }) {
   const { data: empresa } = useEmpresa()
   const empresaNombre = empresaDelPapel(empresa).razonSocial
+  const { data: entregasDelivery } = useDeliveryPorRecepcionar(!soloHistorico)
+  const deliveryPorOrden = useMemo(() => {
+    const m = new Map<number, EntregaDeliveryPorRecepcionar>()
+    for (const e of entregasDelivery ?? []) m.set(Number(e.orden_id), e)
+    return m
+  }, [entregasDelivery])
   const [selId, setSelId] = useState<number | null>(null)
   const [mensaje, setMensaje] = useState<{ titulo: string; texto: string } | null>(null)
 
@@ -103,6 +109,7 @@ export function RecepcionesPorRecibir({
               const ren = renglonesARecibir(o)
               const unidades = ren.reduce((a, it) => a + (Number(it.cantidad) || 0), 0)
               const prog = progresoRecepcion(o)
+              const dlv = deliveryPorOrden.get(o.id)
               return (
                 <Card key={o.id} className={cn('flex flex-col gap-1.5 text-sm', o.urgente && 'border-danger border')}>
                   <div className="flex items-center gap-2">
@@ -117,6 +124,11 @@ export function RecepcionesPorRecibir({
                     {prog.parcial ? (
                       <Chip tone="warning">
                         Parcial · {prog.completos}/{prog.total} completos
+                      </Chip>
+                    ) : null}
+                    {dlv ? (
+                      <Chip tone="info" title={dlv.nota_entrega ?? undefined}>
+                        {dlv.flota === 'carga_pesada' ? '🚛 Carga pesada' : '🛵 Delivery'} · {dlv.repartidor_nombre ?? 'Entregado'}
                       </Chip>
                     ) : null}
                   </div>

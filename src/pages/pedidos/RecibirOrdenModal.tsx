@@ -11,6 +11,7 @@ import { useArticulos, useCategoriasDeArticulo, useUnidades } from '@/lib/api/ca
 import {
   borrarArchivosRecepcion,
   subirArchivoRecepcion,
+  useDeliveryPorRecepcionar,
   useRecibirOrden,
   type ArchivoSubido,
   type DatosRecepcion,
@@ -35,6 +36,7 @@ import {
 import { leerMonto } from '@/lib/pagos'
 import { mensajeDe, toast } from '@/lib/avisosFlotantes'
 import { comoNumero } from '@/lib/formato'
+import { EntregaDeliveryBanner } from './EntregaDeliveryBanner'
 
 /*
   RECIBIR UNA OC EN EL ALMACÉN GENERAL (fase 4)
@@ -178,6 +180,11 @@ export function FormularioRecepcion({
   const contraEntrega = o.condiciones_pago === 'contra_entrega' && !o.pagada_en
   const notaObligatoria = cerrar && quedaFaltando && !conDevolucion
   const ocCodigo = o.oc_codigo ?? o.codigo
+  const { data: entregasDelivery } = useDeliveryPorRecepcionar(!o.recibida_en)
+  const entregaDelivery = useMemo(
+    () => (entregasDelivery ?? []).find((d) => Number(d.orden_id) === o.id) ?? null,
+    [entregasDelivery, o.id],
+  )
 
   function fichaDe(it: ItemOrden, f: Fila): FichaRecepcion | null {
     if (!generalSinFicha(it) || f.sinInv || sinInventario || !f.entra) return null
@@ -503,6 +510,8 @@ export function FormularioRecepcion({
           </div>
         ) : null}
       </div>
+
+      {entregaDelivery ? <EntregaDeliveryBanner entrega={entregaDelivery} codigoOrden={ocCodigo} /> : null}
 
       {error ? (
         <div className="border-danger text-danger rounded-[6px] border px-3 py-2 text-sm">

@@ -395,6 +395,12 @@ const SolicitudesAlmacenPage = pagina(() =>
 const SolicitudesAlmacenMovil = pagina(() =>
   import('@/pages/pedidos/SolicitudesAlmacenMovil').then((m) => ({ default: m.SolicitudesAlmacenMovil })),
 )
+const DeliveryPage = pagina(() =>
+  import('@/modules/delivery/DeliveryPage').then((m) => ({ default: m.DeliveryPage })),
+)
+const DeliveryMovilView = pagina(() =>
+  import('@/modules/delivery/DeliveryMovilView').then((m) => ({ default: m.DeliveryMovilView })),
+)
 // Fase 5b: el Histórico de MGG (`/app/pedidos/historico`), con «Compras anteriores».
 const HistoricoPedidos = pagina(() =>
   import('@/pages/pedidos/HistoricoPage').then((m) => ({ default: m.HistoricoPage })),
@@ -440,6 +446,10 @@ const paginas: Record<string, ReactNode> = {
     en Histórico › «Compras anteriores». Las tablas y los datos no se tocaron.
   */
   '/app/administracion': <AdministracionPage />,
+  '/app/delivery': <DeliveryPage canal="delivery" />,
+  '/app/delivery/telefono': <DeliveryMovilView canal="delivery" />,
+  '/app/carga-pesada': <DeliveryPage canal="carga_pesada" />,
+  '/app/carga-pesada/telefono': <DeliveryMovilView canal="carga_pesada" />,
   '/app/compras': <Navigate to="/app/pedidos" replace />,
   '/app/pedidos': <PedidosPage />,
   '/app/pedidos/historico': <HistoricoPedidos />,

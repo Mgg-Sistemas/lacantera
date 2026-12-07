@@ -1,14 +1,18 @@
 import { useMisPermisos } from '@/lib/api/usuarios'
 import { useState } from 'react'
 import { Link, useParams } from 'react-router'
-import { ArrowLeft, Paperclip, Receipt } from 'lucide-react'
+import { ArrowLeft, MapPin, Paperclip, Receipt } from 'lucide-react'
 import { PageHeader } from '@/components/PageHeader'
 import { Card, CardHeader } from '@/components/ui/Card'
 import { Button } from '@/components/ui/Button'
 import { Chip } from '@/components/ui/Chip'
+import { Modal } from '@/components/ui/Modal'
 import { Visor } from '@/components/Visor'
 import { Cargando, ErrorDeCarga, Vacio } from '@/components/ui/Estado'
-import { useProveedores } from '@/lib/api/catalogo'
+import { useGuardarUbicacionProveedor, useProveedores } from '@/lib/api/catalogo'
+import { SelectorUbicacionMapa } from '@/modules/proveedores/SelectorUbicacionMapa'
+import { coordsTxt, puntoValido, type PuntoMapa } from '@/modules/proveedores/ubicacionProveedor'
+import { toast } from '@/shared/ui/Toast'
 import {
   useArticulosDeProveedor,
   usePapelesDeProveedor,
@@ -70,8 +74,12 @@ export function FichaProveedor() {
 
   const [viendo, setViendo] = useState<{ href: string; nombre: string } | null>(null)
   const [abriendo, setAbriendo] = useState<number | null>(null)
+  const [modalMapa, setModalMapa] = useState(false)
+  const [puntoEdit, setPuntoEdit] = useState<PuntoMapa | null>(null)
+  const guardarUbicacion = useGuardarUbicacionProveedor()
 
   const p = proveedores?.find((x) => x.id === proveedorId)
+  const puntoActual = puntoValido(p?.lat, p?.lng)
 
   if (isPending) return <Cargando />
   if (error) return <ErrorDeCarga error={error} />
@@ -115,6 +123,84 @@ export function FichaProveedor() {
       />
 
       <DatosBancariosProveedor key={proveedorId} proveedorId={proveedorId} />
+
+      <Card className="mb-5">
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <div>
+            <p className="text-ink/85 flex items-center gap-1.5 text-sm font-medium">
+              <MapPin className="size-4" /> Ubicación en el mapa (Delivery / Carga pesada)
+            </p>
+            <p className="text-ink/55 mt-0.5 text-xs">
+              {puntoActual ? (
+                <>
+                  Coordenadas: <span className="font-mono font-medium">{coordsTxt(puntoActual)}</span> ·{' '}
+                  <a
+                    href={`https://www.google.com/maps/search/?api=1&query=${puntoActual.lat.toFixed(6)},${puntoActual.lng.toFixed(6)}`}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="text-royal-600 dark:text-royal-300 underline"
+                  >
+                    Ver en Google Maps ↗
+                  </a>
+                </>
+              ) : (
+                'Sin ubicación registrada todavía. Fíjala en el mapa para trazar rutas y distancia en Delivery.'
+              )}
+            </p>
+          </div>
+          {puede('COMPRAS', 'ESCRITURA') ? (
+            <Button
+              size="sm"
+              variant="outline"
+              icon={<MapPin />}
+              onClick={() => {
+                setPuntoEdit(puntoActual)
+                setModalMapa(true)
+              }}
+            >
+              {puntoActual ? 'Cambiar ubicación' : 'Ubicar en el mapa'}
+            </Button>
+          ) : null}
+        </div>
+      </Card>
+
+      {modalMapa ? (
+        <Modal
+          abierto
+          onCerrar={() => setModalMapa(false)}
+          titulo={`Ubicación en mapa · ${r.nombre}`}
+          descripcion="Haz clic en el mapa, busca la dirección o pega coordenadas / enlace de Google Maps."
+          acciones={
+            <>
+              <Button variant="ghost" onClick={() => setModalMapa(false)}>Cancelar</Button>
+              <Button
+                disabled={guardarUbicacion.isPending}
+                onClick={async () => {
+                  try {
+                    await guardarUbicacion.mutateAsync({
+                      proveedorId,
+                      lat: puntoEdit?.lat ?? null,
+                      lng: puntoEdit?.lng ?? null,
+                    })
+                    toast('Ubicación del proveedor actualizada.', 'success')
+                    setModalMapa(false)
+                  } catch (e) {
+                    toast(e instanceof Error ? e.message : 'No se pudo guardar la ubicación.', 'error')
+                  }
+                }}
+              >
+                {guardarUbicacion.isPending ? 'Guardando…' : 'Guardar ubicación'}
+              </Button>
+            </>
+          }
+        >
+          <SelectorUbicacionMapa
+            value={puntoEdit}
+            onChange={setPuntoEdit}
+            direccion={p?.direccion}
+          />
+        </Modal>
+      ) : null}
 
       {nunca ? (
         <Card>
