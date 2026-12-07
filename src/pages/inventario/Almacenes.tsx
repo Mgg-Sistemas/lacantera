@@ -17,6 +17,7 @@ import { SelectBuscable } from '@/components/ui/SelectBuscable'
 import { Cargando, ErrorDeCarga, Vacio } from '@/components/ui/Estado'
 import {
   TIPOS_ALMACEN,
+  esContainer,
   guardaMaterial,
   useAlmacenes,
   useExistencias,
@@ -30,6 +31,8 @@ import {
   FUERA_DE_VALORES,
   VALOR_VACIO,
   useQueImpideDesactivarAlmacen,
+  valorContainersDeAlmacenes,
+  valorGeneralDeAlmacenes,
   valoresPorAlmacen,
 } from '@/lib/api/almacenesValor'
 import { useCategoriasDeInventario } from '@/lib/api/catalogo'
@@ -45,6 +48,7 @@ import { DetalleAlmacen } from './almacenes/DetalleAlmacen'
 import { ModalConsumoAlmacen } from './almacenes/ModalConsumoAlmacen'
 import { ModalReporteAlmacen } from './almacenes/ModalReporteAlmacen'
 import { cantidad, guardarVista, leerVista, productos, renglonesDeReporte } from './almacenes/comun'
+import { iconoDeposito, rutaDeposito } from './depositos'
 
 /*
   ▣ ALMACENES COMO MGG (fase 6, 08/11/2026)
@@ -130,7 +134,7 @@ export function Almacenes() {
   const [armandoGeneral, setArmandoGeneral] = useState(false)
   const [errorGeneral, setErrorGeneral] = useState<unknown>(null)
 
-  const abrir = (a?: Almacen) => {
+  const abrir = (a?: Almacen, tipoDefecto: string = 'ALMACEN') => {
     // Un error de antes (un ✓ que la base negó) no se arrastra al formulario.
     guardar.reset()
     setEdicion(
@@ -149,7 +153,7 @@ export function Almacenes() {
             trabajos_a_la_vez: a.trabajos_a_la_vez ? String(a.trabajos_a_la_vez) : '',
             padre_id: a.padre_id ? String(a.padre_id) : '',
           }
-        : { ...vacio },
+        : { ...vacio, tipo: tipoDefecto },
     )
   }
 
@@ -191,9 +195,10 @@ export function Almacenes() {
     [data],
   )
   const tanques = (data ?? []).filter(fuera).length
-  const valorTotal = kanban
-    .filter((a) => a.activo)
-    .reduce((s, a) => s + (valores.get(a.id) ?? VALOR_VACIO).valor, 0)
+  const cantidadContainers = kanban.filter((a) => a.activo && esContainer(a.tipo)).length
+  // Regla de La Cantera: los CONTAINER NO suman al valor $ del inventario general.
+  const valorTotal = valorGeneralDeAlmacenes(kanban, valores)
+  const valorContainers = valorContainersDeAlmacenes(kanban, valores)
 
   // ----------------------------------------------------------- acciones
   const seleccionado = (data ?? []).find((a) => String(a.id) === params.get('almacen')) ?? null
@@ -229,7 +234,7 @@ export function Almacenes() {
       setGeneral(
         await armarReporteGeneral({
           almacenes: kanban
-            .filter((a) => a.activo && conMaterial(a))
+            .filter((a) => a.activo && conMaterial(a) && !esContainer(a.tipo))
             .map((a) => ({
               nombre: a.nombre,
               codigo: a.codigo,
@@ -259,6 +264,14 @@ export function Almacenes() {
       ) : null}
       {conMaterial(a) ? (
         <>
+          <Button
+            variant="ghost"
+            size="sm"
+            onClick={() => void navegar(rutaDeposito(a.id))}
+            title="Abrir este depósito en la pantalla de Inventario (estilo GT)"
+          >
+            {conTexto ? '📦 Inventario' : '📦'}
+          </Button>
           <Button variant="ghost" size="sm" onClick={() => setReporteDe(a)} title="Reporte del almacén (Excel/PDF)">
             {conTexto ? '📄 Reporte' : '📄'}
           </Button>
@@ -300,10 +313,14 @@ export function Almacenes() {
     </div>
   )
 
-  /** Lo de La Cantera que MGG no tiene: tipo, recibe compras, dueño, estado. */
+  /** Lo de La Cantera que MGG no tiene: tipo, container, recibe compras, dueño, estado. */
   const marcas = (a: Almacen) => (
     <>
-      <Chip tone={a.tipo === 'TALLER' ? 'info' : 'neutral'}>{tipoDe(a)}</Chip>
+      {esContainer(a.tipo) ? (
+        <Chip tone="warning">Container · No suma al $ general</Chip>
+      ) : (
+        <Chip tone={a.tipo === 'TALLER' ? 'info' : 'neutral'}>{tipoDe(a)}</Chip>
+      )}
       {a.recibe_compras ? <Chip tone="royal">Recibe compras</Chip> : null}
       {/* La marca de lo ajeno vive en un solo sitio: se dibuja igual aquí, en
           existencias, en los traslados y en las máquinas. Ver `DeQuienEs`. */}
@@ -315,22 +332,27 @@ export function Almacenes() {
   return (
     <>
       <PageHeader
-        title="▣ Almacenes y patios"
-        description="Almacenes, patios y talleres, con su valor. Las existencias se controlan por almacén: tocá uno para ver sus productos y su consumo."
+        title="▣ Depósitos, almacenes y containers"
+        description="Depósitos, almacenes, patios, talleres y Containers. Los Containers funcionan con inventario independiente y NO suman al valor $ del inventario general."
         actions={
           <>
             <Button
               variant="ghost"
-              title="Descargar un PDF de todo el inventario, por almacenes"
+              title="Descargar un PDF del inventario general por depósitos (sin Containers)"
               disabled={armandoGeneral || existenciasQ.isPending}
               onClick={() => void reporteGeneral()}
             >
               {armandoGeneral ? 'Generando…' : '📄 Reporte general (PDF)'}
             </Button>
             {escribe ? (
-              <Button icon={<Plus />} onClick={() => abrir()}>
-                Agregar almacén
-              </Button>
+              <>
+                <Button variant="outline" onClick={() => abrir(undefined, 'CONTAINER')}>
+                  🚢 Nuevo Container
+                </Button>
+                <Button icon={<Plus />} onClick={() => abrir(undefined, 'ALMACEN')}>
+                  Nuevo depósito
+                </Button>
+              </>
             ) : null}
           </>
         }
@@ -389,8 +411,14 @@ export function Almacenes() {
             />
             {veValor && !existenciasQ.isPending ? (
               <p className="text-ink/55 text-sm">
-                <span className="text-2xs font-mono tracking-[0.12em] uppercase">Valor total</span>{' '}
+                <span className="text-2xs font-mono tracking-[0.12em] uppercase">Valor inventario general</span>{' '}
                 <strong className="text-ink/85 tabular">{dolares(valorTotal)}</strong>
+                {cantidadContainers > 0 ? (
+                  <span className="text-warning ml-2 text-xs">
+                    · {enteros(cantidadContainers)} container{cantidadContainers === 1 ? '' : 's'} aparte (
+                    {dolares(valorContainers)}, no suman al general)
+                  </span>
+                ) : null}
               </p>
             ) : null}
           </div>
@@ -402,23 +430,36 @@ export function Almacenes() {
                 {kanban.map((a) => {
                   const v = valores.get(a.id) ?? VALOR_VACIO
                   const taller = a.tipo === 'TALLER'
+                  const container = esContainer(a.tipo)
                   return (
                     <Card
                       key={a.id}
                       onClick={() => abrirAlmacen(a)}
-                      title={taller ? 'Ver el taller en Talleres' : 'Ver detalle del almacén'}
+                      title={
+                        taller
+                          ? 'Ver el taller en Talleres'
+                          : container
+                            ? 'Ver detalle del Container (no suma al valor $ general)'
+                            : 'Ver detalle del depósito'
+                      }
                       className={cn(
                         'hover:shadow-primary relative flex cursor-pointer flex-col overflow-hidden transition-shadow',
                         !a.activo && 'opacity-60',
+                        container && 'border-warning/40 border',
                       )}
                     >
                       <span
-                        className={cn('absolute inset-x-0 top-0 h-[3px]', taller ? 'bg-info' : 'bg-royal-600')}
+                        className={cn(
+                          'absolute inset-x-0 top-0 h-[3px]',
+                          container ? 'bg-warning' : taller ? 'bg-info' : 'bg-royal-600',
+                        )}
                         aria-hidden="true"
                       />
                       <div className="flex flex-wrap items-start justify-between gap-x-2 gap-y-1">
                         <div className="min-w-0">
-                          <p className="text-ink/90 font-semibold">{a.padre_id ? '↳' : '▣'} {a.nombre}</p>
+                          <p className="text-ink/90 font-semibold">
+                            {a.padre_id ? '↳' : iconoDeposito(a.nombre, a.tipo)} {a.nombre}
+                          </p>
                           {a.padre_id && nombreDelAlmacen(a.padre_id) ? (
                             <p className="text-ink/50 text-xs">Sección de {nombreDelAlmacen(a.padre_id)}</p>
                           ) : null}
@@ -434,8 +475,15 @@ export function Almacenes() {
                       {conMaterial(a) ? (
                         <>
                           <div className="mt-4">
-                            <p className="text-ink/45 text-2xs font-mono tracking-[0.12em] uppercase">Valor total</p>
-                            <p className="text-royal-700 dark:text-royal-300 tabular text-2xl font-semibold">
+                            <p className="text-ink/45 text-2xs font-mono tracking-[0.12em] uppercase">
+                              {container ? 'Valor referencial (no suma al $ general)' : 'Valor total'}
+                            </p>
+                            <p
+                              className={cn(
+                                'tabular text-2xl font-semibold',
+                                container ? 'text-warning' : 'text-royal-700 dark:text-royal-300',
+                              )}
+                            >
                               {existenciasQ.isPending ? '…' : veValor ? dolares(v.valor) : '—'}
                             </p>
                           </div>
@@ -498,7 +546,13 @@ export function Almacenes() {
                           <td className="text-ink/60 px-5 py-3 font-mono text-xs">{a.codigo}</td>
                           <td className="text-ink/85 px-3 py-3 font-medium" style={{ paddingLeft: `${0.75 + nivel * 1.25}rem` }}>
                             {nivel ? <span className="text-ink/40 mr-1">↳</span> : null}
+                            {esContainer(a.tipo) ? '🚢 ' : ''}
                             {a.nombre}
+                            {esContainer(a.tipo) ? (
+                              <Chip tone="warning" className="ml-2">
+                                No suma al $ general
+                              </Chip>
+                            ) : null}
                             {a.recibe_compras ? (
                               <Chip tone="royal" className="ml-2">
                                 Recibe compras
@@ -651,6 +705,12 @@ export function Almacenes() {
               // «En camino» lo lleva el sistema y la base no deja crearlo.
               opciones={TIPOS_ALMACEN.filter((t) => t.valor !== 'TRANSITO')}
             />
+            {edicion.tipo === 'CONTAINER' ? (
+              <div className="border-warning/40 bg-warning-soft text-ink/80 rounded-card border px-3.5 py-2.5 text-xs sm:col-span-2">
+                🚢 <strong>Container:</strong> lleva su propio inventario (entradas, salidas, traslados y conteos), pero{' '}
+                <strong>NO suma al valor $ del inventario general</strong>.
+              </div>
+            ) : null}
             {/* SUBALMACENES DE MGG (11/11/2026): una sección, un estante o una
                 pila dentro de otro almacén. La base impide las vueltas. */}
             <Select

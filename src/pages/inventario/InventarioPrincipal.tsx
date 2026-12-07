@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from 'react'
-import { Link, useNavigate, useSearchParams } from 'react-router'
+import { Link, useNavigate, useParams, useSearchParams } from 'react-router'
 import { Boxes, ChevronDown, Search } from 'lucide-react'
 import { Pestanas } from '@/components/Pestanas'
 import { PESTANAS_MATERIAL } from '@/components/pestanasDeModulos'
@@ -20,6 +20,7 @@ import {
 } from '@/lib/api/catalogo'
 import type { Articulo } from '@/lib/api/catalogo'
 import {
+  esContainer,
   useAlmacenes,
   useExistencias,
   useExistenciasTotales,
@@ -51,6 +52,13 @@ import { decorate } from './restock'
 import type { AbcClass, Decoracion, ProductoParaRestock } from './restock'
 import { useColumnasDeArticulos } from './columnasDeArticulos'
 import { ModalArticuloNuevo } from './Articulos'
+import { CrearDepositoModal } from './CrearDepositoModal'
+import {
+  iconoDeposito,
+  rutaDeposito,
+  rutaTelefonoDeposito,
+  separarDepositosYContainers,
+} from './depositos'
 import { BorrarProducto } from './principal/BorrarProducto'
 import { CategoriasConCasillas } from './principal/CategoriasConCasillas'
 import { CategoriasYMedidas } from './principal/CategoriasYMedidas'
@@ -59,6 +67,7 @@ import { ExportarInventario } from './principal/ExportarInventario'
 import { ImportarExcel } from './principal/ImportarExcel'
 import { Movimiento } from './principal/Movimiento'
 import { Mover } from './principal/Mover'
+import { ResumenInventario } from './principal/ResumenInventario'
 import { SinCosto } from './principal/SinCosto'
 import { Trazabilidad } from './principal/Trazabilidad'
 
@@ -141,6 +150,7 @@ const TONO_ABC: Record<AbcClass, 'royal' | 'info' | 'neutral'> = {
 
 export function InventarioPrincipal() {
   const navegar = useNavigate()
+  const { id: depositoParam } = useParams<{ id?: string }>()
 
   // ---------------------------------------------------------------- datos
   const articulosQ = useArticulos(false)
@@ -167,17 +177,27 @@ export function InventarioPrincipal() {
   const { puede: alcanza } = useMisPermisos()
   const { puede: puedeAccion } = useMisAcciones()
   const escribe = alcanza('INVENTARIO', 'ESCRITURA')
+  const puedeCrearDeposito = escribe || puedeAccion('INVENTARIO.GUARDAR_ALMACEN')
   const almacenista = tieneRol('ALMACEN')
 
   // -------------------------------------------------------------- filtros
   /*
     `?almacen=`, `?dueno=` y `?stock=` ponen el filtro al entrar: son los que
     traían los enlaces a la pantalla vieja de Existencias (09/11/2026), que
-    ahora redirige aquí.
+    ahora redirige aquí. Además, `/app/inventario/deposito/:id` (modelo GT)
+    abre directamente un depósito o Container independiente.
   */
   const [texto, setTexto] = useState('')
   const [cats, setCats] = useState<string[]>([])
-  const [almacenSel, setAlmacenSel] = useState(() => parametros.get('almacen') ?? '')
+  const [almacenSel, setAlmacenSel] = useState(() => depositoParam ?? parametros.get('almacen') ?? '')
+  useEffect(() => {
+    setAlmacenSel(depositoParam ?? parametros.get('almacen') ?? '')
+  }, [depositoParam, parametros])
+  const cambiarDeposito = (nuevoId: string) => {
+    setAlmacenSel(nuevoId)
+    if (nuevoId) void navegar(rutaDeposito(Number(nuevoId)))
+    else void navegar('/app/inventario')
+  }
   const [dueno, setDueno] = useState(() => parametros.get('dueno') ?? '')
   const [clase, setClase] = useState<'' | AbcClass>('')
   const [filtroStock, setFiltroStock] = useState<FiltroStock>(() => {
@@ -215,8 +235,10 @@ export function InventarioPrincipal() {
   const [alTallerSuelto, setAlTallerSuelto] = useState(false)
   const notaDeTraslado = useNotaDeTraslado()
   const [categoriasAbiertas, setCategoriasAbiertas] = useState(false)
-  // Los modales de la cabecera de MGG (fase 4).
-  const [cabecera, setCabecera] = useState<'' | 'exportar' | 'importar' | 'sinCosto' | 'deshabilitados' | 'nuevo'>('')
+  // Los modales de la cabecera (GT / MGG).
+  const [cabecera, setCabecera] = useState<
+    '' | 'exportar' | 'importar' | 'sinCosto' | 'deshabilitados' | 'nuevo' | 'resumen' | 'nuevoDeposito'
+  >('')
 
   // «Ver dónde está» usa el modal de siempre (`ModalesDeExistencias`), que pide la fila total.
   const totales = useExistenciasTotales(desgloseDe !== null)
@@ -236,10 +258,30 @@ export function InventarioPrincipal() {
     return ids
   }, [todosLosAlmacenes, existenciasQ.data])
 
+  /** IDs de todos los sitios tipo CONTAINER: no suman al valor $ del inventario general. */
+  const idsContainers = useMemo(() => {
+    const ids = new Set<number>()
+    for (const a of todosLosAlmacenes ?? []) if (esContainer(a.tipo)) ids.add(a.id)
+    for (const e of existenciasQ.data ?? []) if (esContainer(e.almacen_tipo)) ids.add(e.almacen_id)
+    return ids
+  }, [todosLosAlmacenes, existenciasQ.data])
+
   const almacenesUsables = useMemo(
     () => (almacenes ?? []).filter((a) => !FUERA.includes(a.tipo)),
     [almacenes],
   )
+
+  const { depositos: depositosGenerales, containers: listaContainers } = useMemo(
+    () => separarDepositosYContainers(almacenesUsables),
+    [almacenesUsables],
+  )
+
+  const almacenActual = useMemo(
+    () => (almacenSel ? (todosLosAlmacenes ?? almacenesUsables).find((a) => String(a.id) === almacenSel) ?? null : null),
+    [almacenSel, todosLosAlmacenes, almacenesUsables],
+  )
+  const enGeneral = !almacenSel
+  const enContainer = !!almacenActual && esContainer(almacenActual.tipo)
 
   const nombreDeDueno = (codigo?: string | null) =>
     (propietarios ?? []).find((d) => d.codigo === codigo)?.nombre ?? codigo ?? undefined
@@ -261,6 +303,9 @@ export function InventarioPrincipal() {
         tocaCombustible.add(e.articulo_id)
         continue
       }
+      // En Inventario General los CONTAINER no suman ni entran al valor $ general.
+      // Cuando se abre un Container concreto (`almacenSel`), se ven solo sus filas.
+      if (!almacenSel && idsContainers.has(e.almacen_id)) continue
       const lista = filasPorArticulo.get(e.articulo_id) ?? []
       lista.push(e)
       filasPorArticulo.set(e.articulo_id, lista)
@@ -361,7 +406,7 @@ export function InventarioPrincipal() {
       })
     }
     return decorate(base)
-  }, [articulosQ.data, existenciasQ.data, idsFuera, almacenSel, dueno])
+  }, [articulosQ.data, existenciasQ.data, idsFuera, idsContainers, almacenSel, dueno])
 
   const filtrados = useMemo(() => {
     const q = texto.trim().toLowerCase()
@@ -421,13 +466,18 @@ export function InventarioPrincipal() {
     }),
     [productosScope],
   )
-  const movHoy = (movimientosHoy.data ?? []).filter((m) => !idsFuera.has(m.almacen_id)).length
+  const movHoy = (movimientosHoy.data ?? []).filter((m) => {
+    if (idsFuera.has(m.almacen_id)) return false
+    if (almacenSel) return String(m.almacen_id) === almacenSel
+    return !idsContainers.has(m.almacen_id)
+  }).length
   const sinCosto = productosScope.filter((p) => p.sinValorar > 0).length
   const deshabilitados = (articulosQ.data ?? []).filter((a) => !a.activo && a.inventariable).length
   const recepciones = porRecibir.data?.length ?? 0
 
-  const nombreAlmacenSel = almacenesUsables.find((a) => String(a.id) === almacenSel)?.nombre
-  const stockLabel = `Stock en ${nombreAlmacenSel ?? 'todos los almacenes'}${
+  const nombreAlmacenSel = almacenActual?.nombre
+  const iconoActual = almacenActual ? iconoDeposito(almacenActual.nombre, almacenActual.tipo) : '📦'
+  const stockLabel = `Stock en ${nombreAlmacenSel ?? 'inventario general'}${
     dueno ? ` · de ${nombreDeDueno(dueno)}` : ''
   }`
 
@@ -547,29 +597,128 @@ export function InventarioPrincipal() {
 
   return (
     <>
-      {/* ------------------------------------------------ cabecera de MGG */}
+      {/* ------------------------------------------------ cabecera estilo GT */}
       <div className="border-hairline mb-6 border-b pt-6 pb-5">
-        <h1 className="text-ink/90 text-2xl font-semibold tracking-tight">⬢ Inventario</h1>
+        <div className="flex flex-wrap items-center gap-2.5">
+          <h1 className="text-ink/90 text-2xl font-semibold tracking-tight">
+            {enGeneral ? '📦 Inventario General' : `${iconoActual} ${almacenActual?.nombre ?? 'Depósito'}`}
+          </h1>
+          {enContainer ? <Chip tone="warning">CONTAINER · No suma al valor $ general</Chip> : null}
+        </div>
         <p className="text-ink/55 mt-1 text-base">
-          Catálogo de productos.{' '}
+          {enGeneral ? (
+            <>
+              Catálogo de productos del <strong>Inventario General</strong>
+              {listaContainers.length > 0 ? ' (excluye Containers del valor $)' : ''}.{' '}
+            </>
+          ) : enContainer ? (
+            <>
+              Catálogo del Container <strong>{almacenActual?.nombre}</strong>: depósito independiente con su propio
+              stock y trazabilidad. <strong>No suma al valor $ del inventario general.</strong>{' '}
+            </>
+          ) : (
+            <>
+              Catálogo de <strong>{almacenActual?.nombre}</strong>: depósito independiente con su propio stock, kardex y
+              reportes.{' '}
+            </>
+          )}
           <span className="text-ink/40">Política ABC · A 120% · B 100% · C 80% del stock mínimo</span>
         </p>
 
+        {/* Barra de Depósitos y Containers estilo Golden Touch */}
         <div className="mt-4 flex flex-wrap items-center gap-2">
-          <Link
-            to="/app/inventario/almacen"
-            title="Inventario y Almacenes con botones grandes para el teléfono: producto nuevo, entrada, salida, traslado y WhatsApp"
-          >
-            <Button variant="ghost" size="sm">📱 Vista teléfono</Button>
-          </Link>
-          {/* La cola de recepciones vive en «Solicitudes de pedido» desde la
-              fase 5b de compras: el botón lleva allí, no la duplica. */}
-          <Link to="/app/solicitudes-pedido?pestana=recepciones" title="Órdenes de compra por recibir">
-            <Button variant="ghost" size="sm">
-              Recepciones
-              {recepciones > 0 ? <Chip tone="warning">{recepciones}</Chip> : null}
-            </Button>
-          </Link>
+          {enGeneral ? (
+            <>
+              <Button size="sm" variant="primary" onClick={() => cambiarDeposito('')}>
+                📦 Inventario general
+              </Button>
+              <Link
+                to={rutaTelefonoDeposito()}
+                title="Inventario y Depósitos con botones grandes para el teléfono: producto nuevo, entrada, salida, traslado y WhatsApp"
+              >
+                <Button variant="ghost" size="sm">📱 Vista teléfono</Button>
+              </Link>
+              <Link to="/app/solicitudes-pedido?pestana=recepciones" title="Órdenes de compra por recibir">
+                <Button variant="ghost" size="sm">
+                  Recepciones
+                  {recepciones > 0 ? <Chip tone="warning">{recepciones}</Chip> : null}
+                </Button>
+              </Link>
+              {depositosGenerales.map((a) => (
+                <Link key={a.id} to={rutaDeposito(a.id)} title={`Depósito: ${a.nombre}`}>
+                  <Button variant="ghost" size="sm">
+                    {iconoDeposito(a.nombre, a.tipo)} {a.nombre}
+                  </Button>
+                </Link>
+              ))}
+              {listaContainers.map((a) => (
+                <Link
+                  key={a.id}
+                  to={rutaDeposito(a.id)}
+                  title={`Container: ${a.nombre} (no suma al valor $ del inventario general)`}
+                >
+                  <Button
+                    variant="outline"
+                    size="sm"
+                    className="border-warning/60 text-warning hover:bg-warning-soft"
+                  >
+                    🚢 {a.nombre}
+                  </Button>
+                </Link>
+              ))}
+              {puedeCrearDeposito ? (
+                <Button
+                  size="sm"
+                  onClick={() => setCabecera('nuevoDeposito')}
+                  title="Crear un nuevo depósito o Container independiente"
+                >
+                  ➕ Crear depósito
+                </Button>
+              ) : null}
+            </>
+          ) : (
+            <>
+              <Button variant="ghost" size="sm" onClick={() => cambiarDeposito('')}>
+                ← Inventario general
+              </Button>
+              <Link
+                to={rutaTelefonoDeposito(almacenActual?.id)}
+                title={`Vista de teléfono de ${almacenActual?.nombre ?? 'este depósito'}`}
+              >
+                <Button variant="ghost" size="sm">📱 Vista teléfono</Button>
+              </Link>
+              {depositosGenerales
+                .filter((a) => String(a.id) !== almacenSel)
+                .map((a) => (
+                  <Link key={a.id} to={rutaDeposito(a.id)} title={`Ir a ${a.nombre}`}>
+                    <Button variant="ghost" size="sm">
+                      {iconoDeposito(a.nombre, a.tipo)} {a.nombre}
+                    </Button>
+                  </Link>
+                ))}
+              {listaContainers
+                .filter((a) => String(a.id) !== almacenSel)
+                .map((a) => (
+                  <Link
+                    key={a.id}
+                    to={rutaDeposito(a.id)}
+                    title={`Ir a Container ${a.nombre} (no suma al valor $ general)`}
+                  >
+                    <Button
+                      variant="outline"
+                      size="sm"
+                      className="border-warning/60 text-warning hover:bg-warning-soft"
+                    >
+                      🚢 {a.nombre}
+                    </Button>
+                  </Link>
+                ))}
+            </>
+          )}
+        </div>
+
+        {/* Barra de acciones operativas */}
+        <div className="mt-2.5 flex flex-wrap items-center gap-2">
           {/*
             LO QUE HACÍA LA CABECERA DE LA PANTALLA VIEJA DE EXISTENCIAS
             (09/11/2026). Esa pantalla se retiró y sus botones viven aquí, con
@@ -603,7 +752,7 @@ export function InventarioPrincipal() {
               <Button
                 variant="ghost"
                 size="sm"
-                title="Trasladar material de un almacén a otro, con su nota de traslado"
+                title="Trasladar material entre depósitos o containers, con su nota de traslado"
                 onClick={() => setTrasladando(true)}
               >
                 ⇄ Trasladar
@@ -655,6 +804,14 @@ export function InventarioPrincipal() {
               ↑ Importar Excel
             </Button>
           ) : null}
+          <Button
+            variant="ghost"
+            size="sm"
+            title="Resumen: valor del inventario general (sin containers), containers aparte, salidas y traslados"
+            onClick={() => setCabecera('resumen')}
+          >
+            📊 Resumen
+          </Button>
           {/* Solo aparece si hay algo pendiente, como en MGG. Aquí «sin costo»
               es lo que entró «sin valorar» y sigue en un almacén. */}
           {sinCosto > 0 ? (
@@ -684,7 +841,7 @@ export function InventarioPrincipal() {
             // 09/11/2026: la ventana se abre aquí mismo. Antes llevaba al
             // Catálogo y, al cerrar, quedaba en el módulo viejo.
             <Button size="sm" className="sm:ml-auto" onClick={() => setCabecera('nuevo')}>
-              + Nuevo producto
+              + Nuevo producto{almacenActual ? ` (${almacenActual.nombre})` : ''}
             </Button>
           ) : null}
         </div>
@@ -699,12 +856,25 @@ export function InventarioPrincipal() {
         <>
           {/* --------------------------------------------------- KPIs */}
           <div className="mb-4 grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
-            <Kpi icono="⬢" label="Productos activos" valor={enteros(kpis.total)} pie="SKUs en catálogo" />
             <Kpi
-              icono="$"
-              label="Valor del inventario"
+              icono="⬢"
+              label="Productos activos"
+              valor={enteros(kpis.total)}
+              pie={enGeneral ? 'SKUs en inventario general' : `SKUs en ${almacenActual?.nombre ?? 'este depósito'}`}
+            />
+            <Kpi
+              icono={enContainer ? '🚢' : '$'}
+              label={enContainer ? 'Valor en este Container' : 'Valor del inventario'}
               valor={veValor ? dolares(kpis.valor) : '—'}
-              pie={veValor ? 'stock × precio' : 'Sin permiso para ver el valor'}
+              pie={
+                !veValor
+                  ? 'Sin permiso para ver el valor'
+                  : enContainer
+                    ? 'Referencial · NO suma al valor $ general'
+                    : enGeneral && listaContainers.length > 0
+                      ? `stock × precio · excluye ${listaContainers.length} container${listaContainers.length === 1 ? '' : 's'}`
+                      : 'stock × precio'
+              }
             />
             <Kpi
               icono="⚠"
@@ -713,7 +883,6 @@ export function InventarioPrincipal() {
               pie={kpis.criticos > 0 ? 'requieren atención' : 'todo en orden'}
               alerta={kpis.criticos > 0}
             />
-            {/* MGG pone aquí «🔥 En fundición»; aquí no hay fundición. */}
             <Kpi
               icono="↕"
               label="Movimientos de hoy"
@@ -754,14 +923,18 @@ export function InventarioPrincipal() {
                 onCambio={setCats}
               />
               <SelectBuscable
-                label="Almacén"
-                vacio="Todos los almacenes"
+                label="Depósito / Container"
+                vacio="Inventario general (sin containers)"
                 valor={almacenSel}
-                onCambio={setAlmacenSel}
+                onCambio={cambiarDeposito}
                 opciones={almacenesUsables.map((a) => ({
                   valor: String(a.id),
-                  etiqueta: `${a.nombre}${a.tipo === 'TALLER' ? ' · taller' : ''}`,
-                  detalle: detalleDeDueno(a.propietario, nombreDeDueno(a.propietario)),
+                  etiqueta: `${iconoDeposito(a.nombre, a.tipo)} ${a.nombre}${
+                    esContainer(a.tipo) ? ' · Container' : a.tipo === 'TALLER' ? ' · taller' : ''
+                  }`,
+                  detalle: esContainer(a.tipo)
+                    ? 'No suma al valor $ general'
+                    : detalleDeDueno(a.propietario, nombreDeDueno(a.propietario)),
                 }))}
               />
               {/* Propio de La Cantera: MGG no tiene dueños. Solo si hay más
@@ -1086,6 +1259,19 @@ export function InventarioPrincipal() {
       ) : null}
       {cabecera === 'importar' ? <ImportarExcel onCerrar={() => setCabecera('')} /> : null}
       {cabecera === 'nuevo' ? <ModalArticuloNuevo onCerrar={() => setCabecera('')} /> : null}
+      {cabecera === 'resumen' ? (
+        <ResumenInventario onCerrar={() => setCabecera('')} onVerProducto={verFicha} />
+      ) : null}
+      {cabecera === 'nuevoDeposito' ? (
+        <CrearDepositoModal
+          abierto
+          existentes={todosLosAlmacenes ?? almacenesUsables}
+          onCerrar={() => setCabecera('')}
+          onCreado={(id) => {
+            cambiarDeposito(String(id))
+          }}
+        />
+      ) : null}
       {cabecera === 'sinCosto' ? <SinCosto onCerrar={() => setCabecera('')} /> : null}
       {cabecera === 'deshabilitados' ? (
         <Deshabilitados onCerrar={() => setCabecera('')} onVerProducto={verFicha} />

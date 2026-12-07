@@ -66,6 +66,9 @@ export function ExportarInventario({
   const renglones = useMemo<RenglonExportado[]>(() => {
     const filasPor = new Map<number, Existencia[]>()
     for (const e of (existenciasQ.data ?? []).filter(filaUsable)) {
+      // Al exportar el inventario general (sin elegir un sitio puntual), los
+      // CONTAINER quedan fuera para no sumarse al valor $ del inventario general.
+      if (!almacen && e.almacen_tipo === 'CONTAINER') continue
       const l = filasPor.get(e.articulo_id) ?? []
       l.push(e)
       filasPor.set(e.articulo_id, l)

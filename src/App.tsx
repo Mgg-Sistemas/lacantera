@@ -840,6 +840,8 @@ export default function App() {
               {/* La ficha de un camión. Vivía en Despachos hasta el 16/09/2026. */}
               <Route path="maquinaria/camiones/:id" element={<FichaCamion />} />
               <Route path="inventario/articulos/:id" element={<FichaArticulo />} />
+              {/* Depósitos y Containers independientes (modelo GT). */}
+              <Route path="inventario/deposito/:id" element={<InventarioPrincipal />} />
               <Route path="nomina/personal/nuevo" element={<FormularioTrabajador />} />
               <Route path="nomina/personal/:id/editar" element={<FormularioTrabajador />} />
               <Route path="nomina/personal/:id" element={<FichaTrabajador />} />

@@ -15,7 +15,7 @@ import { estadisticasDeAlmacen, useMovimientosDeAlmacen } from '@/lib/api/almace
 import type { EstadisticaDeProducto } from '@/lib/api/almacenesValor'
 import { useArticulos, useMisRoles } from '@/lib/api/catalogo'
 import type { Articulo } from '@/lib/api/catalogo'
-import { usePropietarios } from '@/lib/api/inventario'
+import { esContainer, usePropietarios } from '@/lib/api/inventario'
 import type { Almacen, Existencia } from '@/lib/api/inventario'
 import { useEmpresa } from '@/lib/api/empresa'
 import { useMisAcciones, useMisPermisos } from '@/lib/api/usuarios'
@@ -241,12 +241,17 @@ export function DetalleAlmacen({
       {/* ---------------------------------------------------- cabecera */}
       <div className="mb-4 flex flex-wrap items-center gap-x-3 gap-y-2">
         <Button variant="ghost" size="sm" onClick={onVolver}>
-          ← Volver a almacenes
+          ← Volver a depósitos
         </Button>
-        <h2 className="text-ink/90 text-xl font-semibold tracking-tight">▣ {almacen.nombre}</h2>
+        <h2 className="text-ink/90 text-xl font-semibold tracking-tight">
+          {esContainer(almacen.tipo) ? '🚢' : '▣'} {almacen.nombre}
+        </h2>
+        {esContainer(almacen.tipo) ? (
+          <Chip tone="warning">Container · No suma al valor $ general</Chip>
+        ) : null}
         <DeQuienEs propietario={almacen.propietario} />
         <span className="text-ink/55 font-mono text-sm">
-          {veValor ? `${dolares(valor)} · ` : ''}
+          {veValor ? `${dolares(valor)}${esContainer(almacen.tipo) ? ' (ref.)' : ''} · ` : ''}
           {productos(conExistencia.length)}
         </span>
         <div className="flex w-full flex-wrap gap-2 sm:ml-auto sm:w-auto">

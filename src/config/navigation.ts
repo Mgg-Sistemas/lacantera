@@ -347,7 +347,8 @@ export const CLAVES_DE_BUSQUEDA: Record<string, string> = {
   '/app/ventas/precios': 'tarifa lista precio',
   '/app/ventas/registros-de-pagos': 'banco deposito transferencia referencia cotejo conciliar pago caja',
   '/app/inventario':
-    'existencias stock cuanto hay disponible sacar salida merma consumo motivo razon contar conteo ajuste acta entrada saldo inicial',
+    'existencias stock cuanto hay disponible sacar salida merma consumo motivo razon contar conteo ajuste acta entrada saldo inicial deposito depositos container containers',
+  '/app/inventario/almacenes': 'almacen almacenes deposito depositos container containers patio taller sitio',
   '/app/inventario/articulos': 'catalogo repuesto insumo herramienta epp material',
   '/app/organigrama': 'organizacion estructura jerarquia cargos quien depende de quien departamentos arbol',
   '/app/salidas': 'historial salidas traslados que se entrego a quien almacenista grupo consulta',
@@ -637,9 +638,9 @@ export const navigation: NavSection[] = [
           dirección sigue viva (la lupa la encuentra en PANTALLAS_SIN_ENTRADA).
         */
         children: [
-          // 08/11/2026: ya no es el Tablero, es la pantalla de inventario de MGG.
+          // 08/11/2026: pantalla principal de inventario (modelo GT + Containers).
           { label: 'Inventario', to: '/app/inventario' },
-          { label: 'Almacenes y talleres', to: '/app/inventario/almacenes' },
+          { label: 'Depósitos y containers', to: '/app/inventario/almacenes' },
           // El almacén general revisa cada solicitud de pedido antes de Compras.
           { label: 'Solicitudes de pedido', to: '/app/solicitudes-pedido' },
         ],

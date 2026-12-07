@@ -244,3 +244,23 @@ export function valoresPorAlmacen(existencias: Existencia[]): Map<number, ValorD
   }
   return out
 }
+
+/** Suma el valor $ solo de depósitos generales (excluye CONTAINER, que no suma al inventario general). */
+export function valorGeneralDeAlmacenes(
+  almacenes: Array<{ id: number; tipo: string; activo: boolean }>,
+  valores: Map<number, ValorDeAlmacen>,
+): number {
+  return almacenes
+    .filter((a) => a.activo && a.tipo !== 'CONTAINER' && !FUERA_DE_VALORES.includes(a.tipo))
+    .reduce((s, a) => s + (valores.get(a.id) ?? VALOR_VACIO).valor, 0)
+}
+
+/** Suma el valor referencial $ de los containers (siempre separado del inventario general). */
+export function valorContainersDeAlmacenes(
+  almacenes: Array<{ id: number; tipo: string; activo: boolean }>,
+  valores: Map<number, ValorDeAlmacen>,
+): number {
+  return almacenes
+    .filter((a) => a.activo && a.tipo === 'CONTAINER')
+    .reduce((s, a) => s + (valores.get(a.id) ?? VALOR_VACIO).valor, 0)
+}
