@@ -20,7 +20,6 @@ import {
   useNoLeidos,
   usePedidos,
   usePermisosPedidos,
-  usePorRecibir,
   useSolicitudesEnRevision,
   type EstadoOrden,
   type Orden,
@@ -121,7 +120,7 @@ import { hoyVenezuela } from '@/shared/lib/rangosFecha'
 */
 
 // «🔧 Servicio Directo» y «📋 OC por lote» se quitaron el 08/11/2026 por pedido de la dueña.
-type Scope = 'pedidos' | 'almacen_revision' | 'almacen_recepciones' | 'oc' | 'compra_directa' | 'servicio'
+type Scope = 'pedidos' | 'almacen_revision' | 'oc' | 'compra_directa' | 'servicio'
 type ViewMode = 'kanban' | 'lista'
 
 const VIEW_KEY = 'pedidos.vista'
@@ -199,11 +198,8 @@ function Pagina({ permisos, pedidos }: { permisos: PermisosPedidos; pedidos: Ret
   const { puede: puedeModulo } = useMisPermisos()
   const [searchParams, setSearchParams] = useSearchParams()
   const veAlmacenRevision = Boolean(permisos.revisa_almacen || puedeModulo('INVENTARIO', 'LECTURA'))
-  const veAlmacenRecepciones = Boolean(permisos.recibe_almacen || puedeModulo('INVENTARIO', 'LECTURA'))
   const enRevQ = useSolicitudesEnRevision()
-  const porRecibirQ = usePorRecibir()
   const enRevCount = (enRevQ.data ?? []).length
-  const porRecibirCount = (porRecibirQ.data ?? []).length
 
   const pestanasVisibles = useMemo<Array<{ scope: Scope; label: string; title: string }>>(
     () => [
@@ -221,30 +217,19 @@ function Pagina({ permisos, pedidos }: { permisos: PermisosPedidos; pedidos: Ret
             },
           ]
         : []),
-      ...(veAlmacenRecepciones
-        ? [
-            {
-              scope: 'almacen_recepciones' as const,
-              label: `📥 Recepciones Almacén${porRecibirCount > 0 ? ` (${porRecibirCount})` : ''}`,
-              title: 'Recepción física en almacén de órdenes aprobadas',
-            },
-          ]
-        : []),
       ...(!soloSolicitud ? PESTANAS.filter((p) => p.scope !== 'pedidos') : []),
     ],
-    [soloSolicitud, veAlmacenRevision, veAlmacenRecepciones, enRevCount, porRecibirCount],
+    [soloSolicitud, veAlmacenRevision, enRevCount],
   )
 
   const [scope, setScope] = useState<Scope>(() => {
     const s = searchParams.get('scope')
     if (s === 'almacen_revision' && veAlmacenRevision) return 'almacen_revision'
-    if (s === 'almacen_recepciones' && veAlmacenRecepciones) return 'almacen_recepciones'
-    if (searchParams.get('pestana') === 'recepciones' && veAlmacenRecepciones) return 'almacen_recepciones'
     return soloSolicitud
       ? 'pedidos'
       : leer(
           SCOPE_KEY,
-          ['pedidos', 'almacen_revision', 'almacen_recepciones', 'oc', 'compra_directa', 'servicio'] as const,
+          ['pedidos', 'almacen_revision', 'oc', 'compra_directa', 'servicio'] as const,
           'pedidos',
         )
   })
@@ -365,19 +350,16 @@ function Pagina({ permisos, pedidos }: { permisos: PermisosPedidos; pedidos: Ret
       ? columnas.filter((c) => c.key === filterEstado)
       : columnas
 
-  // ?scope=… lleva a una pestaña (MGG: oc|pedidos|compra_directa|almacen_revision|almacen_recepciones…).
+  // ?scope=… lleva a una pestaña (MGG: oc|pedidos|compra_directa|almacen_revision…).
   useEffect(() => {
     const s = searchParams.get('scope')
-    const pestanaLegacy = searchParams.get('pestana')
-    const destino = s || (pestanaLegacy === 'recepciones' ? 'almacen_recepciones' : null)
-    if (!destino) return
+    if (!s) return
     const next = new URLSearchParams(searchParams)
     next.delete('scope')
-    next.delete('pestana')
     setSearchParams(next, { replace: true })
-    if (pestanasVisibles.some((p) => p.scope === destino)) {
-      setScope(destino as Scope)
-      guardar(SCOPE_KEY, destino)
+    if (pestanasVisibles.some((p) => p.scope === s)) {
+      setScope(s as Scope)
+      guardar(SCOPE_KEY, s)
     }
   }, [searchParams, setSearchParams, pestanasVisibles])
   useEffect(() => {
@@ -421,34 +403,30 @@ function Pagina({ permisos, pedidos }: { permisos: PermisosPedidos; pedidos: Ret
   const titulo =
     scope === 'almacen_revision'
       ? 'Solicitudes · Revisión de Almacén'
-      : scope === 'almacen_recepciones'
-        ? 'Solicitudes · Recepciones de Almacén'
-        : soloSolicitud
-          ? 'Solicitudes de Pedido'
-          : scope === 'oc'
-            ? 'Órdenes de Compra'
-            : scope === 'compra_directa'
-              ? 'Compra Directa'
-              : scope === 'servicio'
-                ? 'Servicios'
-                : 'Solicitudes de Pedido'
+      : soloSolicitud
+        ? 'Solicitudes de Pedido'
+        : scope === 'oc'
+          ? 'Órdenes de Compra'
+          : scope === 'compra_directa'
+            ? 'Compra Directa'
+            : scope === 'servicio'
+              ? 'Servicios'
+              : 'Solicitudes de Pedido'
 
   const hint =
     scope === 'almacen_revision'
       ? 'El almacén confirma qué tiene en existencia antes de que Compras emita cotizaciones.'
-      : scope === 'almacen_recepciones'
-        ? 'Órdenes aprobadas o pagadas pendientes de ingreso físico al almacén.'
-        : soloSolicitud
-          ? 'Crea tus solicitudes de pedido y sigue en qué fase van. Compras se encarga del resto.'
-          : scope === 'oc'
-            ? 'Seguimiento del ciclo de compras: emisión de OC, recepción y finalización del pedido.'
-            : scope === 'compra_directa'
-              ? 'Compras sin proveedor. En proceso → Finalizada: al finalizar, el material entra al inventario.'
-              : isAdmin
-                ? 'Todo el flujo en un solo lugar: solicitudes, revisión en almacén y aprobación antes de emitir OC.'
-                : 'Crea solicitudes de pedido. Almacén revisa existencias y gerencia aprueba antes de emitir OC.'
+      : soloSolicitud
+        ? 'Crea tus solicitudes de pedido y sigue en qué fase van. Compras se encarga del resto.'
+        : scope === 'oc'
+          ? 'Seguimiento del ciclo de compras: emisión de OC, recepción y finalización del pedido.'
+          : scope === 'compra_directa'
+            ? 'Compras sin proveedor. En proceso → Finalizada: al finalizar, el material entra al inventario.'
+            : isAdmin
+              ? 'Todo el flujo en un solo lugar: solicitudes, revisión en almacén y aprobación antes de emitir OC.'
+              : 'Crea solicitudes de pedido. Almacén revisa existencias y gerencia aprueba antes de emitir OC.'
 
-  const enVistaAlmacen = scope === 'almacen_revision' || scope === 'almacen_recepciones'
+  const enVistaAlmacen = scope === 'almacen_revision'
 
   return (
     <div>
@@ -558,8 +536,6 @@ function Pagina({ permisos, pedidos }: { permisos: PermisosPedidos; pedidos: Ret
 
       {scope === 'almacen_revision' ? (
         <SolicitudesAlmacenPage embebido vistaInicial="pendientes" />
-      ) : scope === 'almacen_recepciones' ? (
-        <SolicitudesAlmacenPage embebido vistaInicial="recepciones" />
       ) : scope === 'compra_directa' ? (
         /* Decisión de la dueña: la compra directa sigue siendo la de La Cantera. */
         <Card className="max-w-xl">

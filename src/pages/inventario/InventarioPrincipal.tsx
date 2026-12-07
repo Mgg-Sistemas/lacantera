@@ -795,7 +795,7 @@ export function InventarioPrincipal() {
               </>
             ) : null}
             {recepciones > 0 ? (
-              <Link to="/app/pedidos?scope=almacen_recepciones" title="Órdenes de compra por recibir en almacén">
+              <Link to="/app/inventario/recepciones" title="Órdenes de compra por recibir en almacén">
                 <Button variant="outline" size="sm">
                   Recepciones <Chip tone="warning">{recepciones}</Chip>
                 </Button>
@@ -843,7 +843,7 @@ export function InventarioPrincipal() {
                   <MenuAccion
                     onClick={() => {
                       cerrar()
-                      void navegar('/app/pedidos?scope=almacen_recepciones')
+                      void navegar('/app/inventario/recepciones')
                     }}
                   >
                     <span>Recepciones por recibir</span>
@@ -852,7 +852,7 @@ export function InventarioPrincipal() {
                   <MenuAccion
                     onClick={() => {
                       cerrar()
-                      void navegar('/app/pedidos?scope=almacen_recepciones&historico=1')
+                      void navegar('/app/inventario/recepciones?historico=1')
                     }}
                   >
                     Histórico de recepciones

@@ -644,6 +644,7 @@ export const navigation: NavSection[] = [
           // 08/11/2026: ya no es el Tablero, es la pantalla de inventario de MGG.
           { label: 'Inventario general', to: '/app/inventario' },
           { label: 'Almacenes y sitios', to: '/app/inventario/almacenes' },
+          { label: 'Recepciones', to: '/app/inventario/recepciones' },
         ],
       },
       {

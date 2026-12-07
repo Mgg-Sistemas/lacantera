@@ -139,8 +139,12 @@ export function SolicitudesAlmacenPage({
     <div>
       {!embebido ? (
         <PageHeader
-          title="Solicitudes de Pedido · Revisión y Recepciones"
-          description="El almacén general confirma qué tiene de cada solicitud antes de que llegue a Compras, y recibe la mercancía de las órdenes de compra."
+          title={vistaInicial === 'recepciones' ? 'Recepciones en Almacén' : 'Solicitudes de Pedido · Revisión y Recepciones'}
+          description={
+            vistaInicial === 'recepciones'
+              ? 'Órdenes de compra aprobadas o pagadas listas para ingresar físicamente al almacén, e histórico de recepciones.'
+              : 'El almacén general confirma qué tiene de cada solicitud antes de que llegue a Compras, y recibe la mercancía de las órdenes de compra.'
+          }
           actions={
             !soloTelefono && puedeAccion(ACCION_TELEFONO_SOLICITUDES) ? (
               <Link to="/app/solicitudes-pedido/telefono">
