@@ -1,6 +1,12 @@
 import { logoComoImagen } from '@/lib/ficha/logo'
 import type { ArchivoArmado } from '@/lib/ficha/armado'
 import {
+  FILA_ALTERNA,
+  GRIS,
+  MARCA,
+  ROTULO,
+  TINTA,
+  encajar,
   etiquetaValor,
   fechaCorta,
   fechaLarga,
@@ -10,6 +16,8 @@ import {
   seccion,
   tabla,
   tituloDocumento,
+  type Bordes,
+  type Celda,
   type Columna,
   type EmpresaPapel,
 } from '@/lib/ficha/papel'
@@ -329,5 +337,157 @@ export async function armarInformeAuditoriaUsuario(d: {
   return {
     blob: doc.output('blob'),
     nombre: `auditoria-${d.usuario.usuario}-${d.desde}-a-${d.hasta}.pdf`,
+  }
+}
+
+export async function armarReporteDinamicoAuditoriaPdf(d: {
+  titulo: string
+  desde: string
+  hasta: string
+  agrupacionLabel: string
+  criterio?: string
+  resumenPares: Array<[string, string]>
+  columnas: Array<{ titulo: string; ancho: number; alDerecha?: boolean }>
+  filas: string[][]
+  totales?: string[]
+  apaisado?: boolean
+  empresa: EmpresaPapel
+  emitidoPor: string
+  momento: Date
+  nombreArchivo: string
+}): Promise<ArchivoArmado> {
+  const { jsPDF } = await import('jspdf')
+  const logo = await logoComoImagen()
+  const apaisado = Boolean(d.apaisado)
+  const doc = new jsPDF({
+    unit: 'mm',
+    format: 'a4',
+    orientation: apaisado ? 'landscape' : 'portrait',
+    compress: true,
+  })
+
+  const anchoHoja = apaisado ? 297 : 210
+  const altoHoja = apaisado ? 210 : 297
+  const margen = apaisado ? 15 : 22
+  const bordes: Bordes = {
+    izq: margen,
+    der: anchoHoja - margen,
+    pie: altoHoja - (apaisado ? 10 : 18),
+  }
+  const arriba = apaisado ? 15 : 22
+  const abajo = bordes.pie - 10
+  const util = bordes.der - bordes.izq
+
+  let y = membrete(doc, logo, {
+    empresa: d.empresa,
+    datos: [
+      ['Período', `${fechaCorta(d.desde)} al ${fechaCorta(d.hasta)}`],
+      ['Dimensión', d.agrupacionLabel],
+      ['Emitido', fechaLarga(d.momento)],
+    ],
+    bordes,
+    desde: arriba,
+  })
+
+  y = tituloDocumento(doc, y, d.titulo, ROTULO, bordes)
+
+  if (d.resumenPares.length > 0) {
+    doc.setFont('helvetica', 'normal').setFontSize(8.5).setTextColor(TINTA)
+    const texto = d.resumenPares.map(([k, v]) => `${k}: ${v}`).join('   ·   ')
+    const lineas = doc.splitTextToSize(texto, util) as string[]
+    doc.text(lineas, bordes.izq, y, { lineHeightFactor: 1.4 })
+    y += lineas.length * 4.2 + 2
+  }
+
+  if (d.criterio) {
+    doc.setFont('helvetica', 'italic').setFontSize(7.5).setTextColor(GRIS)
+    const lineas = doc.splitTextToSize(d.criterio, util) as string[]
+    doc.text(lineas, bordes.izq, y, { lineHeightFactor: 1.35 })
+    y += lineas.length * 3.6 + 3
+  }
+
+  // Tabla con anchos proporcionales al ancho útil (vertical o apaisado)
+  const cols = d.columnas.length > 0 ? d.columnas : [{ titulo: 'Elemento', ancho: 1 }]
+  const peso = cols.reduce((acc, c) => acc + c.ancho, 0) || 1
+  const anchos = cols.map((c) => (c.ancho / peso) * util)
+  const ALTO_FILA = 6.2
+  const ALTO_RENGLON = 3.2
+  let fila = y
+
+  const medir = (textos: string[], base: number, estilo: 'bold' | 'normal'): Celda[] =>
+    cols.map((_, j) =>
+      encajar(doc, textos[j] ?? '', Math.max(4, anchos[j] - 3), base, estilo),
+    )
+  const altoDe = (celdas: Celda[]) =>
+    ALTO_FILA +
+    (Math.max(1, ...celdas.map((c) => c.lineas.length)) - 1) * ALTO_RENGLON
+
+  const pintar = (celdas: Celda[], alto: number, estilo: 'bold' | 'normal') => {
+    let x = bordes.izq + 1.5
+    cols.forEach((c, j) => {
+      doc.setFont('helvetica', estilo).setFontSize(celdas[j].talla)
+      doc.text(celdas[j].lineas, c.alDerecha ? x + anchos[j] - 3 : x, fila + 4.2, {
+        align: c.alDerecha ? 'right' : 'left',
+        lineHeightFactor: 1.3,
+      })
+      x += anchos[j]
+    })
+    fila += alto
+  }
+
+  const cabecera = () => {
+    const celdas = medir(
+      cols.map((c) => c.titulo.toUpperCase()),
+      7,
+      'bold',
+    )
+    const alto = altoDe(celdas)
+    doc.setFillColor(MARCA)
+    doc.rect(bordes.izq, fila, util, alto, 'F')
+    doc.setTextColor('#FFFFFF')
+    pintar(celdas, alto, 'bold')
+  }
+
+  cabecera()
+
+  d.filas.forEach((textos, i) => {
+    const celdas = medir(textos, 7.5, 'normal')
+    const alto = altoDe(celdas)
+    if (fila + alto > abajo) {
+      doc.addPage()
+      fila = arriba
+      cabecera()
+    }
+    if (i % 2 === 1) {
+      doc.setFillColor(FILA_ALTERNA)
+      doc.rect(bordes.izq, fila, util, alto, 'F')
+    }
+    doc.setTextColor(TINTA)
+    pintar(celdas, alto, 'normal')
+  })
+
+  if (d.totales && d.filas.length > 0) {
+    const celdas = medir(d.totales, 7.5, 'bold')
+    const alto = altoDe(celdas)
+    if (fila + alto > abajo) {
+      doc.addPage()
+      fila = arriba
+    }
+    doc.setFillColor(FILA_ALTERNA)
+    doc.rect(bordes.izq, fila, util, alto, 'F')
+    doc.setTextColor(TINTA)
+    pintar(celdas, alto, 'bold')
+  }
+
+  pieDePagina(
+    doc,
+    `Auditoría del sistema · ${d.titulo} · ${d.emitidoPor} · ${fechaLarga(d.momento)}`,
+    bordes,
+  )
+  doc.setProperties({ title: d.titulo })
+
+  return {
+    blob: doc.output('blob'),
+    nombre: d.nombreArchivo,
   }
 }

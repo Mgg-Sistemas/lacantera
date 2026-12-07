@@ -34,6 +34,7 @@ import {
   LineaActividadTierra,
   type PuntoGrafica,
 } from '@/components/auditoria/GraficasAuditoria'
+import { ExportarAuditoriaModal } from '@/components/auditoria/ExportarAuditoriaModal'
 import { ModalInterpretacion } from '@/components/auditoria/ModalInterpretacion'
 import { ModalUsuarioAuditoria } from '@/components/auditoria/ModalUsuarioAuditoria'
 import {
@@ -68,10 +69,7 @@ import { empresaDelPapel, useEmpresa } from '@/lib/api/empresa'
 import { usePresencia } from '@/lib/api/usuarios'
 import { useSesion } from '@/lib/sesion'
 import type { ArchivoArmado } from '@/lib/ficha/armado'
-import {
-  armarInformeAuditoriaGeneral,
-  armarInformeAuditoriaUsuario,
-} from '@/lib/ficha/auditoriaPdf'
+import { armarInformeAuditoriaUsuario } from '@/lib/ficha/auditoriaPdf'
 import { fechaHora, hace } from '@/lib/formato'
 import { cn } from '@/lib/cn'
 
@@ -147,6 +145,7 @@ export function Auditoria() {
   const [archivoPdf, setArchivoPdf] = useState<ArchivoArmado | null>(null)
   const [tituloPdf, setTituloPdf] = useState('Reporte de Auditoría')
   const [armandoPdf, setArmandoPdf] = useState(false)
+  const [exportadorAbierto, setExportadorAbierto] = useState(false)
   const [copiando, setCopiando] = useState<'csv' | 'json' | null>(null)
   const [avisoExport, setAvisoExport] = useState<string | null>(null)
 
@@ -309,25 +308,6 @@ export function Auditoria() {
     }
   }
 
-  const abrirPdfGeneral = async () => {
-    setArmandoPdf(true)
-    try {
-      const pdf = await armarInformeAuditoriaGeneral({
-        desde: desdePeriodo || hoy,
-        hasta: hastaPeriodo || hoy,
-        granularidad,
-        analitica,
-        empresa: empresaDelPapel(empresa),
-        emitidoPor: miNombre || miUsuario || 'Administración',
-        momento: new Date(),
-      })
-      setTituloPdf('Reporte de Auditoría y Sesiones')
-      setArchivoPdf(pdf)
-    } finally {
-      setArmandoPdf(false)
-    }
-  }
-
   const abrirPdfUsuario = async (u: ResumenUsuarioAuditoria) => {
     setArmandoPdf(true)
     try {
@@ -445,10 +425,9 @@ export function Auditoria() {
               variant="primary"
               size="sm"
               icon={<FileText className="size-4" />}
-              disabled={armandoPdf || periodoQuery.isLoading}
-              onClick={() => void abrirPdfGeneral()}
+              onClick={() => setExportadorAbierto(true)}
             >
-              {armandoPdf ? 'Generando PDF…' : 'Vista previa PDF'}
+              Reporte PDF
             </Button>
           </div>
         }
@@ -1495,6 +1474,20 @@ export function Auditoria() {
         titulo={tituloPdf}
         descripcion={`Período ${desdePeriodo} al ${hastaPeriodo}`}
       />
+
+      {/* Constructor dinámico de reporte PDF / Excel / CSV (similar a GT) */}
+      {exportadorAbierto ? (
+        <ExportarAuditoriaModal
+          abierto
+          onCerrar={() => setExportadorAbierto(false)}
+          desdeInicial={desdePeriodo || hoy}
+          hastaInicial={hastaPeriodo || hoy}
+          usuarioInicial={filtros.usuario_id}
+          moduloInicial={filtros.modulo}
+          operacionInicial={filtros.operacion}
+          incluirSistemaInicial={Boolean(filtros.incluirSistema)}
+        />
+      ) : null}
     </div>
   )
 }
