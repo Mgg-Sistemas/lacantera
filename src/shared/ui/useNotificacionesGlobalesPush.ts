@@ -16,7 +16,13 @@ import { useMiPerfil, useMisPermisos } from '@/lib/api/usuarios';
 import { useSesion } from '@/lib/sesion';
 import { fuePushEmitidoLocalmente } from '@/shared/lib/notify';
 import { playNotificationSound } from '@/shared/lib/sound';
-import { configurarPermisosPush, emitirWebPush, isPushHabilitado, type ModuloNotifKey } from '@/shared/lib/webpush';
+import {
+  configurarPermisosPush,
+  emitirWebPush,
+  isPushHabilitado,
+  sincronizarSuscripcionPushExistente,
+  type ModuloNotifKey,
+} from '@/shared/lib/webpush';
 import { useRecordatorioJornada } from '@/shared/ui/RecordatorioJornada';
 import { crearRepoSupabase } from '@/modules/administracion/admin.repository';
 import {
@@ -34,7 +40,7 @@ function mapearModuloNotif(modulo: string): ModuloNotifKey | undefined {
   if (m === 'retenciones') return 'retenciones';
   if (m === 'administracion') return 'administracion';
   if (m === 'tesoreria') return 'tesoreria';
-  if (m === 'inventario' || m === 'almacen') return 'inventario';
+  if (m === 'inventario' || m === 'almacen' || m === 'salidas') return 'inventario';
   if (m === 'maquinaria' || m === 'flota') return 'maquinaria';
   if (m === 'combustible') return 'combustible';
   if (m === 'cocina' || m === 'alimentacion') return 'cocina';
@@ -72,6 +78,9 @@ export function useNotificacionesGlobalesPush(): void {
 
   useEffect(() => {
     configurarPermisosPush(session && resuelto ? (modulo) => puede(modulo, 'LECTURA') : null);
+    if (session && resuelto) {
+      void sincronizarSuscripcionPushExistente();
+    }
     return () => configurarPermisosPush(null);
   }, [session, resuelto, puede]);
 
@@ -131,11 +140,13 @@ export function useNotificacionesGlobalesPush(): void {
     if (nuevas.length === 0) return;
 
     let huboCambio = false;
+    let huboAvisoNuevoExterno = false;
     for (const n of nuevas) {
       emitidos.add(String(n.id));
       huboCambio = true;
 
       if (fuePushEmitidoLocalmente(n.titulo)) continue;
+      huboAvisoNuevoExterno = true;
 
       if (isPushHabilitado()) {
         void emitirWebPush({
@@ -151,6 +162,8 @@ export function useNotificacionesGlobalesPush(): void {
 
     if (huboCambio) {
       guardarIdsPushEmitidos(emitidos);
+    }
+    if (huboAvisoNuevoExterno) {
       try {
         playNotificationSound();
       } catch {

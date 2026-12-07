@@ -11,6 +11,28 @@ export { normalizarRutaPush } from './rutaPush';
 
 const VAPID_PUBLIC = (import.meta.env.VITE_VAPID_PUBLIC_KEY ?? '').trim();
 const SW_URL = '/sw.js';
+const EVENTO_PUSH_CAMBIADO = 'lacantera:push-cambiado';
+
+function notificarCambioPush(): void {
+  if (typeof window === 'undefined') return;
+  window.dispatchEvent(new CustomEvent(EVENTO_PUSH_CAMBIADO));
+}
+
+/** Suscribe un callback cuando cambia el estado global o por módulo del push. */
+export function suscribirCambioPush(listener: () => void): () => void {
+  if (typeof window === 'undefined') return () => undefined;
+  const alStorage = (e: StorageEvent) => {
+    if (e.key === STORAGE_KEY_PUSH_HABILITADO || e.key === STORAGE_KEY_MODULOS_NOTIF) {
+      listener();
+    }
+  };
+  window.addEventListener(EVENTO_PUSH_CAMBIADO, listener);
+  window.addEventListener('storage', alStorage);
+  return () => {
+    window.removeEventListener(EVENTO_PUSH_CAMBIADO, listener);
+    window.removeEventListener('storage', alStorage);
+  };
+}
 
 /** ¿El navegador soporta service worker + push + notificaciones? */
 export function soportaPush(): boolean {
@@ -33,13 +55,36 @@ let registro: Promise<ServiceWorkerRegistration | null> | null = null;
 export function registrarServiceWorkerPush(): Promise<ServiceWorkerRegistration | null> {
   if (typeof navigator === 'undefined' || !('serviceWorker' in navigator)) return Promise.resolve(null);
   if (!registro) {
-    registro = navigator.serviceWorker.register(SW_URL).catch((e) => {
-      console.warn('No se pudo registrar el service worker de push:', e);
-      registro = null;
-      return null;
-    });
+    registro = navigator.serviceWorker
+      .register(SW_URL, { scope: '/', updateViaCache: 'none' })
+      .then((reg) => {
+        void reg.update().catch(() => { /* sin red */ });
+        return reg;
+      })
+      .catch((e) => {
+        console.warn('No se pudo registrar el service worker de push:', e);
+        registro = null;
+        return null;
+      });
   }
   return registro;
+}
+
+async function obtenerRegistroSwListo(): Promise<ServiceWorkerRegistration | null> {
+  if (typeof navigator === 'undefined' || !('serviceWorker' in navigator)) return null;
+  const existente =
+    (await navigator.serviceWorker.getRegistration('/')) ||
+    (await navigator.serviceWorker.getRegistration(SW_URL)) ||
+    (await registrarServiceWorkerPush());
+  if (!existente) return null;
+  if (existente.active) return existente;
+  const listo = await Promise.race<ServiceWorkerRegistration | null>([
+    navigator.serviceWorker.ready.catch(() => existente),
+    new Promise<ServiceWorkerRegistration>((resolve) => {
+      window.setTimeout(() => resolve(existente), 2500);
+    }),
+  ]);
+  return listo ?? existente;
 }
 
 function urlB64ToUint8Array(base64: string): Uint8Array<ArrayBuffer> {
@@ -155,6 +200,7 @@ export function setModuloNotifActivo(key: ModuloNotifKey, activo: boolean): Reco
       localStorage.setItem(STORAGE_KEY_MODULOS_NOTIF, JSON.stringify(actuales));
     } catch { /* ignore */ }
   }
+  notificarCambioPush();
   return actuales;
 }
 
@@ -169,6 +215,7 @@ export function setTodosModulosNotif(activo: boolean): Record<ModuloNotifKey, bo
       localStorage.setItem(STORAGE_KEY_MODULOS_NOTIF, JSON.stringify(todos));
     } catch { /* ignore */ }
   }
+  notificarCambioPush();
   return todos;
 }
 
@@ -208,13 +255,17 @@ export async function emitirWebPush(opciones: OpcionesWebPush): Promise<boolean>
       };
 
       if ('serviceWorker' in navigator) {
-        const reg = (await navigator.serviceWorker.getRegistration(SW_URL)) || (await registrarServiceWorkerPush());
-        if (reg && 'showNotification' in reg) {
-          await reg.showNotification(opciones.titulo, notificationOptions);
-          if (opciones.vibrar !== false && 'vibrate' in navigator && typeof navigator.vibrate === 'function') {
-            try { navigator.vibrate([200, 100, 200]); } catch { /* ignore */ }
+        try {
+          const reg = await obtenerRegistroSwListo();
+          if (reg?.active && 'showNotification' in reg) {
+            await reg.showNotification(opciones.titulo, notificationOptions);
+            if (opciones.vibrar !== false && 'vibrate' in navigator && typeof navigator.vibrate === 'function') {
+              try { navigator.vibrate([200, 100, 200]); } catch { /* ignore */ }
+            }
+            return true;
           }
-          return true;
+        } catch (swErr) {
+          console.warn('Fallo en showNotification del SW, se usa notificación directa:', swErr);
         }
       }
 
@@ -252,14 +303,15 @@ export async function activarNotificaciones(): Promise<ResultadoActivar> {
   if (!soportaPush()) return { ok: false, motivo: 'Este navegador no soporta notificaciones push.' };
   const permiso = await Notification.requestPermission();
   if (permiso !== 'granted') return { ok: false, motivo: 'No se concedió el permiso de notificaciones en el navegador.' };
-  const reg = await registrarServiceWorkerPush();
-  if (!reg) return { ok: false, motivo: 'No se pudo registrar el service worker.' };
+  const reg = await obtenerRegistroSwListo();
+  if (!reg) return { ok: false, motivo: 'No se pudo registrar ni activar el service worker.' };
 
   if (typeof window !== 'undefined') {
     localStorage.setItem(STORAGE_KEY_PUSH_HABILITADO, '1');
   }
+  notificarCambioPush();
 
-  if (VAPID_PUBLIC) {
+  if (VAPID_PUBLIC && reg.active) {
     try {
       const previa = await reg.pushManager.getSubscription();
       const sub = previa ?? await reg.pushManager.subscribe({
@@ -272,6 +324,79 @@ export async function activarNotificaciones(): Promise<ResultadoActivar> {
     }
   }
   return { ok: true };
+}
+
+/** Si ya hay permiso y clave VAPID, sincroniza de forma idempotente la suscripción en Supabase. */
+export async function sincronizarSuscripcionPushExistente(): Promise<void> {
+  if (!VAPID_PUBLIC || !isPushHabilitado()) return;
+  try {
+    const reg = await obtenerRegistroSwListo();
+    if (!reg?.active) return;
+    const previa = await reg.pushManager.getSubscription();
+    const sub = previa ?? await reg.pushManager.subscribe({
+      userVisibleOnly: true,
+      applicationServerKey: urlB64ToUint8Array(VAPID_PUBLIC),
+    });
+    await guardarSuscripcion(sub);
+  } catch {
+    /* best-effort */
+  }
+}
+
+export interface EstadoPushDispositivo {
+  soportado: boolean;
+  permiso: NotificationPermission | 'no-soportado';
+  pushHabilitado: boolean;
+  swRegistrado: boolean;
+  swActivo: boolean;
+  vapidConfigurado: boolean;
+  suscripcionRemota: boolean;
+}
+
+/** Inspecciona el estado técnico del SW, permiso y suscripción VAPID del dispositivo. */
+export async function estadoPushDispositivo(): Promise<EstadoPushDispositivo> {
+  const soportado = soportaPush();
+  const permiso = estadoPermisoNotif();
+  const pushHabilitado = isPushHabilitado();
+  const vapidConfigurado = Boolean(VAPID_PUBLIC);
+  if (!soportado) {
+    return {
+      soportado,
+      permiso,
+      pushHabilitado,
+      swRegistrado: false,
+      swActivo: false,
+      vapidConfigurado,
+      suscripcionRemota: false,
+    };
+  }
+  try {
+    const reg =
+      (await navigator.serviceWorker.getRegistration('/')) ||
+      (await navigator.serviceWorker.getRegistration(SW_URL));
+    const swRegistrado = Boolean(reg);
+    const swActivo = Boolean(reg?.active);
+    const sub = reg ? await reg.pushManager.getSubscription() : null;
+    return {
+      soportado,
+      permiso,
+      pushHabilitado,
+      swRegistrado,
+      swActivo,
+      vapidConfigurado,
+      suscripcionRemota: Boolean(sub),
+    };
+  } catch {
+    return {
+      soportado,
+      permiso,
+      pushHabilitado,
+      swRegistrado: false,
+      swActivo: false,
+      vapidConfigurado,
+      suscripcionRemota: false,
+    };
+  }
 }
 
 /** Alterna el switch de notificaciones push guardando preferencia y gestionando permisos/suscripción */
@@ -303,7 +428,7 @@ export async function probarNotificacionPush(): Promise<ResultadoActivar> {
   }
 
   try {
-    const reg = (await navigator.serviceWorker.getRegistration(SW_URL)) || (await registrarServiceWorkerPush());
+    const reg = await obtenerRegistroSwListo();
     const titulo = '🔔 La Cantera · Notificación de prueba';
     const opciones: NotificationOptions = {
       body: 'Las notificaciones push en este dispositivo están funcionando correctamente.',
@@ -313,9 +438,16 @@ export async function probarNotificacionPush(): Promise<ResultadoActivar> {
       data: { url: normalizarRutaPush('/app/cuenta') },
     };
 
-    if (reg && 'showNotification' in reg) {
-      await reg.showNotification(titulo, opciones);
-    } else {
+    let enviada = false;
+    if (reg?.active && 'showNotification' in reg) {
+      try {
+        await reg.showNotification(titulo, opciones);
+        enviada = true;
+      } catch {
+        enviada = false;
+      }
+    }
+    if (!enviada) {
       new Notification(titulo, opciones);
     }
 
@@ -334,8 +466,11 @@ export async function desactivarNotificaciones(): Promise<void> {
   if (typeof window !== 'undefined') {
     localStorage.setItem(STORAGE_KEY_PUSH_HABILITADO, '0');
   }
+  notificarCambioPush();
   if (!soportaPush()) return;
-  const reg = await navigator.serviceWorker.getRegistration(SW_URL);
+  const reg =
+    (await navigator.serviceWorker.getRegistration('/')) ||
+    (await navigator.serviceWorker.getRegistration(SW_URL));
   const sub = await reg?.pushManager.getSubscription();
   if (sub) {
     await borrarSuscripcion(sub.endpoint);

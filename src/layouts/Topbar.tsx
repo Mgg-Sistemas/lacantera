@@ -27,7 +27,12 @@ import { useMonedasConTasa, useTasaVigente, useTasasVigentes } from '@/lib/api/t
 import type { EstadoTiempoReal } from '@/lib/tiempoReal'
 import { tasa as formatearTasa } from '@/lib/formato'
 import { usePwaInstall } from '@/shared/hooks/usePwaInstall'
-import { isPushHabilitado, soportaPush, togglePushHabilitado } from '@/shared/lib/webpush'
+import {
+  isPushHabilitado,
+  soportaPush,
+  suscribirCambioPush,
+  togglePushHabilitado,
+} from '@/shared/lib/webpush'
 import { toast } from '@/shared/ui/Toast'
 
 interface TopbarProps {
@@ -329,6 +334,10 @@ export function Topbar({
   const [menuAbierto, setMenuAbierto] = useState(false)
   const contenedorMenu = useRef<HTMLDivElement>(null)
 
+  useEffect(() => {
+    return suscribirCambioPush(() => setPushActivo(isPushHabilitado()))
+  }, [])
+
   // Cierra al pulsar fuera o con Escape. Un menú que solo cierra pulsando de
   // nuevo su botón se queda abierto tapando contenido.
   useEffect(() => {
@@ -505,7 +514,7 @@ export function Topbar({
                     setMenuAbierto(false)
                     void promptInstall()
                   }}
-                  className="text-ink/75 hover:bg-ink/6 hover:text-ink/90 flex w-full items-center gap-2.5 px-3 py-2.5 text-left text-sm transition-colors sm:hidden"
+                  className="text-ink/75 hover:bg-ink/6 hover:text-ink/90 flex w-full items-center gap-2.5 px-3 py-2.5 text-left text-sm transition-colors"
                 >
                   <Smartphone className="size-[18px]" />
                   Instalar aplicación

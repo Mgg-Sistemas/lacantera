@@ -1,21 +1,37 @@
 import { useMisPermisos } from '@/lib/api/usuarios'
-import { useState } from 'react'
-import { Bell, BellOff, BellRing, CheckCircle2, Smartphone, TriangleAlert } from 'lucide-react'
+import { useCallback, useEffect, useState } from 'react'
+import { Bell, BellOff, BellRing, CheckCircle2, Info, Smartphone, TriangleAlert } from 'lucide-react'
 import { Card, CardHeader } from '@/components/ui/Card'
 import { Button } from '@/components/ui/Button'
 import { Chip } from '@/components/ui/Chip'
 import { usePwaInstall } from '@/shared/hooks/usePwaInstall'
+import { playNotificationSound } from '@/shared/lib/sound'
 import {
   modulosNotifDisponibles,
   estadoPermisoNotif,
+  estadoPushDispositivo,
   getModulosNotifActivos,
   isPushHabilitado,
   probarNotificacionPush,
   setModuloNotifActivo,
   soportaPush,
+  suscribirCambioPush,
   togglePushHabilitado,
+  type EstadoPushDispositivo,
   type ModuloNotifKey,
 } from '@/shared/lib/webpush'
+
+function detectarGuiaInstalacion(): string {
+  if (typeof navigator === 'undefined') {
+    return 'Desde el menú del navegador puedes elegir «Instalar aplicación» o «Agregar a pantalla de inicio».'
+  }
+  const ua = navigator.userAgent || ''
+  const esIos = /iPad|iPhone|iPod/i.test(ua) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1)
+  if (esIos) {
+    return 'En iPhone / iPad (Safari): toca el botón Compartir y elige «Agregar a pantalla de inicio». En iOS las alertas push solo funcionan tras instalarla en pantalla de inicio.'
+  }
+  return 'Si el botón directo no aparece, abre el menú del navegador (⋮ o ⋯) o el ícono de instalar en la barra de direcciones y elige «Instalar aplicación».'
+}
 
 /**
  * Notificaciones Push y aplicación instalable (PWA) en este dispositivo.
@@ -28,9 +44,24 @@ export function TarjetaNotificacionesPwa() {
   const [permiso, setPermiso] = useState(() => estadoPermisoNotif())
   const [pushActivo, setPushActivo] = useState(() => isPushHabilitado())
   const [modulos, setModulos] = useState(() => getModulosNotifActivos())
+  const [diagnostico, setDiagnostico] = useState<EstadoPushDispositivo | null>(null)
   const [trabajando, setTrabajando] = useState(false)
   const [aviso, setAviso] = useState('')
   const [fallo, setFallo] = useState('')
+
+  const refrescarEstado = useCallback(async () => {
+    setPermiso(estadoPermisoNotif())
+    setPushActivo(isPushHabilitado())
+    setModulos(getModulosNotifActivos())
+    setDiagnostico(await estadoPushDispositivo())
+  }, [])
+
+  useEffect(() => {
+    void refrescarEstado()
+    return suscribirCambioPush(() => {
+      void refrescarEstado()
+    })
+  }, [refrescarEstado])
 
   const alternarPush = async (habilitar: boolean) => {
     setAviso('')
@@ -38,8 +69,7 @@ export function TarjetaNotificacionesPwa() {
     setTrabajando(true)
     try {
       const res = await togglePushHabilitado(habilitar)
-      setPermiso(estadoPermisoNotif())
-      setPushActivo(isPushHabilitado())
+      await refrescarEstado()
       if (!res.ok) {
         setFallo(res.motivo ?? 'No se pudo cambiar el estado de las notificaciones.')
       } else {
@@ -60,11 +90,11 @@ export function TarjetaNotificacionesPwa() {
     setTrabajando(true)
     try {
       const res = await probarNotificacionPush()
-      setPermiso(estadoPermisoNotif())
-      setPushActivo(isPushHabilitado())
+      await refrescarEstado()
       if (!res.ok) {
         setFallo(res.motivo ?? 'No se pudo mostrar la notificación de prueba.')
       } else {
+        playNotificationSound()
         setAviso('Notificación de prueba enviada al sistema operativo.')
       }
     } finally {
@@ -121,8 +151,25 @@ export function TarjetaNotificacionesPwa() {
           <p className="mt-0.5 text-xs text-ink/55">
             {permiso === 'denied'
               ? 'Para activarlas, habilite las notificaciones para este sitio desde el candado de la barra de direcciones.'
-              : 'La configuración aplica por dispositivo y se combina con la suscripción del navegador.'}
+              : 'Recibe alertas nativas en vivo con la aplicación abierta o minimizada según tu permiso y módulos activos.'}
           </p>
+          {diagnostico ? (
+            <div className="mt-2 flex flex-wrap gap-1.5">
+              <Chip tone={diagnostico.swActivo ? 'success' : 'neutral'}>
+                SW {diagnostico.swActivo ? 'activo' : diagnostico.swRegistrado ? 'iniciando' : 'inactivo'}
+              </Chip>
+              <Chip tone={diagnostico.permiso === 'granted' ? 'success' : diagnostico.permiso === 'denied' ? 'danger' : 'neutral'}>
+                Permiso: {diagnostico.permiso === 'granted' ? 'concedido' : diagnostico.permiso === 'denied' ? 'bloqueado' : 'pendiente'}
+              </Chip>
+              {diagnostico.vapidConfigurado ? (
+                <Chip tone={diagnostico.suscripcionRemota ? 'success' : 'warning'}>
+                  {diagnostico.suscripcionRemota ? 'Push remoto suscrito' : 'Push remoto sin suscribir'}
+                </Chip>
+              ) : (
+                <Chip tone="neutral">Modo en vivo (app abierta)</Chip>
+              )}
+            </div>
+          ) : null}
         </div>
 
         <div className="flex flex-wrap gap-2">
@@ -150,6 +197,13 @@ export function TarjetaNotificacionesPwa() {
           ) : null}
         </div>
       </div>
+
+      {!isInstalled && !isInstallable ? (
+        <div className="border-hairline bg-canvas/50 text-ink/65 mt-3 flex items-start gap-2 rounded-[6px] border p-2.5 text-xs">
+          <Info className="text-ink/45 mt-0.5 size-4 shrink-0" />
+          <span>{detectarGuiaInstalacion()}</span>
+        </div>
+      ) : null}
 
       {fallo ? (
         <div className="border-danger/30 bg-danger-soft text-danger mt-3 flex items-start gap-2 rounded-[6px] border p-2.5 text-xs">

@@ -1,5 +1,12 @@
 import { afterEach, describe, expect, it } from 'vitest';
-import { configurarPermisosPush, permitePushModulo, modulosNotifDisponibles } from './webpush';
+import {
+  configurarPermisosPush,
+  estadoPushDispositivo,
+  isModuloNotifActivo,
+  modulosNotifDisponibles,
+  permitePushModulo,
+  setModuloNotifActivo,
+} from './webpush';
 
 afterEach(() => configurarPermisosPush(null));
 
@@ -25,5 +32,17 @@ describe('avisos según los permisos de La Cantera', () => {
     expect(permitePushModulo('retenciones')).toBe(true);
     configurarPermisosPush(null);
     expect(permitePushModulo('retenciones')).toBe(false);
+  });
+
+  it('permite silenciar módulos individualmente y reporta estado sin navegador', async () => {
+    setModuloNotifActivo('inventario', false);
+    expect(isModuloNotifActivo('inventario')).toBe(false);
+    setModuloNotifActivo('inventario', true);
+    expect(isModuloNotifActivo('inventario')).toBe(true);
+
+    const estado = await estadoPushDispositivo();
+    expect(estado.soportado).toBe(false);
+    expect(estado.permiso).toBe('no-soportado');
+    expect(estado.swActivo).toBe(false);
   });
 });

@@ -133,6 +133,10 @@ try {
   void import('./shared/lib/webpush')
     .then((m) => m.registrarServiceWorkerPush())
     .catch(() => { /* SW es best-effort */ })
+
+  void import('./shared/lib/sound')
+    .then((m) => m.initSound())
+    .catch(() => { /* Audio es best-effort */ })
 } catch (error) {
   if (esArchivoQueNoLlego(error) && recordarIntento()) {
     location.reload()

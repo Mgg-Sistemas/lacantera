@@ -138,6 +138,23 @@ export function CrearDepositoModal({
         ) : null}
         {guardar.error ? <ErrorDeCarga error={guardar.error} /> : null}
 
+        <div className="flex flex-wrap items-center justify-between gap-2 border-b border-hairline pb-1.5">
+          <span className="text-ink/55 text-xs font-semibold tracking-wide uppercase">
+            Tipo de sitio
+          </span>
+          {!editando ? (
+            <span
+              className="border-hairline bg-canvas text-ink/70 inline-flex items-center gap-1.5 rounded-full border px-2.5 py-0.5 text-xs select-none"
+              title="El código interno se genera automáticamente al guardar según el tipo."
+            >
+              <span className="text-ink/45">Código automático:</span>
+              <strong className="font-mono text-ink/90">
+                {(tipo || 'ALM').slice(0, 3).toUpperCase()}-…
+              </strong>
+            </span>
+          ) : null}
+        </div>
+
         <div className="grid grid-cols-2 gap-2.5">
           <button
             type="button"

@@ -8,6 +8,16 @@
 const PREF_ENABLED = 'mgg.pref.notifEnabled';
 const PREF_SOUND = 'mgg.pref.notifSound';
 const PREF_DURATION = 'mgg.pref.notifDuration';
+const CLAVE_SILENCIO_SISTEMA = 'lacantera.avisos.silencio';
+
+function estaSilenciadoSistema(): boolean {
+  if (typeof window === 'undefined') return false;
+  try {
+    return localStorage.getItem(CLAVE_SILENCIO_SISTEMA) === 'si';
+  } catch {
+    return false;
+  }
+}
 
 let ctx: AudioContext | null = null;
 let userInteracted = false;
@@ -70,6 +80,7 @@ export function setNotifPrefs(patch: Partial<{ enabled: boolean; sound: boolean;
  */
 export function playNotificationSound() {
   if (!userInteracted) return;
+  if (estaSilenciadoSistema()) return;
   const { enabled, sound } = getNotifPrefs();
   if (!enabled || !sound) return;
   doubleBeep();
@@ -81,6 +92,7 @@ export function playNotificationSound() {
  */
 export function playNotificationPattern(durationSec?: number) {
   stopNotificationPattern();
+  if (estaSilenciadoSistema()) return;
   const c = ensureCtx();
   if (!c) return;
   const { duration } = getNotifPrefs();
@@ -112,10 +124,12 @@ export function initSound() {
   if (typeof window === 'undefined') return;
   const handler = () => {
     markInteracted();
+    window.removeEventListener('pointerdown', handler);
     window.removeEventListener('click', handler);
     window.removeEventListener('keydown', handler);
     window.removeEventListener('touchstart', handler);
   };
+  window.addEventListener('pointerdown', handler);
   window.addEventListener('click', handler);
   window.addEventListener('keydown', handler);
   window.addEventListener('touchstart', handler);

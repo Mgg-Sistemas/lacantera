@@ -972,169 +972,184 @@ export function Almacenes() {
             </>
           }
         >
-          <div className="grid gap-4 sm:grid-cols-2">
-            <Input
-              solo="alfanumerico"
-              maxLength={20}
-              label="Código"
-              placeholder={edicion.id ? 'ALM-0001' : 'Se pone solo'}
-              hint={
-                edicion.id
-                  ? undefined
-                  : 'Vacío, se asigna solo: tres letras del tipo y el siguiente número.'
-              }
-              value={edicion.codigo}
-              onChange={(e) => cambiar({ codigo: e.target.value.toUpperCase() })}
-            />
-            <Input
-              maxLength={120}
-              label="Nombre"
-              value={edicion.nombre}
-              onChange={(e) => cambiar({ nombre: e.target.value })}
-            />
-            <SelectBuscable
-              label="Tipo"
-              valor={edicion.tipo}
-              onCambio={(v) => cambiar({ tipo: v })}
-              // «En camino» lo lleva el sistema y la base no deja crearlo.
-              opciones={TIPOS_ALMACEN.filter((t) => t.valor !== 'TRANSITO').map((t) => ({
-                valor: t.valor,
-                etiqueta: t.etiqueta,
-              }))}
-            />
-            <SelectBuscable
-              label="Es sección de"
-              vacio="Ninguno: es un almacén principal"
-              hint="Para un subalmacén: la sección, el estante o la pila dentro de otro."
-              valor={edicion.padre_id}
-              onCambio={(v) => cambiar({ padre_id: v })}
-              opciones={(data ?? [])
-                .filter((x) => x.id !== edicion.id && x.activo && x.tipo !== 'TRANSITO')
-                .map((x) => ({ valor: String(x.id), etiqueta: x.nombre }))}
-            />
-            <SelectBuscable
-              label="Dueño del material"
-              valor={edicion.propietario}
-              onCambio={(v) => cambiar({ propietario: v })}
-              hint={
-                edicion.id
-                  ? 'Solo se puede cambiar cuando el almacén no tiene stock.'
-                  : 'Elige «Gobernación» para mantener su inventario y reportes totalmente independientes.'
-              }
-              opciones={(propietarios ?? []).map((d) => ({
-                valor: d.codigo,
-                nombre: d.nombre,
-                detalle: d.es_la_casa ? 'Inventario propio de La Cantera' : 'Inventario independiente de terceros',
-              }))}
-            />
-            {esAjeno(edicion.propietario) || edicion.tipo === 'CONTAINER' ? (
-              <div className="border-hairline bg-canvas text-ink/75 rounded-card border px-3.5 py-2.5 text-xs sm:col-span-2">
-                {esAjeno(edicion.propietario) ? (
-                  <>
-                    <strong>Sitio de terceros:</strong> todo lo que entre o salga de este almacén pertenecerá al dueño seleccionado y se mantendrá separado del inventario propio y balance de La Cantera.
-                  </>
-                ) : (
-                  <>
-                    <strong>Container independiente:</strong> lleva sus propias entradas, salidas, conteos y reportes sin sumarse al valor general.
-                  </>
-                )}
+          <div className="space-y-5">
+            {/* 1 · Identificación y tipo */}
+            <section className="space-y-3.5">
+              <div className="flex flex-wrap items-center justify-between gap-2 border-b border-hairline pb-1.5">
+                <span className="text-ink/55 text-xs font-semibold tracking-wide uppercase">
+                  1 · Identificación y tipo
+                </span>
+                {!edicion.id ? (
+                  <span
+                    className="border-hairline bg-canvas text-ink/70 inline-flex items-center gap-1.5 rounded-full border px-2.5 py-0.5 text-xs select-none"
+                    title="El código se genera automáticamente al guardar según el tipo de sitio."
+                  >
+                    <span className="text-ink/45">Código automático:</span>
+                    <strong className="font-mono text-ink/90">
+                      {(edicion.tipo || 'ALM').slice(0, 3).toUpperCase()}-…
+                    </strong>
+                  </span>
+                ) : null}
               </div>
-            ) : null}
-            {/*
-              QUIÉN RESPONDE POR ESTE SITIO.
 
-              Christopher: «se nos solicita que un empleado pueda ser responsable
-              de algún área, como almacén(es), es decir, un empleado puede tener
-              a su cargo uno o más almacenes».
+              <div className="grid gap-4 sm:grid-cols-2">
+                {edicion.id ? (
+                  <Input
+                    solo="alfanumerico"
+                    maxLength={20}
+                    label="Código *"
+                    placeholder="ALM-0001"
+                    value={edicion.codigo}
+                    onChange={(e) => cambiar({ codigo: e.target.value.toUpperCase() })}
+                  />
+                ) : null}
+                <div className={!edicion.id ? 'sm:col-span-2' : undefined}>
+                  <Input
+                    maxLength={120}
+                    label="Nombre del sitio *"
+                    placeholder="Ej. Almacén General, Container Gobernación…"
+                    value={edicion.nombre}
+                    onChange={(e) => cambiar({ nombre: e.target.value })}
+                  />
+                </div>
+                <SelectBuscable
+                  label="Tipo de sitio"
+                  valor={edicion.tipo}
+                  onCambio={(v) => cambiar({ tipo: v })}
+                  opciones={TIPOS_ALMACEN.filter((t) => t.valor !== 'TRANSITO').map((t) => ({
+                    valor: t.valor,
+                    etiqueta: t.etiqueta,
+                  }))}
+                />
+                <SelectBuscable
+                  label="Es sección de"
+                  vacio="Ninguno: es un almacén principal"
+                  hint="Para un subalmacén: la sección, el estante o la pila dentro de otro."
+                  valor={edicion.padre_id}
+                  onCambio={(v) => cambiar({ padre_id: v })}
+                  opciones={(data ?? [])
+                    .filter((x) => x.id !== edicion.id && x.activo && x.tipo !== 'TRANSITO')
+                    .map((x) => ({ valor: String(x.id), etiqueta: x.nombre }))}
+                />
+              </div>
+            </section>
 
-              Por eso el cargo se elige AQUÍ, en el almacén, y no como una lista
-              de almacenes en la ficha del empleado. Puesto en el almacén, que la
-              misma persona lleve tres sale gratis —se elige tres veces— y cada
-              sitio conserva una sola respuesta a «¿a quién le pregunto?». Al
-              revés habría hecho falta una tabla intermedia para lo mismo.
+            {/* 2 · Propiedad y responsable */}
+            <section className="space-y-3.5 border-t border-hairline pt-4">
+              <span className="text-ink/55 block text-xs font-semibold tracking-wide uppercase">
+                2 · Propiedad y responsable
+              </span>
+              <div className="grid gap-4 sm:grid-cols-2">
+                <SelectBuscable
+                  label="Dueño del material"
+                  valor={edicion.propietario}
+                  onCambio={(v) => cambiar({ propietario: v })}
+                  hint={
+                    edicion.id
+                      ? 'Solo se puede cambiar cuando el almacén no tiene stock.'
+                      : 'Elige «Gobernación» para mantener su inventario y reportes totalmente independientes.'
+                  }
+                  opciones={(propietarios ?? []).map((d) => ({
+                    valor: d.codigo,
+                    nombre: d.nombre,
+                    detalle: d.es_la_casa ? 'Inventario propio de La Cantera' : 'Inventario independiente de terceros',
+                  }))}
+                />
+                <SelectBuscable
+                  label="Responsable"
+                  vacio="Sin asignar"
+                  valor={edicion.responsable_id}
+                  onCambio={(v) => cambiar({ responsable_id: v })}
+                  hint="Una misma persona puede llevar varios almacenes."
+                  opciones={(empleados ?? []).map((e) => ({
+                    valor: String(e.id),
+                    codigo: e.ficha,
+                    nombre: `${e.nombres} ${e.apellidos}`,
+                    detalle: e.cargo,
+                  }))}
+                />
+                {esAjeno(edicion.propietario) || edicion.tipo === 'CONTAINER' ? (
+                  <div className="border-hairline bg-canvas text-ink/75 rounded-card border px-3.5 py-2.5 text-xs sm:col-span-2">
+                    {esAjeno(edicion.propietario) ? (
+                      <>
+                        <strong>Sitio de terceros:</strong> todo lo que entre o salga de este almacén pertenecerá al dueño seleccionado y se mantendrá separado del inventario propio y balance de La Cantera.
+                      </>
+                    ) : (
+                      <>
+                        <strong>Container independiente:</strong> lleva sus propias entradas, salidas, conteos y reportes sin sumarse al valor general.
+                      </>
+                    )}
+                  </div>
+                ) : null}
+              </div>
+            </section>
 
-              Se puede dejar en nadie. Un almacén sin encargado es un hecho —pasa
-              cuando alguien se va— y obligar a rellenarlo solo consigue que se
-              ponga a cualquiera para poder guardar.
-            */}
-            <SelectBuscable
-              label="Responsable"
-              vacio="Sin asignar"
-              valor={edicion.responsable_id}
-              onCambio={(v) => cambiar({ responsable_id: v })}
-              hint="Una misma persona puede llevar varios almacenes: se la elige en cada uno."
-              opciones={(empleados ?? []).map((e) => ({
-                valor: String(e.id),
-                codigo: e.ficha,
-                nombre: `${e.nombres} ${e.apellidos}`,
-                detalle: e.cargo,
-              }))}
-            />
-            <Input
-              maxLength={200}
-              label="Ubicación"
-              placeholder="Al lado de la planta"
-              value={edicion.ubicacion}
-              onChange={(e) => cambiar({ ubicacion: e.target.value })}
-            />
+            {/* 3 · Ubicación y configuración */}
+            <section className="space-y-3.5 border-t border-hairline pt-4">
+              <span className="text-ink/55 block text-xs font-semibold tracking-wide uppercase">
+                3 · Ubicación y opciones
+              </span>
+              <div className="grid gap-4 sm:grid-cols-2">
+                <div className={edicion.tipo !== 'COMBUSTIBLE' && edicion.tipo !== 'TALLER' ? 'sm:col-span-2' : undefined}>
+                  <Input
+                    maxLength={200}
+                    label="Ubicación física (opcional)"
+                    placeholder="Ej. Al lado de la planta principal"
+                    value={edicion.ubicacion}
+                    onChange={(e) => cambiar({ ubicacion: e.target.value })}
+                  />
+                </div>
 
-            {/*
-              LO QUE SOLO TIENE SENTIDO EN SU TIPO
+                {edicion.tipo === 'COMBUSTIBLE' ? (
+                  <Input
+                    limite={{ maxDecimales: 2, sinNegativos: true }}
+                    label="Capacidad del tanque"
+                    type="number"
+                    min="0"
+                    step="0.01"
+                    inputMode="decimal"
+                    placeholder="Litros"
+                    value={edicion.capacidad}
+                    onChange={(e) => cambiar({ capacidad: e.target.value })}
+                    hint="El saldo se muestra como «720 de 5.000»."
+                  />
+                ) : null}
 
-              Un patio no tiene tope y un almacen tampoco: la capacidad solo
-              significa algo en un tanque, y los trabajos a la vez solo en un
-              taller. Se ensena el campo cuando toca en vez de dejarlo siempre a
-              la vista pidiendo un dato que en la mayoria de los casos no existe
-              — y la base rechaza lo demas, asi que las dos rejas dicen lo mismo.
-            */}
-            {edicion.tipo === 'COMBUSTIBLE' ? (
-              <Input
-                limite={{ maxDecimales: 2, sinNegativos: true }}
-                label="Capacidad del tanque"
-                type="number"
-                min="0"
-                step="0.01"
-                inputMode="decimal"
-                placeholder="Litros"
-                value={edicion.capacidad}
-                onChange={(e) => cambiar({ capacidad: e.target.value })}
-                hint="El saldo se muestra como «720 de 5.000»."
-              />
-            ) : null}
+                {edicion.tipo === 'TALLER' ? (
+                  <Input
+                    limite={{ maxEnteros: 3, maxDecimales: 0, sinNegativos: true }}
+                    label="Trabajos simultáneos"
+                    type="number"
+                    min="1"
+                    step="1"
+                    value={edicion.trabajos_a_la_vez}
+                    onChange={(e) => cambiar({ trabajos_a_la_vez: e.target.value })}
+                    hint="Sin este dato no se indica si el taller tiene sitio."
+                  />
+                ) : null}
+              </div>
 
-            {edicion.tipo === 'TALLER' ? (
-              <Input
-                limite={{ maxEnteros: 3, maxDecimales: 0, sinNegativos: true }}
-                label="Trabajos simultáneos"
-                type="number"
-                min="1"
-                step="1"
-                value={edicion.trabajos_a_la_vez}
-                onChange={(e) => cambiar({ trabajos_a_la_vez: e.target.value })}
-                hint="Sin este dato no se indica si el taller tiene sitio."
-              />
-            ) : null}
-          </div>
-
-          <div className="mt-4 space-y-2">
-            <label className="text-ink/75 flex cursor-pointer items-center gap-2 text-sm select-none">
-              <input
-                type="checkbox"
-                className="accent-royal-600 size-4"
-                checked={edicion.recibe_compras}
-                onChange={(e) => cambiar({ recibe_compras: e.target.checked })}
-              />
-              Es el almacén propuesto al recibir una compra
-            </label>
-            <label className="text-ink/75 flex cursor-pointer items-center gap-2 text-sm select-none">
-              <input
-                type="checkbox"
-                className="accent-royal-600 size-4"
-                checked={edicion.activo}
-                onChange={(e) => cambiar({ activo: e.target.checked })}
-              />
-              Activo
-            </label>
+              <div className="space-y-2 pt-1">
+                <label className="text-ink/75 flex cursor-pointer items-center gap-2 text-sm select-none">
+                  <input
+                    type="checkbox"
+                    className="accent-royal-600 size-4"
+                    checked={edicion.recibe_compras}
+                    onChange={(e) => cambiar({ recibe_compras: e.target.checked })}
+                  />
+                  Es el almacén propuesto al recibir una compra
+                </label>
+                <label className="text-ink/75 flex cursor-pointer items-center gap-2 text-sm select-none">
+                  <input
+                    type="checkbox"
+                    className="accent-royal-600 size-4"
+                    checked={edicion.activo}
+                    onChange={(e) => cambiar({ activo: e.target.checked })}
+                  />
+                  Activo
+                </label>
+              </div>
+            </section>
           </div>
 
           {guardar.error ? <ErrorDeCarga error={guardar.error} className="mt-4" /> : null}

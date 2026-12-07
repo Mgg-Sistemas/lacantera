@@ -901,368 +901,266 @@ export function ModalArticuloNuevo({
             </>
           }
         >
-          <div className="grid gap-4 sm:grid-cols-2">
-            {/* El codigo dejo de ser obligatorio.
-                Lo pidio la lider: quien va a cargar cuarenta repuestos de una
-                caja tenia que inventarse cuarenta codigos antes de escribir el
-                primer nombre, y lo que sale de ahi son codigos inventados a las
-                prisas. Ya se nota en los que hay: junto a REP-FILTRO-A conviven
-                TAN-250-HQ, sin el prefijo de su categoria, e INS_HOJA_01 con
-                guion bajo.
-
-                Sigue pudiendose escribir: quien tiene una nomenclatura la usa.
-                Lo que cambia es que dejarlo vacio ya no es un error. */}
-            <Input
-              // Sin `solo`: hay códigos con guion bajo (INS_HOJA_01) (08/11/2026).
-              maxLength={30}
-              label="Código"
-              placeholder="Se pone solo"
-              disabled={Boolean(form.id)}
-              hint={
-                form.id
-                  ? 'No se cambia.'
-                  : 'Vacío, se asigna con el prefijo de su categoría.'
-              }
-              value={form.codigo}
-              onChange={(e) => setForm({ ...form, codigo: e.target.value.toUpperCase() })}
-            />
-            <div>
-              <Input
-                maxLength={120}
-                label="Nombre"
-                value={form.nombre}
-                onChange={(e) =>
-                  /*
-                    Al cambiar el nombre se olvida lo confirmado. Confirmar que
-                    «Disco de corte 9» no es «Disco de corte 7» no dice nada
-                    sobre el nombre que se escriba después.
-                  */
-                  setForm({ ...form, nombre: e.target.value, confirmado: false })
-                }
-              />
-              <ParecidosAEste
-                nombre={form.nombre}
-                excluir={form.id || undefined}
-                categoria={form.categoria}
-                confirmado={form.confirmado}
-                onConfirmar={(v) => setForm((f) => (f ? { ...f, confirmado: v } : f))}
-              />
-            </div>
-            <SelectBuscable
-              label="Categoría"
-              valor={form.categoria}
-              onCambio={(val) =>
-                setForm({
-                  ...form,
-                  categoria: val,
-                  inventariable: val !== 'SERVICIO',
-                  reparable: ['HERRAMIENTA', 'REPUESTO'].includes(val),
-                  modo_entrega: form.id ? form.modo_entrega : modoDe(val),
-                })
-              }
-              opciones={opcionesCategoria}
-            />
-            {/*
-              EL CODIGO NO SIGUE A LA CATEGORIA, PERO PUEDE ALCANZARLA.
-
-              Christopher: «he cambiado de categoria, pero el codigo no actualizo
-              hacia la nueva categoria». Que no la siga es deliberado —el codigo es
-              la identidad, se imprime en ordenes y guias y se escribe en el
-              estante, asi que cambiarlo dejaria esos papeles apuntando a un nombre
-              que ya no existe— pero esa razon no existe si el articulo no ha salido
-              nunca en ninguno.
-
-              Quien decide es la base, mirando: si dejo rastro rechaza y dice donde.
-              Aqui solo se ofrece cuando las tres letras del codigo ya no cuadran con
-              la categoria, que es cuando la pregunta tiene sentido.
-            */}
-            {form.id && desencaja ? (
-              <div className="border-hairline rounded-card bg-canvas border border-dashed p-3 sm:col-span-2">
-                <p className="text-ink/60 text-xs leading-relaxed">
-                  El código empieza por <span className="text-ink/85">{form.codigo.split('-')[0]}</span> y
-                  la categoría ya es otra. Se puede corregir mientras no figure en ningún papel.
-                </p>
-                <Button
-                  className="mt-2"
-                  size="sm"
-                  variant="outline"
-                  disabled={renumerar.isPending}
-                  onClick={async () => {
-                    const nuevo = await renumerar.mutateAsync(form.id!)
-                    setForm({ ...form, codigo: nuevo })
-                  }}
-                >
-                  {renumerar.isPending ? 'Renumerando…' : 'Ponerle el código que le toca'}
-                </Button>
-                {renumerar.error ? <ErrorDeCarga error={renumerar.error} className="mt-2" /> : null}
+          <div className="space-y-5">
+            {/* 1 · Identificación y medida */}
+            <section className="space-y-3.5">
+              <div className="flex flex-wrap items-center justify-between gap-2 border-b border-hairline pb-1.5">
+                <span className="text-ink/55 text-xs font-semibold tracking-wide uppercase">
+                  1 · Identificación y medida
+                </span>
+                {!form.id ? (
+                  <span
+                    className="border-hairline bg-canvas text-ink/70 inline-flex items-center gap-1.5 rounded-full border px-2.5 py-0.5 text-xs select-none"
+                    title="El código interno se genera automáticamente según la categoría seleccionada."
+                  >
+                    <span className="text-ink/45">Código automático:</span>
+                    <strong className="font-mono text-ink/90">
+                      {prefijoDeCategoria(form.categoria) ?? 'ART'}-…
+                    </strong>
+                  </span>
+                ) : (
+                  <span className="border-hairline bg-canvas text-ink/70 inline-flex items-center gap-1.5 rounded-full border px-2.5 py-0.5 text-xs select-none">
+                    <span className="text-ink/45">Código:</span>
+                    <strong className="font-mono text-ink/90">{form.codigo}</strong>
+                  </span>
+                )}
               </div>
-            ) : null}
-            <SelectBuscable
-              label="Unidad"
-              valor={form.unidad}
-              onCambio={(val) => setForm({ ...form, unidad: val })}
-              opciones={(unidades ?? []).map((u) => ({ valor: u.codigo, etiqueta: u.nombre }))}
-            />
 
-            {/*
-              CAMBIARLE LA UNIDAD A ALGO QUE YA SE MOVIÓ.
-
-              Christopher, 16/09/2026, con ARENA LAVADA delante —entró en UND y
-              salió en M3—: «sí, pero solo avisar». El movimiento guarda la
-              unidad del día que se escribió y la existencia suma cantidades sin
-              mirarla, así que a partir del cambio ese saldo mezcla dos medidas.
-
-              Avisa y deja pasar, que es lo que se pidió: a veces la unidad de
-              verdad cambió y lo que toca después es un conteo. La planilla, en
-              cambio, lo niega — y ahí sigue, porque una carga de cien filas no
-              se lee renglón a renglón.
-            */}
-            {/*
-              LO QUE SE MIDE DE DOS FORMAS.
-
-              Un metro cúbico de piedra son mil cuatrocientas y pico de
-              toneladas, y en la cantera se habla de las dos maneras según con
-              quién: el cliente pide metros, la romana pesa toneladas. Con este
-              número la pantalla enseña la equivalencia al lado de la
-              existencia; sin él se calla, que es lo que hacía —la columna
-              estaba vacía en todo el catálogo y nadie tenía dónde escribirla,
-              porque hasta el 16/09/2026 solo entraba por la planilla.
-
-              Solo aparece donde significa algo: lo que se mide en volumen o en
-              peso. Preguntarle su densidad a un par de botas es ruido.
-
-              Y desde el 16/09 por la tarde es obligatoria ahí, y dice en
-              palabras lo que significa: un «1,44» suelto no le dice a quien lo
-              escribe si puso toneladas por metro o al revés.
-            */}
-            {pideDensidad ? (
-              <div>
-                <Input
-                  limite={{ maxEnteros: 2, maxDecimales: 4, sinNegativos: true }}
-                  label="Densidad, en toneladas por metro cúbico"
-                  type="number"
-                  min="0"
-                  step="0.01"
-                  inputMode="decimal"
-                  hint={
-                    densidadEnPalabras(form.densidad_ton_m3) ??
-                    `Obligatoria: sin ella no se puede expresar en ${form.unidad === 'M3' ? 'toneladas' : 'metros cúbicos'}.`
+              <div className="grid gap-4 sm:grid-cols-2">
+                <div className="sm:col-span-2">
+                  <Input
+                    maxLength={120}
+                    label="Nombre del artículo *"
+                    placeholder="Ej. Filtro hidráulico P164378, Casco de seguridad…"
+                    value={form.nombre}
+                    onChange={(e) =>
+                      /*
+                        Al cambiar el nombre se olvida lo confirmado. Confirmar que
+                        «Disco de corte 9» no es «Disco de corte 7» no dice nada
+                        sobre el nombre que se escriba después.
+                      */
+                      setForm({ ...form, nombre: e.target.value, confirmado: false })
+                    }
+                  />
+                  <ParecidosAEste
+                    nombre={form.nombre}
+                    excluir={form.id || undefined}
+                    categoria={form.categoria}
+                    confirmado={form.confirmado}
+                    onConfirmar={(v) => setForm((f) => (f ? { ...f, confirmado: v } : f))}
+                  />
+                </div>
+                <SelectBuscable
+                  label="Categoría *"
+                  valor={form.categoria}
+                  onCambio={(val) =>
+                    setForm({
+                      ...form,
+                      categoria: val,
+                      inventariable: val !== 'SERVICIO',
+                      reparable: ['HERRAMIENTA', 'REPUESTO'].includes(val),
+                      modo_entrega: form.id ? form.modo_entrega : modoDe(val),
+                    })
                   }
-                  value={form.densidad_ton_m3}
-                  onChange={(e) => setForm({ ...form, densidad_ton_m3: e.target.value })}
+                  opciones={opcionesCategoria}
                 />
-                {articuloAbierto?.densidad_cambiada_en ? (
-                  <p className="text-ink/45 mt-1 text-xs">
-                    Se puso o cambió el {fecha(articuloAbierto.densidad_cambiada_en)}
-                    {articuloAbierto.densidad_motivo ? `: «${articuloAbierto.densidad_motivo}»` : ''}.
+                {form.id && desencaja ? (
+                  <div className="border-hairline rounded-card bg-canvas border border-dashed p-3 sm:col-span-2">
+                    <p className="text-ink/60 text-xs leading-relaxed">
+                      El código empieza por <span className="text-ink/85">{form.codigo.split('-')[0]}</span> y
+                      la categoría ya es otra. Se puede corregir mientras no figure en ningún papel.
+                    </p>
+                    <Button
+                      className="mt-2"
+                      size="sm"
+                      variant="outline"
+                      disabled={renumerar.isPending}
+                      onClick={async () => {
+                        const nuevo = await renumerar.mutateAsync(form.id!)
+                        setForm({ ...form, codigo: nuevo })
+                      }}
+                    >
+                      {renumerar.isPending ? 'Renumerando…' : 'Ponerle el código que le toca'}
+                    </Button>
+                    {renumerar.error ? <ErrorDeCarga error={renumerar.error} className="mt-2" /> : null}
+                  </div>
+                ) : null}
+                <SelectBuscable
+                  label="Unidad *"
+                  valor={form.unidad}
+                  onCambio={(val) => setForm({ ...form, unidad: val })}
+                  opciones={(unidades ?? []).map((u) => ({ valor: u.codigo, etiqueta: u.nombre }))}
+                />
+
+                {pideDensidad ? (
+                  <div>
+                    <Input
+                      limite={{ maxEnteros: 2, maxDecimales: 4, sinNegativos: true }}
+                      label="Densidad (ton/m³)"
+                      type="number"
+                      min="0"
+                      step="0.01"
+                      inputMode="decimal"
+                      hint={
+                        densidadEnPalabras(form.densidad_ton_m3) ??
+                        `Obligatoria: sin ella no se puede expresar en ${form.unidad === 'M3' ? 'toneladas' : 'metros cúbicos'}.`
+                      }
+                      value={form.densidad_ton_m3}
+                      onChange={(e) => setForm({ ...form, densidad_ton_m3: e.target.value })}
+                    />
+                    {articuloAbierto?.densidad_cambiada_en ? (
+                      <p className="text-ink/45 mt-1 text-xs">
+                        Se puso o cambió el {fecha(articuloAbierto.densidad_cambiada_en)}
+                        {articuloAbierto.densidad_motivo ? `: «${articuloAbierto.densidad_motivo}»` : ''}.
+                      </p>
+                    ) : null}
+                  </div>
+                ) : null}
+
+                {cambiaDensidad ? (
+                  <div className="sm:col-span-2">
+                    <Textarea
+                      maxLength={500}
+                      label="Motivo del cambio de densidad"
+                      rows={2}
+                      value={form.motivo_densidad}
+                      onChange={(e) => setForm({ ...form, motivo_densidad: e.target.value })}
+                      hint={`Era ${densidadLegible(densidadDeAntes ?? 0)} t/m³. Al menos diez letras.`}
+                    />
+                  </div>
+                ) : null}
+
+                {form.id && unidadDeAntes && form.unidad !== unidadDeAntes && seHaMovido ? (
+                  <p className="text-warning -mt-1 text-xs leading-relaxed sm:col-span-2">
+                    Atención: ya tiene movimientos anotados en {unidadDeAntes}. La existencia quedará sumando{' '}
+                    {unidadDeAntes} con {form.unidad}.
                   </p>
                 ) : null}
+
+                <div>
+                  <Input
+                    limite={{ maxDecimales: 4, sinNegativos: true }}
+                    label="Existencia mínima"
+                    type="number"
+                    min="0"
+                    step="0.01"
+                    hint="Cero significa que no se controla."
+                    value={form.stock_minimo}
+                    onChange={(e) => setForm({ ...form, stock_minimo: e.target.value })}
+                  />
+                  <ConversionDeCantidad
+                    cantidad={form.stock_minimo}
+                    unidad={form.unidad}
+                    densidad={form.densidad_ton_m3}
+                  />
+                </div>
               </div>
-            ) : null}
+            </section>
 
-            {cambiaDensidad ? (
-              <div className="sm:col-span-2">
-                <Textarea
-                  maxLength={500}
-                  label="Motivo"
-                  rows={2}
-                  value={form.motivo_densidad}
-                  onChange={(e) => setForm({ ...form, motivo_densidad: e.target.value })}
-                  hint={`Era ${densidadLegible(densidadDeAntes ?? 0)} t/m³. Cambiarla cambia la conversión de todo lo que se imprima desde ahora, también de papeles viejos. Queda con su nombre y la fecha; al menos diez letras.`}
-                />
-              </div>
-            ) : null}
-
-            {form.id && unidadDeAntes && form.unidad !== unidadDeAntes && seHaMovido ? (
-              <p className="text-warning -mt-2 text-xs leading-relaxed">
-                Atención: ya tiene movimientos anotados en {unidadDeAntes}. Esas cantidades seguirán
-                diciendo el número que se escribió, así que la existencia quedará sumando{' '}
-                {unidadDeAntes} con {form.unidad}.
-              </p>
-            ) : null}
-            <div>
-              <Input
-                limite={{ maxDecimales: 4, sinNegativos: true }}
-                label="Existencia mínima"
-                type="number"
-                min="0"
-                step="0.01"
-                hint="Cero significa que no se controla."
-                value={form.stock_minimo}
-                onChange={(e) => setForm({ ...form, stock_minimo: e.target.value })}
-              />
-              <ConversionDeCantidad
-                cantidad={form.stock_minimo}
-                unidad={form.unidad}
-                densidad={form.densidad_ton_m3}
-              />
-            </div>
-
-            {/*
-              CÓMO LLEGA, QUE NO ES CÓMO SE USA.
-
-              La unidad de arriba es lo que la empresa **usa**: litros, kilos,
-              metros cúbicos. En eso se lleva la existencia y en eso se
-              descuenta el consumo, y eso no cambia.
-
-              Esto de aquí es cómo **llega**: un bulto, un bidón de 20 L, una
-              paleta. Una barra de acero llega suelta y se queda en blanco —no
-              es un dato que falte, es que no lo tiene—.
-
-              Sirve para pedir y para recibir. El almacén cuenta bultos al
-              descargar el camión, y el pedido se hace en litros; sin esta
-              equivalencia escrita en algún sitio, cada quien la calcula de
-              cabeza y se piden seis veces de más.
-            */}
-            <div className="grid gap-4 sm:col-span-2 sm:grid-cols-2">
-              {/*
-                De lista y no escrito a mano. Con el campo libre el mismo envase
-                acababa como BIDON, BIDOM y BIDON DE 20, y entonces ninguna
-                consulta los junta: ni la que dice cuánto se compró en bidones,
-                ni la que busca lo que llega en paletas.
-
-                Y la medida no va aquí. «BIDON DE 20 L» sería texto libre otra
-                vez, con un desplegable delante: esto dice BIDON y cuántos
-                litros trae lo dice el campo de al lado, que es donde se puede
-                contar.
-              */}
-              <Select
-                label="Presentación"
-                vacio="Suelto, sin empaque"
-                /*
-                  Cuando el panel de abajo ya lleva las formas, estos dos campos
-                  se apagan en vez de competir con el: dos sitios que escriben lo
-                  mismo es como se pierde un cambio.
-                */
-                disabled={Boolean(laDeDefecto)}
-                hint={
-                  laDeDefecto
-                    ? 'Las formas de contarlo se llevan abajo, en «Otras formas de contarlo».'
-                    : undefined
-                }
-                value={laDeDefecto ? laDeDefecto.presentacion : form.presentacion}
-                onChange={(e) =>
-                  setForm({
-                    ...form,
-                    presentacion: e.target.value,
-                    // Al quitar la presentación se va con ella lo que traía:
-                    // «6 por nada» no significa nada, y la base lo rechaza.
-                    unidades_por_presentacion: e.target.value
-                      ? form.unidades_por_presentacion
-                      : '',
-                  })
-                }
-                opciones={(presentaciones ?? []).map((p) => ({
-                  valor: p.codigo,
-                  etiqueta: p.nombre,
-                }))}
-              />
-              <Input
-                limite={{ maxDecimales: 4, sinNegativos: true }}
-                label="Unidades por presentación"
-                type="number"
-                min="0"
-                step="0.0001"
-                inputMode="decimal"
-                disabled={Boolean(laDeDefecto) || !form.presentacion}
-                hint={
-                  laDeDefecto
-                    ? 'Se corrige abajo, en «Otras formas de contarlo».'
-                    : form.presentacion
-                      ? `Lo que trae ${unNombre(presentaciones, form.presentacion)}.`
-                      : 'Primero indique cómo llega.'
-                }
-                value={
-                  laDeDefecto
-                    ? String(Number(laDeDefecto.unidades))
-                    : form.unidades_por_presentacion
-                }
-                onChange={(e) =>
-                  setForm({ ...form, unidades_por_presentacion: e.target.value })
-                }
-              />
-            </div>
-
-            {/*
-              Y LAS DEMAS FORMAS DE CONTARLO, cuando el articulo ya existe.
-
-              Una presentacion cuelga de un articulo, y mientras el articulo no
-              existe no hay de donde colgarla. Al crear se declara la primera con
-              los dos campos de arriba; desde aqui se anaden las otras.
-            */}
-            {form.id ? (
-              <div className="sm:col-span-2">
-                {/*
-                  LA UNIDAD QUE SE LE PASA ES LA GUARDADA, NO LA DEL FORMULARIO.
-
-                  El panel escribe contra la base al pulsar «Añadir», sin esperar
-                  a que se guarde la ficha. Si arriba se acaba de cambiar la
-                  unidad de PAR a UND y no se ha guardado, el rótulo decía
-                  «Cuántas UND trae» mientras el factor quedaba almacenado contra
-                  PAR — la etiqueta prometiendo una cosa y el dato siendo otra.
-                */}
-                <OtrasPresentaciones
-                  articuloId={form.id}
-                  unidad={
-                    (data ?? []).find((a) => a.id === form.id)?.unidad ?? form.unidad
+            {/* 2 · Empaque y referencia */}
+            <section className="space-y-3.5 border-t border-hairline pt-4">
+              <span className="text-ink/55 block text-xs font-semibold tracking-wide uppercase">
+                2 · Empaque y referencia
+              </span>
+              <div className="grid gap-4 sm:grid-cols-2">
+                <Select
+                  label="Presentación"
+                  vacio="Suelto, sin empaque"
+                  disabled={Boolean(laDeDefecto)}
+                  hint={
+                    laDeDefecto
+                      ? 'Las formas de contarlo se llevan abajo, en «Otras formas de contarlo».'
+                      : !form.presentacion
+                        ? 'Se cuenta directo por unidad suelta.'
+                        : undefined
                   }
+                  value={laDeDefecto ? laDeDefecto.presentacion : form.presentacion}
+                  onChange={(e) =>
+                    setForm({
+                      ...form,
+                      presentacion: e.target.value,
+                      unidades_por_presentacion: e.target.value
+                        ? form.unidades_por_presentacion
+                        : '',
+                    })
+                  }
+                  opciones={(presentaciones ?? []).map((p) => ({
+                    valor: p.codigo,
+                    etiqueta: p.nombre,
+                  }))}
+                />
+                {laDeDefecto || form.presentacion ? (
+                  <Input
+                    limite={{ maxDecimales: 4, sinNegativos: true }}
+                    label="Unidades por presentación"
+                    type="number"
+                    min="0"
+                    step="0.0001"
+                    inputMode="decimal"
+                    disabled={Boolean(laDeDefecto)}
+                    hint={
+                      laDeDefecto
+                        ? 'Se corrige abajo, en «Otras formas de contarlo».'
+                        : `Lo que trae ${unNombre(presentaciones, form.presentacion)}.`
+                    }
+                    value={
+                      laDeDefecto
+                        ? String(Number(laDeDefecto.unidades))
+                        : form.unidades_por_presentacion
+                    }
+                    onChange={(e) =>
+                      setForm({ ...form, unidades_por_presentacion: e.target.value })
+                    }
+                  />
+                ) : null}
+
+                {form.id ? (
+                  <div className="sm:col-span-2">
+                    <OtrasPresentaciones
+                      articuloId={form.id}
+                      unidad={
+                        (data ?? []).find((a) => a.id === form.id)?.unidad ?? form.unidad
+                      }
+                    />
+                  </div>
+                ) : null}
+
+                <Input
+                  maxLength={60}
+                  label="Marca"
+                  list="marcas-usadas"
+                  placeholder="Motul, Komatsu…"
+                  hint="Se ofrecen las que ya se han usado."
+                  value={form.marca}
+                  onChange={(e) => setForm({ ...form, marca: e.target.value })}
+                />
+                <datalist id="marcas-usadas">
+                  {marcasUsadas.map((m) => (
+                    <option key={m} value={m} />
+                  ))}
+                </datalist>
+                <Input
+                  maxLength={40}
+                  label="N° de parte o serial"
+                  placeholder="Referencia del fabricante"
+                  value={form.numero_parte}
+                  onChange={(e) => setForm({ ...form, numero_parte: e.target.value })}
                 />
               </div>
-            ) : null}
+            </section>
 
-            {/*
-              LO QUE IDENTIFICA AL PRODUCTO, Y NO ESTABA EN NINGUNA PARTE.
-
-              Lo pidió Christopher: «no se está apreciando dónde ingresar la
-              marca, serial, etc.». Estaba yendo a parar a la descripción, que
-              es el cajón de lo que no tiene campo — y de ahí no se puede
-              buscar ni comparar.
-
-              La marca es libre pero ofrece las ya usadas: una lista cerrada de
-              marcas envejece mal, cada compra puede traer una nueva, pero
-              dejarla a pelo produce MOTUL, Motul y Motul S.A.
-
-              El número de parte no tiene lista posible: es distinto en cada
-              producto. Es lo que se le dice al proveedor cuando el nombre no
-              basta para que mande la pieza correcta.
-            */}
-            <div className="grid gap-4 sm:col-span-2 sm:grid-cols-2">
-              <Input
-                maxLength={60}
-                label="Marca"
-                list="marcas-usadas"
-                placeholder="Motul, Komatsu…"
-                hint="Se ofrecen las que ya se han usado."
-                value={form.marca}
-                onChange={(e) => setForm({ ...form, marca: e.target.value })}
-              />
-              <datalist id="marcas-usadas">
-                {marcasUsadas.map((m) => (
-                  <option key={m} value={m} />
-                ))}
-              </datalist>
-              <Input
-                // Sin `solo`: las referencias de fábrica llevan puntos y barras (08/11/2026).
-                maxLength={40}
-                label="N° de parte o serial"
-                placeholder="La referencia del fabricante"
-                value={form.numero_parte}
-                onChange={(e) => setForm({ ...form, numero_parte: e.target.value })}
-              />
-            </div>
-
-            {!form.id ? <CamposFichaMgg className="sm:col-span-2" valor={ficha} onCambio={setFicha} /> : null}
+            {!form.id ? <CamposFichaMgg valor={ficha} onCambio={setFicha} /> : null}
 
             {!form.id ? (
-              <div className="sm:col-span-2">
-                <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
+              <section className="bg-canvas/55 border-hairline rounded-card space-y-3 border p-3.5">
+                <div className="flex flex-wrap items-center justify-between gap-2">
                   <span className="text-ink/55 text-xs font-semibold tracking-wide uppercase">
-                    Stock inicial (1 solo paso)
+                    3 · Stock inicial (opcional · 1 solo paso)
                   </span>
                   {almacenSel ? <DeQuienEs propietario={almacenSel.propietario} /> : null}
                 </div>
                 {almacenPredef && stockIni.almacen === String(almacenPredef.id) ? (
-                  <p className="text-ink/65 mb-2 text-xs">
+                  <p className="text-ink/65 text-xs">
                     Preseleccionado por el sitio activo: <strong>{almacenPredef.nombre}</strong>. Todo lo ingresado aquí
                     pertenecerá a <strong>{detalleDeDueno(almacenPredef.propietario)}</strong>.
                   </p>
@@ -1300,14 +1198,14 @@ export function ModalArticuloNuevo({
                     label={`Costo c/u (USD)${cantIni > 0 && !sinValorEfectivo ? ' *' : ''}`}
                     type="number"
                     inputMode="decimal"
-                    disabled={stockIni.sinValor}
-                    placeholder={sinValorEfectivo ? 'Sin costo' : cantIni > 0 ? 'Obligatorio' : '0'}
+                    disabled={stockIni.sinValor || !(cantIni > 0)}
+                    placeholder={!(cantIni > 0) ? 'Indica cantidad' : sinValorEfectivo ? 'Sin costo' : 'Obligatorio'}
                     value={stockIni.sinValor ? '' : stockIni.costo}
                     onChange={(e) => setStockIni({ ...stockIni, costo: e.target.value, comprobado: false })}
                   />
                 </div>
                 {cantIni > 0 && stockIni.almacen ? (
-                  <div className="mt-2 space-y-1.5">
+                  <div className="space-y-1.5">
                     {almacenSel ? (
                       <p className="text-ink/60 text-xs">
                         Dueño asignado al ingresar:{' '}
@@ -1344,120 +1242,82 @@ export function ModalArticuloNuevo({
                     ) : null}
                   </div>
                 ) : null}
-                {avisoStock ? <p className="text-danger mt-2 text-sm">{avisoStock}</p> : null}
-              </div>
+                {avisoStock ? <p className="text-danger text-sm">{avisoStock}</p> : null}
+              </section>
             ) : null}
 
-            {/* Lo que faltaba: el formulario no decía si esto se le puede
-                entregar a alguien, y por eso Asignaciones ofrecía gasolina
-                «hasta que la devuelva». */}
-            <SelectBuscable
-              label="Modo de entrega"
-              className="sm:col-span-2"
-              hint={MODOS_ENTREGA.find((m) => m.valor === form.modo_entrega)?.ayuda}
-              valor={form.modo_entrega}
-              onCambio={(val) => setForm({ ...form, modo_entrega: val })}
-              opciones={MODOS_ENTREGA.map((m) => ({ valor: m.valor, etiqueta: m.etiqueta }))}
-            />
-          </div>
-
-          <Textarea
-            maxLength={500}
-            label="Descripción"
-            className="mt-4"
-            rows={2}
-            value={form.descripcion}
-            onChange={(e) => setForm({ ...form, descripcion: e.target.value })}
-          />
-
-          {/*
-            LAS DOS CASILLAS DICEN QUÉ PASA EN CADA POSICIÓN, Y NO CAMBIAN AL MARCARLAS.
-
-            Antes la del taller enseñaba un paréntesis que seguía a la casilla:
-            apagada, el renglón decía «Se puede mandar al taller (se gasta, no se
-            repara)», que afirma y niega en la misma línea, y se leía como la
-            definición del rótulo. Y esta no tenía ayuda: «Entra al inventario»,
-            dentro de Inventario, no distinguía nada. Lo que de verdad decide es si
-            al artículo se le cuentan existencias, y eso es lo que dice ahora —con
-            lo que deja de hacer sin ellas, leído en las pantallas y en las funciones
-            de la base—.
-          */}
-          <div className="mt-4">
-            <label className="text-ink/75 flex cursor-pointer items-center gap-2 text-sm select-none">
-              <input
-                type="checkbox"
-                className="accent-royal-600 size-4"
-                disabled={form.categoria === 'SERVICIO'}
-                checked={form.inventariable}
-                onChange={(e) => setForm({ ...form, inventariable: e.target.checked })}
+            {/* 4 · Reglas y notas */}
+            <section className="space-y-3.5 border-t border-hairline pt-4">
+              <span className="text-ink/55 block text-xs font-semibold tracking-wide uppercase">
+                {form.id ? '3 · Reglas y notas' : '4 · Reglas y notas'}
+              </span>
+              <SelectBuscable
+                label="Modo de entrega"
+                hint={MODOS_ENTREGA.find((m) => m.valor === form.modo_entrega)?.ayuda}
+                valor={form.modo_entrega}
+                onCambio={(val) => setForm({ ...form, modo_entrega: val })}
+                opciones={MODOS_ENTREGA.map((m) => ({ valor: m.valor, etiqueta: m.etiqueta }))}
               />
-              Lleva existencias
-            </label>
-            <p className="text-ink/50 mt-1 pl-6 text-xs">
-              {form.categoria === 'SERVICIO'
-                ? 'Un servicio no lleva existencias.'
-                : 'Marcada, el sistema cuenta cuánto hay en cada almacén. Sin marcar, se compra y se vende igual, pero no recibe entradas, no se traslada y no se descuenta al despachar.'}
-            </p>
-          </div>
 
-          {/*
-            Lo pidio Christopher viendo el selector del taller lleno de aceite de
-            motor y arena lavada: «no podemos mandar al taller a reparar un pote
-            de aceite, por lo tanto al crear un articulo se debe especificar si
-            es o no apto para enviar al taller».
-
-            Viene marcada sola segun la categoria porque para la mayoria la
-            respuesta es evidente, y se puede corregir: la casilla esta para el
-            caso raro, no para hacer pensar en cada alta.
-          */}
-          <div className="mt-3">
-            <label className="text-ink/75 flex cursor-pointer items-center gap-2 text-sm select-none">
-              <input
-                type="checkbox"
-                className="accent-royal-600 size-4"
-                disabled={!form.inventariable}
-                checked={form.reparable}
-                onChange={(e) => setForm({ ...form, reparable: e.target.checked })}
+              <Textarea
+                maxLength={500}
+                label="Descripción"
+                rows={2}
+                value={form.descripcion}
+                onChange={(e) => setForm({ ...form, descripcion: e.target.value })}
               />
-              Se puede mandar al taller
-            </label>
-            <p className="text-ink/50 mt-1 pl-6 text-xs">
-              Marcada, va al taller y vuelve arreglado. Sin marcar, se gasta y no se repara.
-            </p>
+
+              <div>
+                <label className="text-ink/75 flex cursor-pointer items-center gap-2 text-sm select-none">
+                  <input
+                    type="checkbox"
+                    className="accent-royal-600 size-4"
+                    disabled={form.categoria === 'SERVICIO'}
+                    checked={form.inventariable}
+                    onChange={(e) => setForm({ ...form, inventariable: e.target.checked })}
+                  />
+                  Lleva existencias
+                </label>
+                <p className="text-ink/50 mt-1 pl-6 text-xs">
+                  {form.categoria === 'SERVICIO'
+                    ? 'Un servicio no lleva existencias.'
+                    : 'Marcada, el sistema cuenta cuánto hay en cada almacén. Sin marcar, se compra y se vende igual, pero no recibe entradas, no se traslada y no se descuenta al despachar.'}
+                </p>
+              </div>
+
+              <div>
+                <label className="text-ink/75 flex cursor-pointer items-center gap-2 text-sm select-none">
+                  <input
+                    type="checkbox"
+                    className="accent-royal-600 size-4"
+                    disabled={!form.inventariable}
+                    checked={form.reparable}
+                    onChange={(e) => setForm({ ...form, reparable: e.target.checked })}
+                  />
+                  Se puede mandar al taller
+                </label>
+                <p className="text-ink/50 mt-1 pl-6 text-xs">
+                  Marcada, va al taller y vuelve arreglado. Sin marcar, se gasta y no se repara.
+                </p>
+              </div>
+
+              {form.inventariable ? (
+                <p className="border-hairline text-ink/55 rounded-lg border border-dashed px-3 py-2 text-xs leading-relaxed">
+                  <span className="text-ink/75 font-medium">Propiedad ligada al almacén.</span>{' '}
+                  {cantIni > 0 && almacenSel
+                    ? `Al guardar, la existencia inicial ingresará a nombre de ${detalleDeDueno(almacenSel.propietario)}.`
+                    : 'Al ingresar existencia en cualquier almacén o container, el stock hereda automáticamente el dueño de ese sitio.'}{' '}
+                  <Link
+                    to="/app/inventario/duenos"
+                    className="text-royal-700 dark:text-royal-300 underline underline-offset-2"
+                  >
+                    Administrar dueños
+                  </Link>
+                  .
+                </p>
+              ) : null}
+            </section>
           </div>
-
-          {/*
-            DE QUIÉN ES NO SE PREGUNTA AQUÍ, Y HAY QUE DECIRLO.
-
-            Christopher: «lo que sea de la gobernación debe de ser visiblemente
-            diferente o diferenciable de lo que pertenezca a la cantera. Así
-            mismo en la opción de darle entrada o formulario para crear el item».
-
-            En la entrada sí se decide —el almacén de destino dice de quién será
-            lo que entre— pero en el ALTA DEL ARTÍCULO no puede decidirse, y el
-            motivo es el que sostiene todo el modelo: veinte sillas pueden ser
-            ocho de la gobernación y doce compradas. Un dueño en la ficha del
-            artículo obligaría a inventar dos sillas distintas, y a partir de ahí
-            nadie podría preguntar cuántas sillas hay.
-
-            Callarlo sería peor que no tenerlo: quien viene buscando el campo se
-            va creyendo que el sistema no distingue. Así que se dice dónde está.
-          */}
-          {form.inventariable ? (
-            <p className="border-hairline text-ink/55 mt-4 rounded-lg border border-dashed px-3 py-2 text-xs leading-relaxed">
-              <span className="text-ink/75 font-medium">Propiedad ligada al almacén.</span>{' '}
-              {cantIni > 0 && almacenSel
-                ? `Al guardar, la existencia inicial ingresará a nombre de ${detalleDeDueno(almacenSel.propietario)}.`
-                : 'Al ingresar existencia en cualquier almacén o container, el stock hereda automáticamente el dueño de ese sitio.'}{' '}
-              <Link
-                to="/app/inventario/duenos"
-                className="text-royal-700 dark:text-royal-300 underline underline-offset-2"
-              >
-                Administrar dueños
-              </Link>
-              .
-            </p>
-          ) : null}
 
           {crear.error ? <ErrorDeCarga error={crear.error} className="mt-4" /> : null}
           {/* Corregir también puede fallar —un homónimo, la densidad sin motivo—

@@ -1821,7 +1821,7 @@ function MenuBarra({
       </Button>
       <div
         className={cn(
-          'border-hairline bg-surface shadow-card absolute right-0 z-40 mt-1.5 min-w-[230px] rounded-xl border p-1.5',
+          'border-hairline bg-surface shadow-card absolute left-0 z-40 mt-1.5 min-w-[230px] max-w-[calc(100vw-2rem)] rounded-xl border p-1.5',
           abierto ? 'block' : 'hidden',
         )}
       >
