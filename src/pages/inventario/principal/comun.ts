@@ -16,6 +16,10 @@ export const almacenUsable = (a: Pick<Almacen, 'tipo' | 'admite_sin_costo'>) =>
 /** Una fila de `v_existencias` que estos modales pueden enseñar. */
 export const filaUsable = (e: Pick<Existencia, 'almacen_tipo'>) => !FUERA.includes(e.almacen_tipo ?? '')
 
+/** Una fila de `v_existencias` cuyo valor $ suma al inventario general (excluye CONTAINER). */
+export const filaDeValorGeneral = (e: Pick<Existencia, 'almacen_tipo'>) =>
+  filaUsable(e) && e.almacen_tipo !== 'CONTAINER'
+
 /** Entera si es entera, con dos decimales si no. */
 export function cantidad(valor: number): string {
   return Number.isInteger(valor) ? enteros(valor) : valor.toLocaleString('es-VE', { maximumFractionDigits: 2 })

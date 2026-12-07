@@ -7,7 +7,7 @@ import { Logo } from '@/components/Logo'
 import { cn } from '@/lib/cn'
 import { useSesion } from '@/lib/sesion'
 import { useMisAcciones, useMisPermisos, useSoloTelefono } from '@/lib/api/usuarios'
-import { useAlmacenes } from '@/lib/api/inventario'
+import { esContainer, useAlmacenes } from '@/lib/api/inventario'
 import { almacenesDeInventario, enlaceInventarioActivo, rutaDeAlmacen } from '@/pages/inventario/depositos'
 import { useMisRoles } from '@/lib/api/catalogo'
 
@@ -128,7 +128,10 @@ export function Sidebar({ collapsed, mobileOpen, onCloseMobile }: SidebarProps) 
             items: seccion.items.map((item) => {
               const hijos = item.children
               if (!hijos?.some((hijo) => hijo.to === '/app/inventario')) return item
-              const enlaces = almacenesDeInventario(almacenes ?? []).map((a) => ({ label: a.nombre, to: rutaDeAlmacen(a.id) }))
+              const enlaces = almacenesDeInventario(almacenes ?? []).map((a) => ({
+                label: esContainer(a.tipo) ? `🚢 ${a.nombre}` : a.nombre,
+                to: rutaDeAlmacen(a.id),
+              }))
               return { ...item, children: hijos.flatMap((hijo) =>
                 hijo.to === '/app/inventario' ? [hijo, ...enlaces] : [hijo],
               ) }

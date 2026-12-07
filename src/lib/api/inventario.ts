@@ -102,7 +102,8 @@ export function enArbol<T extends { id: number; nombre: string; padre_id?: numbe
   de la misma regla: la base rechaza y la pantalla no propone.
 */
 export const TIPOS_ALMACEN = [
-  { valor: 'ALMACEN', etiqueta: 'Almacén' },
+  { valor: 'ALMACEN', etiqueta: 'Almacén / Depósito' },
+  { valor: 'CONTAINER', etiqueta: 'Container (no suma al $ general)' },
   { valor: 'PATIO', etiqueta: 'Patio de material' },
   { valor: 'TALLER', etiqueta: 'Taller' },
   { valor: 'COMBUSTIBLE', etiqueta: 'Combustible' },
@@ -116,6 +117,13 @@ export const TIPOS_ALMACEN = [
   */
   { valor: 'PATIO_MAQUINAS', etiqueta: 'Patio de máquinas y vehículos' },
 ]
+
+/** Un container es un depósito independiente que NO suma al valor $ del inventario general. */
+export const esContainer = (tipo?: string | null) => tipo === 'CONTAINER'
+
+/** ¿Suma este sitio al valor en dólares ($) del inventario general? */
+export const sumaAlValorGeneral = (tipo?: string | null) =>
+  !esContainer(tipo) && tipo !== 'PATIO_MAQUINAS' && tipo !== 'COMBUSTIBLE' && tipo !== 'TRANSITO'
 
 /** Los tipos donde de verdad se puede llevar existencia. */
 export const SITIOS_SIN_MATERIAL = ['PATIO_MAQUINAS']

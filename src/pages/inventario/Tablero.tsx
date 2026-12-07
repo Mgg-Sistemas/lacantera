@@ -18,6 +18,7 @@ import { Card } from '@/components/ui/Card'
 import { Button } from '@/components/ui/Button'
 import { Cargando, ErrorDeCarga } from '@/components/ui/Estado'
 import {
+  esContainer,
   useAlmacenes,
   useExistencias,
   useInventarioPorDueno,
@@ -213,7 +214,8 @@ export function TableroInventario() {
   const { data: duenos } = useInventarioPorDueno()
 
 
-  const filas = existencias ?? []
+  // Los CONTAINER son independientes y no suman al inventario general.
+  const filas = (existencias ?? []).filter((e) => !esContainer(e.almacen_tipo))
 
   // Solo cuenta lo que tiene existencia: un catálogo de veintiocho artículos
   // con cero en todos no son «28 artículos en el patio».

@@ -24,7 +24,7 @@ import {
   useUnidades,
   type Articulo,
 } from '@/lib/api/catalogo'
-import { useAlmacenes, useExistencias, useRegistrarEntradas, type Almacen as Sitio } from '@/lib/api/inventario'
+import { esContainer, useAlmacenes, useExistencias, useRegistrarEntradas, type Almacen as Sitio } from '@/lib/api/inventario'
 import { useComoAprueboSalidas } from '@/lib/api/salidas'
 import { leerSolicitudPorNumero, usePrestamosPorRetornar } from '@/lib/api/almacenTelefono'
 import { usePermisosPedidos, usePorRecibir, useSolicitudesEnRevision } from '@/lib/api/pedidos'
@@ -43,6 +43,7 @@ import { FormTraslado } from './telefono/FormTraslado'
 import { PorRetornar } from './telefono/PorRetornar'
 import { ReporteStock } from './telefono/ReporteStock'
 import { HistoricoSalidas, HistoricoTraslados } from './telefono/Historicos'
+import { iconoDeposito, rutaDeAlmacen } from './depositos'
 
 /*
   INVENTARIO, EN EL TELÉFONO.
@@ -186,7 +187,7 @@ export function Almacen() {
     () => (almacenesQ.data ?? []).filter((a) => !TIPOS_FUERA.includes(a.tipo) && !a.admite_sin_costo),
     [almacenesQ.data],
   )
-  const [sel, setSel] = useState(leerAlmacen)
+  const [sel, setSel] = useState(() => parametros.get('almacen') ?? leerAlmacen())
   /*
     El recordado si sigue a la vista; si no, el general; si tampoco está, el
     primero. Se deduce en cada pintada en vez de corregir el estado: un
@@ -359,15 +360,56 @@ export function Almacen() {
     <div className="mx-auto max-w-lg pt-4 pb-10">
       <header className="flex items-start justify-between gap-3">
         <div className="min-w-0">
-          <h1 className="text-ink/90 text-2xl font-semibold">📦 Inventario y Almacenes</h1>
+          <h1 className="text-ink/90 text-2xl font-semibold">
+            {almacen ? `${iconoDeposito(almacen.nombre, almacen.tipo)} ${almacen.nombre}` : '📦 Inventario y Depósitos'}
+          </h1>
+          {almacen && esContainer(almacen.tipo) ? (
+            <p className="text-warning mt-0.5 text-xs font-medium">
+              🚢 Container · No suma al valor $ del inventario general
+            </p>
+          ) : null}
           {quien ? <p className="text-ink/55 mt-0.5 text-sm">{quien}</p> : null}
         </div>
         {!soloTelefono ? (
-          <Button variant="ghost" size="sm" className="shrink-0" onClick={() => void navegar('/app/inventario')}>
+          <Button
+            variant="ghost"
+            size="sm"
+            className="shrink-0"
+            onClick={() => void navegar(almacen ? rutaDeAlmacen(almacen.id) : '/app/inventario')}
+          >
             🖥 Módulo completo
           </Button>
         ) : null}
       </header>
+
+      {/* Selector táctil rápido de depósitos y containers (estilo Golden Touch) */}
+      {visibles.length > 1 && paso === 'inicio' ? (
+        <div className="mt-3 flex gap-1.5 overflow-x-auto pb-1">
+          {visibles.map((a) => {
+            const activo = almacen?.id === a.id
+            const cont = esContainer(a.tipo)
+            return (
+              <button
+                key={a.id}
+                type="button"
+                onClick={() => elegirAlmacen(String(a.id))}
+                className={cn(
+                  'shrink-0 rounded-full border px-3 py-1.5 text-xs font-medium whitespace-nowrap transition-colors',
+                  activo
+                    ? cont
+                      ? 'border-warning bg-warning text-white font-semibold'
+                      : 'border-royal-600 bg-royal-600 text-white font-semibold'
+                    : cont
+                      ? 'border-warning/60 text-warning bg-surface hover:bg-warning-soft'
+                      : 'border-hairline text-ink/75 bg-surface hover:bg-ink/4',
+                )}
+              >
+                {iconoDeposito(a.nombre, a.tipo)} {a.nombre}
+              </button>
+            )
+          })}
+        </div>
+      ) : null}
 
       {/* La fila de atajos de MGG (`AtajosTelefono`). Aquí hay una sola pantalla
           hermana: las solicitudes de pedido, con lo que espera al almacén. */}
@@ -397,12 +439,15 @@ export function Almacen() {
       {visibles.length > 0 ? (
         <div className="mt-4">
           <Select
-            label="Almacén"
+            label="Depósito / Container"
             value={almacen ? String(almacen.id) : ''}
             disabled={paso !== 'inicio'}
             onChange={(e) => elegirAlmacen(e.target.value)}
-            opciones={visibles.map((a) => ({ valor: String(a.id), etiqueta: a.nombre }))}
-            hint={paso !== 'inicio' ? 'Para cambiar de almacén, vuelve al inicio.' : undefined}
+            opciones={visibles.map((a) => ({
+              valor: String(a.id),
+              etiqueta: `${iconoDeposito(a.nombre, a.tipo)} ${a.nombre}${esContainer(a.tipo) ? ' (Container · no suma al $ general)' : ''}`,
+            }))}
+            hint={paso !== 'inicio' ? 'Para cambiar de depósito, vuelve al inicio.' : undefined}
           />
         </div>
       ) : null}
