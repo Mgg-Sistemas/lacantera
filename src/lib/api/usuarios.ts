@@ -685,10 +685,16 @@ export function useLatido() {
 
     const latir = () => {
       if (!vivo || document.visibilityState !== 'visible') return
-      void rpc('sigo_aqui', {}).catch(() => {
-        // Un latido perdido no es nada: al siguiente se vuelve a intentar, y
-        // molestar con un error por esto seria peor que el propio silencio.
-      })
+      void import('@/lib/sesionAuditor')
+        .then(({ registrarLatidoSesionWeb }) => registrarLatidoSesionWeb())
+        .then((ok) => {
+          if (!ok) {
+            return rpc('sigo_aqui', {}).catch(() => {})
+          }
+        })
+        .catch(() => {
+          // Un latido perdido no es nada: al siguiente se vuelve a intentar.
+        })
     }
 
     latir()

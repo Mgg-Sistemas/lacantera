@@ -1,9 +1,14 @@
-import { createContext, use, useEffect, useState } from 'react'
+import { createContext, use, useEffect, useRef, useState } from 'react'
 import type { ReactNode } from 'react'
 import type { Session } from '@supabase/supabase-js'
 import { supabase } from './supabase'
-import { olvidarSalida } from './auth'
+import { olvidarSalida, salioAProposito } from './auth'
 import { renovarPaseGuardado } from './huella'
+import {
+  enviarDesconexionKeepalive,
+  obtenerClaveSesionActual,
+  registrarInicioSesionWeb,
+} from './sesionAuditor'
 
 interface EstadoSesion {
   session: Session | null
@@ -29,6 +34,7 @@ function calcularIniciales(nombre: string): string {
 export function SesionProvider({ children }: { children: ReactNode }) {
   const [session, setSession] = useState<Session | null>(null)
   const [cargando, setCargando] = useState(true)
+  const registradaRef = useRef<string | null>(null)
 
   useEffect(() => {
     let vigente = true
@@ -73,6 +79,32 @@ export function SesionProvider({ children }: { children: ReactNode }) {
       suscripcion.subscription.unsubscribe()
     }
   }, [])
+
+  // Registro de acceso y desconexión por cierre de pestaña sin duplicar recargas ni refrescos
+  useEffect(() => {
+    const uid = session?.user?.id
+    const token = session?.access_token
+    if (!uid || !token) {
+      registradaRef.current = null
+      return
+    }
+
+    const firma = `${uid}:${obtenerClaveSesionActual()}`
+    if (registradaRef.current !== firma) {
+      registradaRef.current = firma
+      void registrarInicioSesionWeb()
+    }
+
+    const alCerrarPestana = () => {
+      if (salioAProposito()) return
+      enviarDesconexionKeepalive(token, 'pestana_cerrada')
+    }
+
+    window.addEventListener('pagehide', alCerrarPestana)
+    return () => {
+      window.removeEventListener('pagehide', alCerrarPestana)
+    }
+  }, [session?.user?.id, session?.access_token])
 
   const metadatos = session?.user.user_metadata ?? {}
   const usuario = typeof metadatos.usuario === 'string' ? metadatos.usuario : ''

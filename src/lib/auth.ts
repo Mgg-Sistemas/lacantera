@@ -1,5 +1,6 @@
 import { supabase } from './supabase'
 import { enCastellano } from './castellano'
+import { registrarDesconexionWeb } from './sesionAuditor'
 
 /**
  * Dominio interno para el mapeo usuario → correo.
@@ -84,6 +85,7 @@ export const olvidarSalida = () => {
 
 export async function cerrarSesion(): Promise<void> {
   salidaDeliberada = true
+  await registrarDesconexionWeb('salida_voluntaria')
 
   /*
     `scope: 'local'` CIERRA ESTE EQUIPO, NO LA CUENTA ENTERA

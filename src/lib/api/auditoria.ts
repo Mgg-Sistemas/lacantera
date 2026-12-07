@@ -13,7 +13,7 @@ import { CAUSAS_DE_BAJA, TIPOS_MOVIMIENTO } from './inventario'
  * aplicación no sería un registro de auditoría.
  */
 
-export type Operacion = 'INSERT' | 'UPDATE' | 'DELETE' | 'ACCESO' | 'CLAVE'
+export type Operacion = 'INSERT' | 'UPDATE' | 'DELETE' | 'ACCESO' | 'DESCONEXION' | 'CLAVE'
 
 export interface Movimiento {
   id: number
@@ -71,6 +71,7 @@ export interface Movimiento {
    * sin petición —una migración, una tarea programada—, va nulo.
    */
   origen?: string | null
+  sesion_id?: string | null
 }
 
 export interface FiltrosAuditoria {
@@ -81,6 +82,7 @@ export interface FiltrosAuditoria {
   modulo?: string
   operacion?: string
   texto?: string
+  sesion_id?: string
   /**
    * Traer también lo que hizo el sistema por su cuenta. Apagado por defecto.
    *
@@ -139,6 +141,8 @@ export function useAuditoria(filtros: FiltrosAuditoria, pagina: number) {
       if (filtros.tabla) q = q.eq('tabla', filtros.tabla)
       if (filtros.modulo) q = q.eq('modulo', filtros.modulo)
       if (filtros.operacion) q = q.eq('operacion', filtros.operacion)
+  if (filtros.sesion_id) q = q.eq('sesion_id', filtros.sesion_id)
+      if (filtros.sesion_id) q = q.eq('sesion_id', filtros.sesion_id)
       if (filtros.texto?.trim()) {
         const t = filtros.texto.trim()
         // El motivo entra en la búsqueda: «¿quién anuló algo por daño?» es una
@@ -265,8 +269,11 @@ export function useModulosAuditados() {
  * crudo con los guiones bajos convertidos en espacios: se lee peor, pero se lee.
  */
 const NOMBRES: Record<string, string> = {
-  acceso: 'Entrada al sistema',
+  acceso: 'Acceso / sesión',
   clave: 'Cambio de clave',
+  compras_delivery: 'Delivery y carga pesada',
+  compras_ordenes: 'Orden de compra',
+  compras_facturas: 'Factura de compra',
   almacenes: 'Almacén',
   articulos: 'Artículo',
   compras_bitacora: 'Bitácora de compra',
@@ -462,6 +469,7 @@ export const VERBOS: Record<Operacion, string> = {
   UPDATE: 'Modificó',
   DELETE: 'Borró',
   ACCESO: 'Entró al sistema',
+  DESCONEXION: 'Salió / desconectó',
   CLAVE: 'Cambió una clave',
 }
 
@@ -470,6 +478,7 @@ export const TONO: Record<Operacion, 'success' | 'info' | 'danger' | 'royal' | '
   UPDATE: 'info',
   DELETE: 'danger',
   ACCESO: 'royal',
+  DESCONEXION: 'warning',
   CLAVE: 'warning',
 }
 
@@ -1163,6 +1172,7 @@ async function traerParaCopiar(filtros: FiltrosAuditoria): Promise<Movimiento[]>
   if (filtros.tabla) q = q.eq('tabla', filtros.tabla)
   if (filtros.modulo) q = q.eq('modulo', filtros.modulo)
   if (filtros.operacion) q = q.eq('operacion', filtros.operacion)
+  if (filtros.sesion_id) q = q.eq('sesion_id', filtros.sesion_id)
   if (filtros.texto?.trim()) {
     const t = filtros.texto.trim()
     q = q.or(`etiqueta.ilike.%${t}%,usuario.ilike.%${t}%,nombre.ilike.%${t}%,motivo.ilike.%${t}%`)

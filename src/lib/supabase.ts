@@ -106,6 +106,9 @@ if (!pareceClave && !pareceJwt) {
   )
 }
 
+export const SUPABASE_URL = url
+export const SUPABASE_PUBLISHABLE_KEY = publishableKey
+
 export const supabase = createClient(url, publishableKey, {
   auth: {
     persistSession: true,
