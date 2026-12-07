@@ -782,8 +782,6 @@ export const navigation: NavSection[] = [
           // factura pertenece a alguien, y es ahí donde se busca. Como entrada
           // suelta invitaba a registrarla sin decir contra qué orden.
           { label: 'Proveedores', to: '/app/compras/proveedores' },
-          { label: 'Delivery', to: '/app/delivery' },
-          { label: 'Carga pesada', to: '/app/carga-pesada' },
           { label: 'Retenciones fiscales', to: '/app/retenciones' },
           // «Recepciones» (las órdenes del flujo anterior por recibir) salió del
           // menú en la fase 5b: lo de Pedidos / Compras lo recibe el almacén en
@@ -827,6 +825,14 @@ export const navigation: NavSection[] = [
           // gasto, y la respuesta sale de las mismas compras que alimentan el
           // libro: por eso son pestañas la una de la otra.
           { label: 'Gasto por unidad', to: '/app/compras/gasto' },
+        ],
+      },
+      {
+        label: 'Delivery',
+        icon: Bike,
+        children: [
+          { label: 'Delivery (Centro de control)', to: '/app/delivery' },
+          { label: 'Carga pesada', to: '/app/carga-pesada' },
         ],
       },
       {
