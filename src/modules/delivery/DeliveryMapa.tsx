@@ -7,7 +7,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import L from 'leaflet';
 import { Link } from 'react-router';
 import 'leaflet/dist/leaflet.css';
-import { useMisPermisos } from '@/lib/api/usuarios';
+import { useMisPermisos, useMisAcciones } from '@/lib/api/usuarios';
 import { useRealtime } from '@/shared/lib/useRealtime';
 import { ConfirmDialog } from '@/shared/ui/Modal';
 import { toast } from '@/shared/ui/Toast';
@@ -102,8 +102,13 @@ export function DeliveryMapa({
   repartidorEnfocar?: string | null;
 }) {
   const { puede } = useMisPermisos();
-  const puedeMarcar = puede(canal === 'carga_pesada' ? 'CARGA_PESADA' : 'DELIVERY', 'ESCRITURA');
-  const puedeCompras = puede('COMPRAS', 'LECTURA');
+  const acciones = useMisAcciones();
+  const modCanal = canal === 'carga_pesada' ? 'CARGA_PESADA' : 'DELIVERY';
+  const puedeMarcar =
+    puede(modCanal, 'ESCRITURA')
+    || acciones.puede(`${modCanal}.OPERAR`)
+    || acciones.puede(`${modCanal}.CONTROL`);
+  const puedeCompras = puede('COMPRAS', 'LECTURA') || acciones.puede('COMPRAS.VER_COMPRAS');
   const contenedor = useRef<HTMLDivElement | null>(null);
   const mapa = useRef<L.Map | null>(null);
   const capa = useRef<L.LayerGroup | null>(null);

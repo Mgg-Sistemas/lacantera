@@ -1,5 +1,6 @@
 import { Link } from 'react-router'
-import { useMisPermisos } from '@/lib/api/usuarios'
+import { useMisAcciones, useMisPermisos } from '@/lib/api/usuarios'
+import { useMisRoles } from '@/lib/api/catalogo'
 import { useEffect, useMemo, useState, type ReactNode } from 'react'
 import { useQueryClient } from '@tanstack/react-query'
 import { Modal } from '@/components/ui/Modal'
@@ -263,6 +264,18 @@ export function OrdenDetailModal({
   alAbrir?: 'pdf' | 'whatsapp'
 }) {
   const { puede: puedeModulo } = useMisPermisos()
+  const acciones = useMisAcciones()
+  const { roles: misRoles } = useMisRoles()
+  const isAdmin = misRoles.includes('ADMIN')
+  const puedeConfirmarRetiro = isAdmin || acciones.puede('COMPRAS.CONFIRMAR_RETIRO')
+  const puedeVerFacturasDelivery =
+    isAdmin
+    || permisos.compras
+    || permisos.recibe_almacen === true
+    || acciones.puede('COMPRAS.VER_COMPRAS')
+    || acciones.puede('INVENTARIO.RECIBIR_COMPRA')
+    || acciones.puede('DELIVERY.VER')
+    || acciones.puede('CARGA_PESADA.VER')
   const yo = permisos.yo
   const canManageProcurement = permisos.gestiona
   const puedeAprobarOc = permisos.aprueba_oc
@@ -310,7 +323,7 @@ export function OrdenDetailModal({
   const tasaOc = useMemo(() => resolverTasaOrden(o, ofertas, tasasCot), [o, ofertas, tasasCot])
   const evaluacionQ = useEvaluacionDeOrden(o.id, permisos.compras && o.estado === 'finalizada')
   const evaluacion = evaluacionQ.data
-  const facturasDeliveryQ = useFacturasDeliveryOrden(o.id, !!o.oc_codigo && o.clase !== 'servicio')
+  const facturasDeliveryQ = useFacturasDeliveryOrden(o.id, !!o.oc_codigo && o.clase !== 'servicio' && puedeVerFacturasDelivery)
   const tieneFacturasDelivery = (facturasDeliveryQ.data?.length ?? 0) > 0
   // Un servicio no lo recibe el almacén: Compras confirma que se prestó (MGG «🔧 Servicio realizado»).
   const recibible = permisos.recibe_almacen === true && !esServicio && esRecibible(o)
@@ -510,7 +523,7 @@ export function OrdenDetailModal({
     !o.recibida_en &&
     !['rechazada', 'cancelada', 'anulada', 'desistida_proveedor', 'reasignada'].includes(o.estado) &&
     !!(o.retiro_confirmado_en || o.modalidad_entrega) &&
-    (canManageProcurement || permisos.compras)
+    puedeConfirmarRetiro
   const avisoTexto: { titulo: string; texto: string } | null = !avisoPaso
     ? null
     : avisoPaso.tipo === 'retiro'
@@ -847,7 +860,7 @@ export function OrdenDetailModal({
           ↓ OC PDF
         </Button>
       ) : null}
-      {esperaRetiro(o) && (canManageProcurement || permisos.compras) ? (
+      {esperaRetiro(o) && puedeConfirmarRetiro ? (
         <Button
           className="bg-warning text-ink hover:brightness-95"
           title="Confirmar retiro y habilitar orden para Delivery / Carga pesada"
@@ -856,7 +869,7 @@ export function OrdenDetailModal({
           🚚 Confirmar retiro
         </Button>
       ) : null}
-      {tieneFacturasDelivery && (permisos.compras || permisos.recibe_almacen) ? (
+      {tieneFacturasDelivery && puedeVerFacturasDelivery ? (
         <Button variant="ghost" onClick={() => setSub({ kind: 'facturas_delivery' })}>
           📷 Facturas Delivery
         </Button>
@@ -985,7 +998,7 @@ export function OrdenDetailModal({
                 </div>
               </div>
               <div className="flex flex-wrap items-center gap-1.5">
-                {esperaRetiro(o) && (canManageProcurement || permisos.compras) ? (
+                {esperaRetiro(o) && puedeConfirmarRetiro ? (
                   <Button size="sm" onClick={() => setSub({ kind: 'confirmar_retiro' })}>
                     🚚 Confirmar retiro
                   </Button>
@@ -995,7 +1008,7 @@ export function OrdenDetailModal({
                     🔄 Reelegir transporte
                   </Button>
                 ) : null}
-                {o.retiro_confirmado_en && (canManageProcurement || permisos.compras) ? (
+                {o.retiro_confirmado_en && (puedeConfirmarRetiro || permisos.compras) ? (
                   <Button
                     variant="ghost"
                     size="sm"

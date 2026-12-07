@@ -71,7 +71,15 @@ export function DeliveryPage({ canal: canalInicial = 'delivery' }: { canal?: Can
   const { puede } = useMisPermisos();
   const acciones = useMisAcciones();
 
-  const flotas = (Object.keys(CANALES_DELIVERY) as CanalDelivery[]).filter((f) => isAdmin || puede(CANALES_DELIVERY[f].modulo, 'LECTURA'));
+  const flotas = (Object.keys(CANALES_DELIVERY) as CanalDelivery[]).filter((f) => {
+    const mod = CANALES_DELIVERY[f].modulo;
+    return isAdmin
+      || puede(mod, 'LECTURA')
+      || acciones.puede(`${mod}.VER`)
+      || acciones.puede(`${mod}.OPERAR`)
+      || acciones.puede(`${mod}.TELEFONO`)
+      || acciones.puede(`${mod}.CONTROL`);
+  });
   const [canal, setCanal] = useState<CanalDelivery>(() => (flotas.includes(canalInicial) ? canalInicial : (flotas[0] ?? 'delivery')));
 
   useEffect(() => {
@@ -81,7 +89,7 @@ export function DeliveryPage({ canal: canalInicial = 'delivery' }: { canal?: Can
   const cfgCanal = CANALES_DELIVERY[canal];
   const conectado = useDeliveryConectado();
   const [cambiandoConexion, setCambiandoConexion] = useState(false);
-  const supervisor = isAdmin || puede(cfgCanal.modulo, 'TOTAL');
+  const supervisor = isAdmin || puede(cfgCanal.modulo, 'TOTAL') || acciones.puede(`${cfgCanal.modulo}.CONTROL`);
   const tieneTelefono = isAdmin || acciones.puede(`${cfgCanal.modulo}.TELEFONO`);
   const puedeAmbos = flotas.length > 1;
   const [vista, setVista] = useState<Vista>('tablero');
@@ -493,6 +501,7 @@ function FotosModal({ pedido, onClose, onCambio }: { pedido: PedidoDelivery; onC
   const { roles } = useMisRoles();
   const isAdmin = roles.includes('ADMIN');
   const { puede } = useMisPermisos();
+  const acciones = useMisAcciones();
   const [editar, setEditar] = useState(false);
   const [generandoPdf, setGenerandoPdf] = useState<'fotos' | 'reporte' | null>(null);
   const [whatsapp, setWhatsapp] = useState<string | null>(null);
@@ -588,7 +597,16 @@ function FotosModal({ pedido, onClose, onCambio }: { pedido: PedidoDelivery; onC
             </button>
           </>
         )}
-        {puedeEditarFotosDelivery(pedido, isAdmin, puede('DELIVERY', 'ESCRITURA') || puede('CARGA_PESADA', 'ESCRITURA')) && (
+        {puedeEditarFotosDelivery(
+          pedido,
+          isAdmin,
+          puede('DELIVERY', 'ESCRITURA')
+            || puede('CARGA_PESADA', 'ESCRITURA')
+            || acciones.puede('DELIVERY.OPERAR')
+            || acciones.puede('DELIVERY.CONTROL')
+            || acciones.puede('CARGA_PESADA.OPERAR')
+            || acciones.puede('CARGA_PESADA.CONTROL'),
+        ) && (
           <button type="button" className="btn btn-ghost" onClick={() => setEditar(true)}>✏ Editar fotos</button>
         )}
         <button className="btn btn-primary" onClick={onClose}>Cerrar</button>

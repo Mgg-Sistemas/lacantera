@@ -7,7 +7,7 @@ import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent } fro
 import { Link } from 'react-router';
 import { useSesion } from '@/lib/sesion';
 import { useMisRoles } from '@/lib/api/catalogo';
-import { useMisPermisos, useSoloTelefono } from '@/lib/api/usuarios';
+import { useMisAcciones, useMisPermisos, useSoloTelefono } from '@/lib/api/usuarios';
 import { useRealtime } from '@/shared/lib/useRealtime';
 import { toast } from '@/shared/ui/Toast';
 import { Modal } from '@/shared/ui/Modal';
@@ -54,12 +54,18 @@ export function DeliveryMovilView({ canal = 'delivery' }: { canal?: CanalDeliver
   const { roles } = useMisRoles();
   const isAdmin = roles.includes('ADMIN');
   const { puede } = useMisPermisos();
+  const acciones = useMisAcciones();
   const { soloTelefono } = useSoloTelefono();
 
   const actor = usuario ?? 'anon';
   const actorName = nombre?.trim() || actor;
   const cfgCanal = CANALES_DELIVERY[canal] ?? CANALES_DELIVERY.delivery;
-  const canWrite = isAdmin || puede(cfgCanal.modulo, 'ESCRITURA');
+  const canWrite =
+    isAdmin
+    || puede(cfgCanal.modulo, 'ESCRITURA')
+    || acciones.puede(`${cfgCanal.modulo}.OPERAR`)
+    || acciones.puede(`${cfgCanal.modulo}.TELEFONO`)
+    || acciones.puede(`${cfgCanal.modulo}.CONTROL`);
 
   const [activos, setActivos] = useState<PedidoDelivery[]>([]);
   const [cerrados, setCerrados] = useState<PedidoDelivery[]>([]);
