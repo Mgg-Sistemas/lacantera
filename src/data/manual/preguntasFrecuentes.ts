@@ -393,4 +393,339 @@ export const PREGUNTAS_FRECUENTES: PreguntaFrecuente[] = [
     textoRuta: 'Configurar Retenciones',
     palabrasClave: ['configurar retencion', 'parametros', 'correlativo', 'firma', 'sello', 'agente', 'regimen', 'multi-empresa'],
   },
+  // ── Compras Directas, Servicios y Buzón Móvil ──────────────────────────────
+  {
+    id: 'qa-compra-directa-vs-orden',
+    pregunta: '¿Cuándo debo usar Compra Directa en lugar de Solicitud de Pedido y Orden de Compra?',
+    area: 'COMPRAS_RETENCIONES',
+    respuestaCorta:
+      'Use Compra Directa únicamente para compras menores, urgentes o eventuales sin proveedor formalizado ni licitación; para compras regulares, repuestos o crédito use siempre Solicitud de Pedido (/app/pedidos) para conservar trazabilidad completa.',
+    causaRaiz:
+      'La Compra Directa simplifica emergencias en pista sin pasar por cuadro comparativo multi-proveedor, mientras la Orden de Compra controla aprobaciones, retenciones y evaluación.',
+    accionSolucion:
+      '1. En Pedidos / Compras vaya a «🛒 Compra Directa» o a /app/compras/directa.\n2. Cargue los renglones, monto, cuenta o método pagado y adjunte la factura o nota de respaldo.\n3. Si el proveedor sí es recurrente y entrega factura fiscal sujeta a retención, prefiera crear Orden de Compra.',
+    rutaRecomendada: '/app/compras/directa',
+    textoRuta: 'Ir a Compra Directa',
+    palabrasClave: ['compra directa', 'caja chica', 'menor', 'emergencia', 'sin proveedor', 'oc'],
+  },
+  {
+    id: 'qa-solicitud-servicio-diferencia',
+    pregunta: '¿Cómo se tramita un servicio (mantenimiento externo, recarga de gas/agua, flete) sin entrar al inventario?',
+    area: 'COMPRAS_RETENCIONES',
+    respuestaCorta:
+      'En Pedidos, cambie a la pestaña «🛠 Servicios» y cree una Solicitud de Servicio. Sigue el flujo de cotización, aprobación y pago sin afectar existencias físicas de almacén.',
+    causaRaiz:
+      'Los servicios no generan unidades apilables en estantes ni recepciones por cantidad en depósito, pero sí causan orden, factura y eventualmente retención de ISLR/IVA.',
+    accionSolucion:
+      '1. Entre a /app/pedidos y pulse la pestaña «🛠 Servicios».\n2. Cree la solicitud indicando equipo o área beneficiada y detalle del servicio.\n3. Cotice, apruebe la OC de servicio y, al ejecutarse el trabajo, márquelo con «🔧 Servicio realizado».',
+    rutaRecomendada: '/app/pedidos',
+    textoRuta: 'Abrir Servicios en Pedidos',
+    palabrasClave: ['servicio', 'mantenimiento', 'gas', 'flete', 'no entra al inventario', 'servicio realizado'],
+  },
+  {
+    id: 'qa-buzon-movil-retenciones',
+    pregunta: '¿Para qué sirve «📥 Buzón Móvil» y «📱 Teléfono» en Retenciones y cómo funciona con varias empresas?',
+    area: 'COMPRAS_RETENCIONES',
+    respuestaCorta:
+      'Permite fotografiar o subir desde el teléfono facturas externas (gastos, cajas, compras fuera de OC) asociadas a cada empresa receptora para que Fiscal las retenga en PC sin esperar transcripciones manuales.',
+    causaRaiz:
+      'Muchas facturas llegan directo a obra o caja por WhatsApp antes de pasar por Compras, retrasando el comprobante quincenal del SENIAT.',
+    accionSolucion:
+      '1. En el teléfono o barra superior de Retenciones abra «📱 Teléfono» (/app/retenciones/telefono).\n2. Seleccione la empresa receptora, capture la factura (foto/PDF) y envíe.\n3. En PC, vaya a Retenciones › «📥 Buzón Móvil», revise las facturas nuevas y pulse «Retener» para precargar los datos en el comprobante o «Descartar» si no procede.',
+    rutaRecomendada: '/app/retenciones?tab=buzon',
+    textoRuta: 'Abrir Buzón Móvil',
+    palabrasClave: ['buzon movil', 'telefono', 'multi-empresa', 'facturas externas', 'captura', 'movil'],
+  },
+  {
+    id: 'qa-multiempresa-administracion-empresas',
+    pregunta: '¿Cómo agregar o gestionar varias empresas en Administración y sincronizarlas con Retenciones?',
+    area: 'COMPRAS_RETENCIONES',
+    respuestaCorta:
+      'En Administración active el interruptor «Multiempresa», pulse «⚙ Gestionar empresas» para crear o editar sus empresas (clave, RIF, razón social) y luego sincronícelas en Retenciones › «⚙ Parámetros» › «Gestión de empresas».',
+    causaRaiz:
+      'Un mismo grupo operativo puede administrar MITS y otras razones sociales con libros de retenciones, permisos y gastos separados.',
+    accionSolucion:
+      '1. Ingrese a /app/administracion y active «Multiempresa» arriba.\n2. Pulse «Gestionar empresas» para registrar cada entidad con su RIF.\n3. En /app/retenciones › «⚙ Parámetros» › «Gestión de empresas», presione sincronizar para habilitar su selector independiente de comprobantes R14 y libro fiscal.',
+    rutaRecomendada: '/app/administracion',
+    textoRuta: 'Ir a Administración',
+    palabrasClave: ['multiempresa', 'gestionar empresas', 'mits', 'sincronizar', 'administracion', 'rif'],
+  },
+
+  // ── Inventario, Almacenes, Salidas y Asignaciones ──────────────────────────
+  {
+    id: 'qa-crear-producto-en-un-paso',
+    pregunta: '¿Cómo crear un producto y cargarle su existencia inicial en un solo paso sin ir luego a Entrada?',
+    area: 'INVENTARIO_ALMACEN',
+    respuestaCorta:
+      'Pulse «+ Nuevo producto» desde Inventario General o desde un almacén específico, complete identificación (código automático) y llene el bloque «Stock inicial (opcional · 1 solo paso)» antes de guardar.',
+    causaRaiz:
+      'Evita crear primero la ficha en catálogo y luego buscar el producto para darle entrada manual, asegurando además que herede automáticamente el dueño del almacén destino.',
+    accionSolucion:
+      '1. Abra /app/inventario (o entre directo a su almacén o container).\n2. Pulse «+ Nuevo producto»; el código interno se asigna solo según la categoría.\n3. En «3 · Stock inicial», seleccione el Almacén/Container, la cantidad inicial y el costo en USD (o marque «Ingresar sin costo de compra» si es material de terceros/Gobernación).\n4. Guarde: el producto y su existencia inicial quedan registrados atómicamente.',
+    rutaRecomendada: '/app/inventario',
+    textoRuta: 'Abrir Inventario',
+    palabrasClave: ['nuevo producto', '1 paso', 'stock inicial', 'codigo automatico', 'sin costo', 'catalogo'],
+  },
+  {
+    id: 'qa-reporte-almacen-vs-dinamico',
+    pregunta: '¿Cuál es la diferencia entre «Reporte del almacén» y «Reporte Dinámico» en Inventario?',
+    area: 'INVENTARIO_ALMACEN',
+    respuestaCorta:
+      '«Reporte del almacén» genera el balance oficial del sitio activo actual (o del General); «Reporte Dinámico» permite elegir múltiples almacenes/containers a la vez, filtrar por dueño (La Cantera vs Terceros), categorías o estados y exportar a PDF o Excel.',
+    causaRaiz:
+      'Un almacenista necesita el corte de su propio depósito, mientras Gerencia requiere consolidar solo propios o solo containers de Gobernación en un documento moldeable.',
+    accionSolucion:
+      '1. En Inventario (/app/inventario), abra el menú «Reportes» en la barra de acciones.\n2. Elija «Reporte del almacén» para imprimir el sitio seleccionado.\n3. Elija «Reporte Dinámico» para marcar depósitos puntuales, separar por dueño, ver columnas personalizadas y descargar en PDF o Excel.',
+    rutaRecomendada: '/app/inventario',
+    textoRuta: 'Ir a Reportes de Inventario',
+    palabrasClave: ['reporte del almacen', 'reporte dinamico', 'pdf', 'excel', 'consolidado', 'almacenes'],
+  },
+  {
+    id: 'qa-traslado-entre-almacenes',
+    pregunta: '¿Cómo trasladar material de un almacén o container a otro manteniendo la trazabilidad?',
+    area: 'INVENTARIO_ALMACEN',
+    respuestaCorta:
+      'En Inventario pulse «⇄ Trasladar» (o desde Salidas y traslados /app/salidas), elija almacén origen, almacén destino, productos y cantidades; el sistema descuenta del origen y suma en el destino con un comprobante único.',
+    causaRaiz:
+      'Mover repuestos manualmente con salida + entrada separadas descuadra costos y pierde quién despachó y quién recibió entre depósitos.',
+    accionSolucion:
+      '1. Entre a /app/inventario y pulse «⇄ Trasladar».\n2. Seleccione Almacén origen y Almacén destino.\n3. Indique cada producto, cantidad a mover y motivo del traslado.\n4. Confirme para registrar el movimiento espejo en ambos depósitos y generar su constancia.',
+    rutaRecomendada: '/app/inventario',
+    textoRuta: 'Hacer un Traslado',
+    palabrasClave: ['trasladar', 'traslado', 'mover stock', 'origen', 'destino', 'salidas'],
+  },
+  {
+    id: 'qa-mandar-al-taller-y-retorno',
+    pregunta: '¿Cómo enviar una herramienta o pieza reparable al taller y registrar su retorno al almacén?',
+    area: 'INVENTARIO_ALMACEN',
+    respuestaCorta:
+      'Solo los artículos marcados como «Se puede mandar al taller» pueden enviarse desde Inventario › «Operaciones» › «Mandar al taller». Al concluir la reparación, registre el retorno en el taller/almacén correspondiente.',
+    causaRaiz:
+      'Consumibles como aceites o arena no se reparan; distinguir repuestos/herramientas reparables impide enviar consumibles al taller por error.',
+    accionSolucion:
+      '1. Verifique que el artículo tenga activada la casilla «Se puede mandar al taller» en su ficha.\n2. Desde el almacén, abra «Operaciones» › «Mandar al taller».\n3. Indique pieza, cantidad, falla/motivo y taller destino.\n4. Cuando regrese reparado, ejecute «Retorno» en la ficha del almacén/taller para reintegrarlo al stock disponible.',
+    rutaRecomendada: '/app/inventario',
+    textoRuta: 'Ir a Operaciones de Inventario',
+    palabrasClave: ['mandar al taller', 'taller', 'reparable', 'retorno', 'herramienta', 'reparacion'],
+  },
+  {
+    id: 'qa-acta-conteo-fisico-y-sin-costo',
+    pregunta: '¿Cómo levantar un Acta de Conteo Físico y cómo valorar existencias marcadas «Sin costo»?',
+    area: 'INVENTARIO_ALMACEN',
+    respuestaCorta:
+      'Genere el formato en Inventario › «Operaciones» › «Acta de conteo físico» con las cantidades ocultas para auditoría a ciegas; y use el botón «⚠ Sin costo» en la barra para cargarles precio de referencia a existencias sin valorar.',
+    causaRaiz:
+      'El conteo físico periódico detecta mermas reales y las existencias sin costo subestiman el valor total del inventario propio.',
+    accionSolucion:
+      '1. En el almacén elegido, abra «Operaciones» › «Acta de conteo físico» e imprima la planilla para conteo en estante.\n2. Si ve el botón «⚠ Sin costo» arriba, púlselo para filtrar ítems con stock > 0 sin costo asignado (tenga en cuenta que el material de Gobernación/terceros puede quedar sin costo propio intencionalmente).',
+    rutaRecomendada: '/app/inventario',
+    textoRuta: 'Abrir Conteos y Sin Costo',
+    palabrasClave: ['acta de conteo', 'conteo fisico', 'sin costo', 'valorar', 'auditoria inventario'],
+  },
+  {
+    id: 'qa-despachar-salida-almacen',
+    pregunta: '¿Cómo solicitar o autorizar una salida de material del almacén hacia una máquina, planta o cuadrilla?',
+    area: 'INVENTARIO_ALMACEN',
+    respuestaCorta:
+      'Pulse «Solicitar salida» desde Inventario o entre a Salidas y traslados (/app/salidas), elija los materiales y destino (equipo, planta o área). El almacenista autorizado confirma la entrega para descontar del inventario.',
+    causaRaiz:
+      'Separar la solicitud del despacho físico evita que cualquiera rebaje existencias sin verificación previa en ventanilla.',
+    accionSolucion:
+      '1. Vaya a /app/salidas o pulse «Solicitar salida» en Inventario.\n2. Indique destino (máquina, proyecto, área) y los artículos requeridos.\n3. El encargado de almacén revisa la solicitud pendiente en Salidas y confirma la entrega física.',
+    rutaRecomendada: '/app/salidas',
+    textoRuta: 'Ir a Salidas y Traslados',
+    palabrasClave: ['solicitar salida', 'salida de almacen', 'despacho interno', 'consumo', 'rebajar stock'],
+  },
+
+  // ── Facturación y Ventas ───────────────────────────────────────────────────
+  {
+    id: 'qa-anular-o-emitir-nota-credito-venta',
+    pregunta: '¿Cómo corregir o reversar una factura de venta ya emitida (Nota de Crédito)?',
+    area: 'FACTURACION_VENTAS',
+    respuestaCorta:
+      'Una factura fiscal asentada en el libro no se borra; si hubo devolución total o parcial de material o error de facturación, emita una Nota de Crédito vinculada a esa factura original en Facturación › Notas de Crédito.',
+    causaRaiz:
+      'Por normativa del SENIAT todo documento con número de control consumido debe conservarse en el libro de ventas y ajustarse fiscalmente con Nota de Crédito o Nota de Débito.',
+    accionSolucion:
+      '1. Ingrese a Facturación › Notas de Crédito (/app/facturacion/notas-credito).\n2. Seleccione la factura original y el tipo de ajuste (devolución o descuento).\n3. Verifique montos e IVA y emita la Nota de Crédito para actualizar el saldo por cobrar.',
+    rutaRecomendada: '/app/facturacion/notas-credito',
+    textoRuta: 'Ir a Notas de Crédito',
+    palabrasClave: ['nota de credito', 'anular factura', 'devolucion cliente', 'libro de ventas', 'seniat'],
+  },
+  {
+    id: 'qa-registrar-cobro-factura-venta',
+    pregunta: '¿Cómo registrar el cobro (total o abono) de una factura de venta y ver lo pendiente por cobrar?',
+    area: 'FACTURACION_VENTAS',
+    respuestaCorta:
+      'En Facturación seleccione la factura o la cuenta del cliente y registre el cobro indicando cuenta bancaria/caja receptora, fecha, referencia y tasa del día; si el cobro ocurrió a una tasa mayor, el sistema sugiere Nota de Débito.',
+    causaRaiz:
+      'Llevar los abonos por moneda y tasa evita diferencias ocultas entre lo facturado en bolívares y el saldo real ingresado a Tesorería.',
+    accionSolucion:
+      '1. Abra /app/facturacion o el detalle del cliente.\n2. Seleccione «Registrar cobro» indicando cuenta destino, referencia y monto recibido.\n3. Si hubo diferencial cambiario por tasa BCV superior al momento del pago, emita la Nota de Débito correspondiente.',
+    rutaRecomendada: '/app/facturacion',
+    textoRuta: 'Abrir Facturación',
+    palabrasClave: ['cobro', 'cuentas por cobrar', 'abono cliente', 'pago factura', 'ventas'],
+  },
+
+  // ── Romana, Control de Despacho, Mina y Combustible ────────────────────────
+  {
+    id: 'qa-diferencia-romana-vs-control-despacho',
+    pregunta: '¿Cuál es la diferencia entre Romana y Despachos (/app/despachos) y Control de Despacho (/app/control-despacho)?',
+    area: 'ROMANA_DESPACHOS',
+    respuestaCorta:
+      'Romana y Despachos registra el pesaje físico en báscula (Tara, Peso Bruto, guía); Control de Despacho lleva la planilla consolidada de control operativo de lo despachado sin necesidad de dar acceso a todo el módulo de báscula.',
+    causaRaiz:
+      'Separar la operación en plataforma de romana de la auditoría o planilla de despachos protege los pesos y permisos por rol.',
+    accionSolucion:
+      '• Si pesará camiones en báscula y generará tickets/guías: entre a /app/despachos.\n• Si auditará o revisará la planilla diaria de camiones despachados: entre a /app/control-despacho.',
+    rutaRecomendada: '/app/despachos',
+    textoRuta: 'Ir a Romana y Despachos',
+    palabrasClave: ['romana', 'control despacho', 'planilla', 'bascula', 'guia', 'despacho'],
+  },
+  {
+    id: 'qa-plantas-y-acarreos-explotacion',
+    pregunta: '¿Cómo registrar producción en Plantas (Fija y Lavado) y acarreos internos en Explotación?',
+    area: 'EXPLOTACION_MINA',
+    respuestaCorta:
+      'En Mina y Producción (/app/explotacion) registre primero los acarreos desde tajo hacia tolva/stockpile y luego asiente la producción procesada en cada Planta indicando horas trabajadas, material de entrada y producto obtenido.',
+    causaRaiz:
+      'Llevar separado el acarreo bruto del rendimiento de planta permite medir rechazo, desperdicio de lavado y disponibilidad real por pila.',
+    accionSolucion:
+      '1. Entre a /app/explotacion.\n2. Registre los viajes/acarreos internos del turno.\n3. En la pestaña Plantas registre los m³ o toneladas trituradas/lavadas por turno para actualizar los stockpiles disponibles para venta.',
+    rutaRecomendada: '/app/explotacion',
+    textoRuta: 'Ir a Explotación',
+    palabrasClave: ['plantas', 'acarreos', 'explotacion', 'lavado', 'trituracion', 'stockpile'],
+  },
+  {
+    id: 'qa-recepcion-tanque-combustible-y-mantenimiento',
+    pregunta: '¿Cómo cargar una cisterna de diésel a un tanque de Combustible y cuándo programar mantenimiento a una máquina?',
+    area: 'COMBUSTIBLE_MAQUINAS',
+    respuestaCorta:
+      'En Combustible (/app/combustible) registre la recepción de cisterna indicando tanque, litros recibidos y medida física (varilla/aforo). En Maquinaria (/app/maquinaria), actualice las horas de servicio y cambie estado a «En taller» al abrir mantenimiento.',
+    causaRaiz:
+      'Cada despacho del surtidor descuenta del tanque y actualiza el horómetro del equipo, disparando alertas preventivas cuando se acerca su intervalo de cambio de filtros/aceite.',
+    accionSolucion:
+      '1. Para ingresos de gasoil: vaya a /app/combustible › Recepciones/Tanques y cargue la entrada con soporte.\n2. Para alertas de servicio: revise en /app/maquinaria las máquinas próximas a horas de mantenimiento y abra su orden de taller.',
+    rutaRecomendada: '/app/combustible',
+    textoRuta: 'Ir a Combustible y Flota',
+    palabrasClave: ['tanque', 'cisterna', 'diesel', 'gasoil', 'mantenimiento', 'preventivo', 'maquinaria'],
+  },
+
+  // ── Personal, Asistencia, Comedor y Nómina ─────────────────────────────────
+  {
+    id: 'qa-control-asistencia-diaria-nomina',
+    pregunta: '¿Cómo registrar la asistencia diaria y cómo impacta en el cálculo de la quincena en Nómina?',
+    area: 'NOMINA_PERSONAL',
+    respuestaCorta:
+      'En Control de Asistencia (/app/asistencia) marque el estatus diario (Presente, Reposo, Falta, Permiso, Horas extra) por trabajador o cuadrilla; Nómina toma esos días trabajados e inasistencias al generar la prenómina del período.',
+    causaRaiz:
+      'Evitar hojas de cálculo paralelas garantiza que bonos, cestaticket, días de descanso y deducciones cuadren automáticamente con la asistencia real en frente.',
+    accionSolucion:
+      '1. Entre a /app/asistencia y seleccione la fecha/turno.\n2. Marque novedades (faltas justificadas/injustificadas, horas extra o reposos).\n3. Al abrir Nómina (/app/nomina), verifique los días computados antes de aprobar el período.',
+    rutaRecomendada: '/app/asistencia',
+    textoRuta: 'Ir a Asistencia',
+    palabrasClave: ['asistencia', 'dias trabajados', 'faltas', 'horas extra', 'prenomina', 'nomina'],
+  },
+  {
+    id: 'qa-prestaciones-y-egreso-trabajador',
+    pregunta: '¿Qué pasos se deben cumplir antes de liquidar prestaciones sociales a un trabajador en Nómina?',
+    area: 'NOMINA_PERSONAL',
+    respuestaCorta:
+      'Primero debe emitir la Solvencia de Materiales en Asignaciones (devolución de cascos, botas y herramientas) y luego procesar el cálculo de liquidación/prestaciones en la ficha del trabajador dentro de Nómina.',
+    causaRaiz:
+      'Pagar el finiquito antes de verificar Asignaciones y préstamos pendientes impide descontar equipos extraviados o adelantos otorgados.',
+    accionSolucion:
+      '1. Vaya a /app/asignaciones y procese la devolución total de herramientas del trabajador.\n2. Verifique préstamos activos en Nómina.\n3. Abra la ficha del trabajador (/app/nomina/personal) y calcule/asiente su liquidación.',
+    rutaRecomendada: '/app/nomina/personal',
+    textoRuta: 'Ver Fichas de Personal',
+    palabrasClave: ['prestaciones', 'liquidacion', 'egreso', 'finiquito', 'solvencia', 'nomina'],
+  },
+
+  // ── Tesorería, Gastos y Tasas ──────────────────────────────────────────────
+  {
+    id: 'qa-traspasos-y-libro-tesoreria',
+    pregunta: '¿Cómo registrar un traspaso entre cuentas o cajas y consultar el Libro Mayor de Tesorería?',
+    area: 'TESORERIA_TASAS',
+    respuestaCorta:
+      'En Tesorería (/app/tesoreria) use «Traspaso entre cuentas» indicando cuenta origen, cuenta destino, referencia y tasa de conversión si cambia de moneda. Todos los movimientos se consolidan en «Libro Mayor» (/app/tesoreria/libro-mayor).',
+    causaRaiz:
+      'Registrar salida e ingreso manuales desconectados duplicaría montos o rompería el cuadre de saldo en bolívares y divisas.',
+    accionSolucion:
+      '1. Entre a /app/tesoreria.\n2. Seleccione «Traspaso entre cuentas» y llene origen, destino, monto y referencia bancaria.\n3. Consulte /app/tesoreria/libro-mayor para auditar o filtrar todo ingreso y egreso del sistema.',
+    rutaRecomendada: '/app/tesoreria',
+    textoRuta: 'Abrir Tesorería',
+    palabrasClave: ['traspaso', 'entre cuentas', 'libro mayor', 'caja', 'banco', 'saldo', 'tesoreria'],
+  },
+  {
+    id: 'qa-registrar-gasto-con-soporte',
+    pregunta: '¿Cómo registrar gastos operativos o facturas de caja chica en el módulo de Gastos?',
+    area: 'COMPRAS_RETENCIONES',
+    respuestaCorta:
+      'En Gastos (/app/gastos), cargue los datos del comprobante o factura física, seleccione categoría, moneda/tasa, método de pago y adjunte la foto del soporte para trazabilidad contable.',
+    causaRaiz:
+      'Centralizar gastos menores con categoría y foto evita bolsas de efectivo sin respaldo al cierre de mes.',
+    accionSolucion:
+      '1. Vaya a /app/gastos y pulse nuevo gasto.\n2. Ingrese proveedor/concepto, monto, categoría y moneda.\n3. Suba la fotografía del recibo/factura y guarde.',
+    rutaRecomendada: '/app/gastos',
+    textoRuta: 'Ir a Gastos',
+    palabrasClave: ['gastos', 'caja chica', 'recibo', 'soporte', 'factura fisica', 'egreso'],
+  },
+
+  // ── Sistema, Usuarios, Auditoría y PWA / Push ──────────────────────────────
+  {
+    id: 'qa-usuarios-roles-permisos-almacenes',
+    pregunta: '¿Cómo darle permiso a un usuario para un módulo o restringirlo a almacenes puntuales?',
+    area: 'SISTEMA_CONFIG',
+    respuestaCorta:
+      'En Configuración › Usuarios y Roles (/app/config/usuarios), abra la cuenta del usuario y ajuste su Rol base, los permisos específicos por módulo/acción (Lectura o Escritura) y la lista de almacenes permitidos.',
+    causaRaiz:
+      'Un almacenista de Patio o Container de Gobernación no debe editar existencias de Almacén General ni visualizar módulos administrativos o de nómina.',
+    accionSolucion:
+      '1. Ingrese con cuenta Administradora a /app/config/usuarios.\n2. Edite el usuario deseado.\n3. Asigne sus roles o ajuste permisos granulares por módulo y los almacenes puntuales autorizados.\n4. Pida al usuario recargar o volver a iniciar sesión si no ve el menú actualizado de inmediato.',
+    rutaRecomendada: '/app/config/usuarios',
+    textoRuta: 'Administrar Usuarios y Roles',
+    palabrasClave: ['usuarios', 'roles', 'permisos', 'almacenes permitidos', 'acceso', 'configuracion'],
+  },
+  {
+    id: 'qa-interpretar-reporte-auditoria',
+    pregunta: '¿Cómo usar el Timeline, las Fichas y el Reporte Dinámico en Auditoría para rastrear un cambio?',
+    area: 'SISTEMA_CONFIG',
+    respuestaCorta:
+      'Solo el rol ADMIN accede a Auditoría (/app/config/auditoria). En la vista «Timeline y bitácora» puede ver el riel cronológico en fichas o en tabla (Antes → Después), y desde «Exportar / Reporte» puede agrupar por usuario, sesión, módulo o día en formato Fichas o Tabla.',
+    causaRaiz:
+      'Cada escritura en tablas sensibles dispara un trigger en base de datos imposible de alterar desde la interfaz, guardando usuario, IP, valores previos/nuevos y motivo.',
+    accionSolucion:
+      '1. Entre a /app/config/auditoria y filtre por rango de fechas, usuario o módulo.\n2. Use «Timeline (Fichas)» o «Tabla (Antes → Después)» y pulse «Interpretar» en cualquier fila para ver la explicación completa y el JSON diferencial.\n3. Para informes gerenciales, pulse «Exportar / Reporte moldeable», elija agrupación y descárguelo en PDF (Fichas o Tabla), Excel o CSV.',
+    rutaRecomendada: '/app/config/auditoria',
+    textoRuta: 'Abrir Auditoría',
+    palabrasClave: ['auditoria', 'timeline', 'fichas', 'antes despues', 'reporte', 'exportar', 'admin'],
+  },
+  {
+    id: 'qa-instalar-pwa-y-activar-push',
+    pregunta: '¿Cómo instalar La Cantera como App (PWA) y activar notificaciones push con sonido en el dispositivo?',
+    area: 'SISTEMA_CONFIG',
+    respuestaCorta:
+      'En Chrome/Edge pulse «Instalar aplicación» en el menú de usuario o en «Mi cuenta» (/app/cuenta); en iPhone/iPad (Safari) use Compartir › «Agregar a pantalla de inicio». Luego active «Activar push» y compruebe que la campana superior no esté silenciada.',
+    causaRaiz:
+      'Los navegadores bloquean notificaciones nativas y audio hasta que el usuario concede el permiso y realiza al menos un clic/toque en la página; además en iOS Apple exige instalar primero en pantalla de inicio.',
+    accionSolucion:
+      '1. Entre a «Mi cuenta» (/app/cuenta) y verifique en la tarjeta «App instalable (PWA) y notificaciones push» que el estado diga SW activo.\n2. Pulse «Activar push» y acepte el permiso en el navegador.\n3. Pulse «Enviar prueba» para validar el aviso nativo del sistema operativo y el sonido.\n4. Active o silencie avisos por módulo según su trabajo.',
+    rutaRecomendada: '/app/cuenta',
+    textoRuta: 'Configurar en Mi Cuenta',
+    palabrasClave: ['pwa', 'instalar aplicacion', 'push', 'notificaciones', 'sonido', 'iphone', 'safari', 'chrome'],
+  },
+  {
+    id: 'qa-respaldo-base-datos',
+    pregunta: '¿Cómo descargar o revisar los respaldos de la base de datos en Configuración?',
+    area: 'SISTEMA_CONFIG',
+    respuestaCorta:
+      'Desde Configuración › Respaldos (/app/config/respaldo) los usuarios autorizados pueden generar un respaldo manual descargable o verificar el estatus de envío automático por correo (ENVIADO, NO ENVIADO o SIN CONSTANCIA).',
+    causaRaiz:
+      'Garantizar copias periódicas descargadas fuera del servidor protege la contabilidad e inventario ante contingencias.',
+    accionSolucion:
+      '1. Vaya a /app/config/respaldo.\n2. Revise los últimos envíos programados o pulse para generar una copia de respaldo inmediata.\n3. Verifique en Auditoría cualquier descarga o envío realizado.',
+    rutaRecomendada: '/app/config/respaldo',
+    textoRuta: 'Ir a Respaldos',
+    palabrasClave: ['respaldo', 'backup', 'correo', 'base de datos', 'copia de seguridad', 'configuracion'],
+  },
 ]

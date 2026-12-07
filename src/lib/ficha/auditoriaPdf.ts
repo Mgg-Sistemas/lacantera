@@ -415,33 +415,63 @@ export async function armarReporteDinamicoAuditoriaPdf(d: {
   }
 
   if (d.formato === 'fichas' && d.fichas && d.fichas.length > 0) {
-    let cursorY = y + 1
+    const partirTextoSeguro = (texto: string, maxAncho: number, talla: number, estilo: 'bold' | 'normal') => {
+      doc.setFont('helvetica', estilo).setFontSize(talla)
+      const lineasRaw = doc.splitTextToSize(texto || '—', Math.max(10, maxAncho)) as string[]
+      const out: string[] = []
+      for (const ln of lineasRaw) {
+        if (doc.getTextWidth(ln) <= maxAncho + 0.5) {
+          out.push(ln)
+          continue
+        }
+        let actual = ''
+        for (const ch of ln) {
+          if (doc.getTextWidth(actual + ch) > maxAncho && actual.length > 0) {
+            out.push(actual)
+            actual = ch
+          } else {
+            actual += ch
+          }
+        }
+        if (actual) out.push(actual)
+      }
+      return out.length > 0 ? out : ['—']
+    }
+
+    let cursorY = y + 2
     const colsFicha = apaisado ? 2 : 1
     const gap = 4
     const cardW = (util - gap * (colsFicha - 1)) / colsFicha
     let colIdx = 0
     let filaMaxY = cursorY
 
-    for (const f of d.fichas) {
-      const innerW = cardW - 7
-      doc.setFont('helvetica', 'bold').setFontSize(8.5)
-      const lEnc = doc.splitTextToSize(f.encabezado, innerW - 22) as string[]
-      doc.setFont('helvetica', 'normal').setFontSize(8)
-      const lCuerpo = doc.splitTextToSize(f.cuerpo || '—', innerW) as string[]
-      const lDet = f.detalle
-        ? (doc.splitTextToSize(f.detalle, innerW) as string[])
-        : []
-      const lMeta = f.meta
-        ? (doc.splitTextToSize(f.meta, innerW) as string[])
-        : []
+    const alturaLinea = (tallaPt: number, factor = 1.32) => tallaPt * 0.352778 * factor
 
-      const cardH =
-        6 +
-        lEnc.length * 3.8 +
-        lCuerpo.length * 3.5 +
-        (lDet.length ? lDet.length * 3.5 + 3 : 0) +
-        (lMeta.length ? lMeta.length * 3.2 + 2 : 0) +
-        3
+    for (const f of d.fichas) {
+      const innerW = cardW - 8
+      const badgeTxt = (f.etiqueta || 'Sistema').toUpperCase()
+      doc.setFont('helvetica', 'bold').setFontSize(6.8)
+      const badgeMaxW = Math.min(innerW * 0.44, doc.getTextWidth(badgeTxt) + 4)
+      const encInline = doc.getTextWidth(badgeTxt) + 6 <= innerW * 0.48
+      const lEnc = partirTextoSeguro(
+        f.encabezado || '—',
+        encInline ? Math.max(24, innerW - badgeMaxW - 3) : innerW,
+        8.6,
+        'bold',
+      )
+      const lBadge = partirTextoSeguro(badgeTxt, encInline ? badgeMaxW : innerW, 6.6, 'bold')
+      const lCuerpo = partirTextoSeguro(f.cuerpo || '—', innerW, 8, 'normal')
+      const lDet = f.detalle ? partirTextoSeguro(f.detalle, innerW - 3, 7.3, 'bold') : []
+      const lMeta = f.meta ? partirTextoSeguro(f.meta, innerW, 6.8, 'normal') : []
+
+      const hEnc = lEnc.length * alturaLinea(8.6)
+      const hBadge = lBadge.length * alturaLinea(6.6)
+      const hCab = encInline ? Math.max(hEnc, hBadge) : hEnc + hBadge + 1.5
+      const hCuerpo = lCuerpo.length * alturaLinea(8)
+      const hDet = lDet.length ? lDet.length * alturaLinea(7.3) + 3.4 : 0
+      const hMeta = lMeta.length ? lMeta.length * alturaLinea(6.8) + 2.2 : 0
+
+      const cardH = 5.5 + hCab + 2.4 + hCuerpo + hDet + hMeta + 3.5
 
       if (cursorY + cardH > abajo) {
         if (colIdx > 0) {
@@ -460,30 +490,43 @@ export async function armarReporteDinamicoAuditoriaPdf(d: {
       doc.setDrawColor('#d8d0c8').setLineWidth(0.25)
       doc.roundedRect(x, cursorY, cardW, cardH, 2, 2, 'S')
       doc.setFillColor(MARCA)
-      doc.rect(x, cursorY + 2, 1.3, cardH - 4, 'F')
+      doc.rect(x, cursorY + 2, 1.4, cardH - 4, 'F')
 
-      let ty = cursorY + 4.8
-      doc.setFont('helvetica', 'bold').setFontSize(8.2).setTextColor(TINTA)
-      doc.text(lEnc, x + 4, ty)
-      doc.setFont('helvetica', 'bold').setFontSize(6.8).setTextColor(ROTULO)
-      doc.text(f.etiqueta.toUpperCase(), x + cardW - 3.5, ty, { align: 'right' })
+      let ty = cursorY + 5
+      doc.setFont('helvetica', 'bold').setFontSize(8.6).setTextColor(TINTA)
+      doc.text(lEnc, x + 4.5, ty, { lineHeightFactor: 1.32 })
 
-      ty += lEnc.length * 3.8 + 1.2
+      if (encInline) {
+        doc.setFont('helvetica', 'bold').setFontSize(6.6).setTextColor(ROTULO)
+        doc.text(lBadge, x + cardW - 3.5, ty, { align: 'right', lineHeightFactor: 1.25 })
+      } else {
+        doc.setFont('helvetica', 'bold').setFontSize(6.6).setTextColor(ROTULO)
+        doc.text(lBadge, x + 4.5, ty + hEnc + 0.8, { lineHeightFactor: 1.25 })
+      }
+
+      ty += hCab + 1.2
+      doc.setDrawColor('#e5ddd5').setLineWidth(0.2)
+      doc.line(x + 4.5, ty, x + cardW - 3.5, ty)
+      ty += 2.2
+
       doc.setFont('helvetica', 'normal').setFontSize(8).setTextColor(TINTA)
-      doc.text(lCuerpo, x + 4, ty, { lineHeightFactor: 1.3 })
+      doc.text(lCuerpo, x + 4.5, ty, { lineHeightFactor: 1.32 })
+      ty += hCuerpo
 
       if (lDet.length) {
-        ty += lCuerpo.length * 3.5 + 1.5
-        doc.setFont('helvetica', 'bold').setFontSize(7.4).setTextColor(MARCA)
-        doc.text(lDet, x + 4, ty, { lineHeightFactor: 1.28 })
-        ty += lDet.length * 3.5 + 0.8
-      } else {
-        ty += lCuerpo.length * 3.5 + 1
+        ty += 1.4
+        const cajaDetH = lDet.length * alturaLinea(7.3) + 2.2
+        doc.setFillColor('#ffffff')
+        doc.roundedRect(x + 4.5, ty - 2.6, innerW, cajaDetH, 1.2, 1.2, 'F')
+        doc.setFont('helvetica', 'bold').setFontSize(7.3).setTextColor(MARCA)
+        doc.text(lDet, x + 6, ty + 0.4, { lineHeightFactor: 1.32 })
+        ty += cajaDetH + 0.4
       }
 
       if (lMeta.length) {
+        ty += 1.6
         doc.setFont('helvetica', 'normal').setFontSize(6.8).setTextColor(GRIS)
-        doc.text(lMeta, x + 4, ty + 1.2, { lineHeightFactor: 1.25 })
+        doc.text(lMeta, x + 4.5, ty, { lineHeightFactor: 1.28 })
       }
 
       filaMaxY = Math.max(filaMaxY, cursorY + cardH)
@@ -506,52 +549,88 @@ export async function armarReporteDinamicoAuditoriaPdf(d: {
     }
   }
 
-  // Tabla con anchos proporcionales al ancho útil (vertical o apaisado)
+  // Tabla con anchos proporcionales y partición estricta para evitar desbordes horizontales o solapes
   const cols = d.columnas.length > 0 ? d.columnas : [{ titulo: 'Elemento', ancho: 1 }]
   const peso = cols.reduce((acc, c) => acc + c.ancho, 0) || 1
   const anchos = cols.map((c) => (c.ancho / peso) * util)
-  const ALTO_FILA = 6.2
-  const ALTO_RENGLON = 3.2
+  const tallaBase = cols.length > 8 ? 6.8 : 7.4
   let fila = y
 
-  const medir = (textos: string[], base: number, estilo: 'bold' | 'normal'): Celda[] =>
-    cols.map((_, j) =>
-      encajar(doc, textos[j] ?? '', Math.max(4, anchos[j] - 3), base, estilo),
-    )
-  const altoDe = (celdas: Celda[]) =>
-    ALTO_FILA +
-    (Math.max(1, ...celdas.map((c) => c.lineas.length)) - 1) * ALTO_RENGLON
+  const partirCelda = (texto: string, maxAncho: number, base: number, estilo: 'bold' | 'normal'): Celda => {
+    const baseCell = encajar(doc, texto, maxAncho, base, estilo)
+    doc.setFont('helvetica', estilo).setFontSize(baseCell.talla)
+    const finales: string[] = []
+    for (const ln of baseCell.lineas) {
+      if (doc.getTextWidth(ln) <= maxAncho + 0.3) {
+        finales.push(ln)
+        continue
+      }
+      let seg = ''
+      for (const ch of ln) {
+        if (doc.getTextWidth(seg + ch) > maxAncho && seg.length > 0) {
+          finales.push(seg)
+          seg = ch
+        } else {
+          seg += ch
+        }
+      }
+      if (seg) finales.push(seg)
+    }
+    return {
+      talla: baseCell.talla,
+      lineas: finales.length > 0 ? finales : ['—'],
+    }
+  }
 
-  const pintar = (celdas: Celda[], alto: number, estilo: 'bold' | 'normal') => {
-    let x = bordes.izq + 1.5
+  const medir = (textos: string[], base: number, estilo: 'bold' | 'normal'): Celda[] =>
+    cols.map((_, j) => partirCelda(textos[j] ?? '—', Math.max(6, anchos[j] - 3), base, estilo))
+
+  const altoDe = (celdas: Celda[]) => {
+    const maxLineas = Math.max(1, ...celdas.map((c) => c.lineas.length))
+    const maxTalla = Math.max(...celdas.map((c) => c.talla))
+    const hLinea = maxTalla * 0.352778 * 1.35
+    return Math.max(6.8, maxLineas * hLinea + 2.8)
+  }
+
+  const pintar = (celdas: Celda[], alto: number, estilo: 'bold' | 'normal', esCabecera = false) => {
+    let x = bordes.izq
     cols.forEach((c, j) => {
       doc.setFont('helvetica', estilo).setFontSize(celdas[j].talla)
-      doc.text(celdas[j].lineas, c.alDerecha ? x + anchos[j] - 3 : x, fila + 4.2, {
+      const textoX = c.alDerecha ? x + anchos[j] - 1.5 : x + 1.5
+      doc.text(celdas[j].lineas, textoX, fila + 4.1, {
         align: c.alDerecha ? 'right' : 'left',
-        lineHeightFactor: 1.3,
+        lineHeightFactor: 1.32,
       })
+      if (!esCabecera && j < cols.length - 1) {
+        doc.setDrawColor('#ede7e1').setLineWidth(0.15)
+        doc.line(x + anchos[j], fila, x + anchos[j], fila + alto)
+      }
       x += anchos[j]
     })
+    if (!esCabecera) {
+      doc.setDrawColor('#e5ddd5').setLineWidth(0.2)
+      doc.line(bordes.izq, fila + alto, bordes.der, fila + alto)
+    }
     fila += alto
   }
 
   const cabecera = () => {
     const celdas = medir(
       cols.map((c) => c.titulo.toUpperCase()),
-      7,
+      Math.min(7, tallaBase),
       'bold',
     )
     const alto = altoDe(celdas)
     doc.setFillColor(MARCA)
     doc.rect(bordes.izq, fila, util, alto, 'F')
     doc.setTextColor('#FFFFFF')
-    pintar(celdas, alto, 'bold')
+    pintar(celdas, alto, 'bold', true)
   }
 
   cabecera()
 
   d.filas.forEach((textos, i) => {
-    const celdas = medir(textos, 7.5, 'normal')
+    const celdas = medir(textos, tallaBase, 'normal')
     const alto = altoDe(celdas)
     if (fila + alto > abajo) {
       doc.addPage()
@@ -567,7 +646,7 @@ export async function armarReporteDinamicoAuditoriaPdf(d: {
   })
 
   if (d.totales && d.filas.length > 0) {
-    const celdas = medir(d.totales, 7.5, 'bold')
+    const celdas = medir(d.totales, tallaBase, 'bold')
     const alto = altoDe(celdas)
     if (fila + alto > abajo) {
       doc.addPage()

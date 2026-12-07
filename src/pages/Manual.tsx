@@ -21,7 +21,7 @@ import { enMayuscula } from '@/lib/texto'
 import { esModuloEnObra } from '@/config/navigation'
 import { GUIAS_PASO_A_PASO } from '@/data/manual/guiasPasoAPaso'
 import { PREGUNTAS_FRECUENTES } from '@/data/manual/preguntasFrecuentes'
-import { AREAS_OPERATIVAS, type AreaOperativa } from '@/data/manual/tipos'
+import { AREAS_OPERATIVAS, type AreaOperativa, type PreguntaFrecuente } from '@/data/manual/tipos'
 import { DiagramasFlujos } from '@/components/manual/DiagramasFlujos'
 import './manual.css'
 
@@ -198,6 +198,21 @@ export function Manual() {
     setBusqueda('')
   }
 
+  const qaActiva = useMemo(
+    () => qaFiltradas.find((q) => q.id === qaAbierto) ?? qaFiltradas[0] ?? null,
+    [qaFiltradas, qaAbierto],
+  )
+
+  const conteosPorArea = useMemo(() => {
+    const fuente = vista === 'paso_a_paso' ? GUIAS_PASO_A_PASO : PREGUNTAS_FRECUENTES
+    const counts = new Map<AreaOperativa, number>()
+    counts.set('TODAS', fuente.length)
+    for (const item of fuente) {
+      counts.set(item.area, (counts.get(item.area) ?? 0) + 1)
+    }
+    return counts
+  }, [vista])
+
   return (
     <>
       <PageHeader
@@ -321,35 +336,46 @@ export function Manual() {
           ) : null}
         </div>
 
-        {/* Botones de filtro por Área Temática (Estilo Materio) */}
-        {vista !== 'libro_completo' ? (
+        {/* Botones de filtro por Área Temática */}
+        {vista !== 'libro_completo' && vista !== 'diagramas_flujos' ? (
           <div className="flex flex-wrap items-center gap-1.5 pt-1">
-            {AREAS_OPERATIVAS.map((a) => (
-              <button
-                key={a.id}
-                type="button"
-                onClick={() => setAreaFiltro(a.id)}
-                className={`px-3 py-1.5 text-xs rounded-control border transition-all font-medium ${
-                  areaFiltro === a.id
-                    ? 'border-tierra-600 bg-tierra-600 text-white font-semibold shadow-xs'
-                    : 'border-hairline bg-surface text-ink/75 hover:border-ink/30 hover:text-ink'
-                }`}
-                title={a.descripcion}
-              >
-                {a.label}
-              </button>
-            ))}
+            {AREAS_OPERATIVAS.map((a) => {
+              const cant = conteosPorArea.get(a.id) ?? 0
+              const activa = areaFiltro === a.id
+              return (
+                <button
+                  key={a.id}
+                  type="button"
+                  onClick={() => setAreaFiltro(a.id)}
+                  className={`inline-flex items-center gap-1.5 px-3 py-1.5 text-xs rounded-control border transition-all font-medium ${
+                    activa
+                      ? 'border-tierra-600 bg-tierra-600 text-white font-semibold shadow-xs'
+                      : 'border-hairline bg-surface text-ink/75 hover:border-ink/30 hover:text-ink'
+                  }`}
+                  title={a.descripcion}
+                >
+                  <span>{a.label}</span>
+                  <span
+                    className={`rounded-full px-1.5 py-0.2 text-[10px] font-mono ${
+                      activa ? 'bg-white/25 text-white' : 'bg-canvas text-ink/60 border border-hairline'
+                    }`}
+                  >
+                    {cant}
+                  </span>
+                </button>
+              )
+            })}
           </div>
         ) : null}
       </div>
 
       {/* ========================================================================= */}
-      {/* PILAR 1: PREGUNTAS FRECUENTES (Q&A OPERATIVO - DIGERIBLE Y ACCIONABLE) */}
+      {/* PILAR 1: PREGUNTAS FRECUENTES (VISTA MAESTRO-DETALLE COMPACTA) */}
       {/* ========================================================================= */}
       {vista === 'preguntas_respuestas' && (
-        <div className="space-y-3.5 max-w-4xl">
+        <div>
           {qaFiltradas.length === 0 ? (
-            <div className="rounded-card border border-dashed border-hairline p-12 text-center bg-surface">
+            <div className="rounded-card border border-dashed border-hairline p-12 text-center bg-surface max-w-4xl">
               <HelpCircle className="size-10 text-ink/40 mx-auto mb-3" />
               <p className="text-base font-semibold text-ink/90">No encontramos respuestas para esa búsqueda</p>
               <p className="text-sm text-ink/60 mt-1">
@@ -357,116 +383,106 @@ export function Manual() {
               </p>
             </div>
           ) : (
-            qaFiltradas.map((qa) => {
-              const estaAbierta = qaAbierto === qa.id
-              return (
-                <div
-                  key={qa.id}
-                  className={`rounded-card border transition-all overflow-hidden bg-surface shadow-card ${
-                    estaAbierta
-                      ? 'border-tierra-600/60 ring-1 ring-tierra-600/20'
-                      : 'border-hairline hover:border-ink/30 hover:shadow-card-hover'
-                  }`}
-                >
-                  <button
-                    type="button"
-                    onClick={() => setQaAbierto(estaAbierta ? null : qa.id)}
-                    className="w-full p-4 sm:p-5 text-left flex items-start justify-between gap-4 transition-colors"
-                  >
-                    <div className="space-y-2.5 flex-1 min-w-0">
-                      <div className="flex flex-wrap items-center gap-2">
-                        <span className="text-2xs font-bold px-2 py-0.5 rounded-[4px] uppercase tracking-wider bg-tierra-600/10 text-tierra-700 dark:text-tierra-300">
-                          {AREAS_OPERATIVAS.find((a) => a.id === qa.area)?.label}
-                        </span>
-                      </div>
-                      <h3 className="font-titular text-base sm:text-lg font-bold text-ink leading-snug">
-                        {qa.pregunta}
-                      </h3>
-                      {/* Píldora de respuesta directa con acento visual lateral */}
-                      <div className="p-3.5 rounded-control bg-canvas/70 border border-hairline border-l-4 border-l-tierra-600 flex items-start gap-3 text-sm text-ink leading-relaxed">
-                        <Lightbulb className="size-4.5 text-warning shrink-0 mt-0.5" />
-                        <div>
-                          <strong className="text-tierra-600 dark:text-tierra-400 font-bold block sm:inline sm:mr-1.5">
-                            Respuesta rápida:
-                          </strong>
-                          <span className="text-ink/90 font-normal">{qa.respuestaCorta}</span>
-                        </div>
-                      </div>
-                    </div>
-                    <div className="shrink-0 pt-1">
-                      <div
-                        className={`size-8 rounded-control flex items-center justify-center transition-all border ${
-                          estaAbierta
-                            ? 'bg-tierra-600 border-tierra-600 text-white'
-                            : 'border-hairline bg-surface text-ink/60 hover:text-ink hover:border-ink/30'
-                        }`}
+            <>
+              {/* Móvil / Tablet (< lg): Acordeón compacto */}
+              <div className="space-y-2 lg:hidden">
+                {qaFiltradas.map((qa) => {
+                  const estaAbierta = qaAbierto === qa.id
+                  const areaEtiqueta = AREAS_OPERATIVAS.find((a) => a.id === qa.area)?.label
+                  return (
+                    <div
+                      key={qa.id}
+                      className={`rounded-card border transition-all overflow-hidden bg-surface shadow-2xs ${
+                        estaAbierta
+                          ? 'border-tierra-600/60 ring-1 ring-tierra-600/20'
+                          : 'border-hairline'
+                      }`}
+                    >
+                      <button
+                        type="button"
+                        onClick={() => setQaAbierto(estaAbierta ? null : qa.id)}
+                        className="w-full p-3.5 text-left flex items-center justify-between gap-3 transition-colors"
                       >
+                        <div className="min-w-0 flex-1 space-y-1">
+                          <span className="text-[10px] font-bold px-2 py-0.5 rounded-[4px] uppercase tracking-wider bg-tierra-600/10 text-tierra-700 dark:text-tierra-300 inline-block">
+                            {areaEtiqueta}
+                          </span>
+                          <h3 className="font-titular text-sm font-bold text-ink leading-snug">
+                            {qa.pregunta}
+                          </h3>
+                        </div>
                         <ChevronDown
-                          className={`size-4 transition-transform duration-200 ${
-                            estaAbierta ? 'rotate-180' : ''
+                          className={`size-4 shrink-0 text-ink/55 transition-transform duration-200 ${
+                            estaAbierta ? 'rotate-180 text-tierra-600' : ''
                           }`}
                         />
-                      </div>
-                    </div>
-                  </button>
+                      </button>
 
-                  {estaAbierta && (
-                    <div className="p-4 sm:p-5 pt-0 border-t border-hairline space-y-4 bg-canvas/25">
-                      {/* Causa del sistema (Explicación clara y serena) */}
-                      <div className="rounded-card border border-hairline bg-surface p-4 space-y-1.5 shadow-xs">
-                        <div className="flex items-center gap-2 text-xs font-bold text-ink/75 uppercase tracking-wider">
-                          <Info className="size-4 text-tierra-600 dark:text-tierra-400" />
-                          <span>Causa del sistema</span>
-                        </div>
-                        <p className="text-sm text-ink/90 leading-relaxed pl-6 font-normal">
-                          {qa.causaRaiz}
-                        </p>
-                      </div>
-
-                      {/* Pasos de solución estructurados y visuales */}
-                      <div className="rounded-card border border-tierra-600/30 bg-surface p-4 sm:p-5 space-y-3 shadow-xs">
-                        <div className="flex items-center gap-2 text-xs font-bold text-tierra-600 dark:text-tierra-400 uppercase tracking-wider">
-                          <CheckCircle2 className="size-4.5 text-success" />
-                          <span>Pasos exactos para resolverlo</span>
-                        </div>
-
-                        <div className="space-y-3 pl-1 sm:pl-2">
-                          {qa.accionSolucion.split('\n').map((line, idx) => {
-                            const match = line.match(/^(\d+)\.\s*(.*)$/)
-                            if (match) {
-                              return (
-                                <div key={idx} className="flex items-start gap-3 text-sm text-ink leading-relaxed">
-                                  <span className="size-5.5 rounded-full bg-tierra-600 text-white font-bold text-xs flex items-center justify-center shrink-0 mt-0.5 shadow-xs">
-                                    {match[1]}
-                                  </span>
-                                  <span className="flex-1 font-medium text-ink pt-0.5">{match[2]}</span>
-                                </div>
-                              )
-                            }
-                            return line.trim() ? (
-                              <p key={idx} className="text-sm text-ink/90 leading-relaxed pl-8">
-                                {line}
-                              </p>
-                            ) : null
-                          })}
-                        </div>
-                      </div>
-
-                      {/* Enlace directo a la pantalla */}
-                      {qa.rutaRecomendada ? (
-                        <div className="flex justify-end pt-1">
-                          <Link to={qa.rutaRecomendada}>
-                            <Button size="sm" icon={<ExternalLink className="size-3.5" />}>
-                              {qa.textoRuta || 'Ir a la pantalla correspondiente'}
-                            </Button>
-                          </Link>
+                      {estaAbierta ? (
+                        <div className="p-3.5 pt-3 border-t border-hairline bg-canvas/25">
+                          <DetalleQa qa={qa} />
                         </div>
                       ) : null}
                     </div>
-                  )}
+                  )
+                })}
+              </div>
+
+              {/* Escritorio (>= lg): Maestro-Detalle sin scroll largo */}
+              <div className="hidden lg:grid lg:grid-cols-[minmax(320px,430px)_1fr] lg:items-start lg:gap-5">
+                <div className="rounded-card border border-hairline bg-surface shadow-card overflow-hidden">
+                  <div className="border-b border-hairline bg-canvas/60 px-3.5 py-2.5 flex items-center justify-between text-xs">
+                    <span className="font-semibold text-ink/75">
+                      Preguntas disponibles ({qaFiltradas.length})
+                    </span>
+                    <span className="text-ink/45">Seleccione una para leer</span>
+                  </div>
+                  <div className="divide-y divide-hairline max-h-[65vh] overflow-y-auto">
+                    {qaFiltradas.map((qa) => {
+                      const seleccionada = qaActiva?.id === qa.id
+                      const areaEtiqueta = AREAS_OPERATIVAS.find((a) => a.id === qa.area)?.label
+                      return (
+                        <button
+                          key={qa.id}
+                          type="button"
+                          onClick={() => setQaAbierto(qa.id)}
+                          className={`w-full px-3.5 py-3 text-left transition-colors border-l-[3px] flex flex-col gap-1 ${
+                            seleccionada
+                              ? 'border-l-tierra-600 bg-tierra-600/8'
+                              : 'border-l-transparent hover:bg-ink/4'
+                          }`}
+                        >
+                          <span className="text-[10px] font-semibold uppercase tracking-wide text-tierra-700 dark:text-tierra-300">
+                            {areaEtiqueta}
+                          </span>
+                          <span
+                            className={`text-sm leading-snug ${
+                              seleccionada ? 'font-bold text-ink' : 'font-medium text-ink/85'
+                            }`}
+                          >
+                            {qa.pregunta}
+                          </span>
+                        </button>
+                      )
+                    })}
+                  </div>
                 </div>
-              )
-            })
+
+                {qaActiva ? (
+                  <div className="rounded-card border border-hairline bg-surface p-6 shadow-card space-y-4 lg:sticky lg:top-4">
+                    <div className="space-y-1.5 border-b border-hairline pb-3.5">
+                      <span className="text-2xs font-bold px-2.5 py-0.5 rounded-[4px] uppercase tracking-wider bg-tierra-600/10 text-tierra-700 dark:text-tierra-300 inline-block">
+                        {AREAS_OPERATIVAS.find((a) => a.id === qaActiva.area)?.label}
+                      </span>
+                      <h3 className="font-titular text-xl font-bold text-ink leading-snug">
+                        {qaActiva.pregunta}
+                      </h3>
+                    </div>
+                    <DetalleQa qa={qaActiva} />
+                  </div>
+                ) : null}
+              </div>
+            </>
           )}
         </div>
       )}
@@ -670,5 +686,67 @@ export function Manual() {
         </div>
       )}
     </>
+  )
+}
+
+function DetalleQa({ qa }: { qa: PreguntaFrecuente }) {
+  return (
+    <div className="space-y-4">
+      <div className="p-3.5 rounded-control bg-canvas/70 border border-hairline border-l-4 border-l-tierra-600 flex items-start gap-3 text-sm text-ink leading-relaxed">
+        <Lightbulb className="size-4.5 text-warning shrink-0 mt-0.5" />
+        <div>
+          <strong className="text-tierra-600 dark:text-tierra-400 font-bold block sm:inline sm:mr-1.5">
+            Respuesta rápida:
+          </strong>
+          <span className="text-ink/90 font-normal">{qa.respuestaCorta}</span>
+        </div>
+      </div>
+
+      <div className="rounded-card border border-hairline bg-surface p-4 space-y-1.5 shadow-2xs">
+        <div className="flex items-center gap-2 text-xs font-bold text-ink/75 uppercase tracking-wider">
+          <Info className="size-4 text-tierra-600 dark:text-tierra-400" />
+          <span>Causa del sistema</span>
+        </div>
+        <p className="text-sm text-ink/90 leading-relaxed pl-6 font-normal">{qa.causaRaiz}</p>
+      </div>
+
+      <div className="rounded-card border border-tierra-600/30 bg-surface p-4 space-y-3 shadow-2xs">
+        <div className="flex items-center gap-2 text-xs font-bold text-tierra-600 dark:text-tierra-400 uppercase tracking-wider">
+          <CheckCircle2 className="size-4.5 text-success" />
+          <span>Pasos exactos para resolverlo</span>
+        </div>
+
+        <div className="space-y-2.5 pl-1">
+          {qa.accionSolucion.split('\n').map((line, idx) => {
+            const match = line.match(/^(\d+)\.\s*(.*)$/)
+            if (match) {
+              return (
+                <div key={idx} className="flex items-start gap-3 text-sm text-ink leading-relaxed">
+                  <span className="size-5 rounded-full bg-tierra-600 text-white font-bold text-xs flex items-center justify-center shrink-0 mt-0.5 shadow-xs">
+                    {match[1]}
+                  </span>
+                  <span className="flex-1 font-medium text-ink">{match[2]}</span>
+                </div>
+              )
+            }
+            return line.trim() ? (
+              <p key={idx} className="text-sm text-ink/90 leading-relaxed pl-8">
+                {line}
+              </p>
+            ) : null
+          })}
+        </div>
+      </div>
+
+      {qa.rutaRecomendada ? (
+        <div className="flex justify-end pt-1">
+          <Link to={qa.rutaRecomendada}>
+            <Button size="sm" icon={<ExternalLink className="size-3.5" />}>
+              {qa.textoRuta || 'Ir a la pantalla correspondiente'}
+            </Button>
+          </Link>
+        </div>
+      ) : null}
+    </div>
   )
 }

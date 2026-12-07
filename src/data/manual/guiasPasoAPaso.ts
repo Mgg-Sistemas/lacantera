@@ -453,4 +453,231 @@ export const GUIAS_PASO_A_PASO: GuiaPasoAPaso[] = [
       'Los cambios en parámetros aplican solo a retenciones nuevas; los comprobantes ya emitidos conservan intactos los datos y montos de su emisión.',
     palabrasClave: ['administracion', 'documentos', 'vencimiento', 'configurar', 'retenciones', 'parametros', 'correlativo'],
   },
+  {
+    id: 'guia-producto-un-paso-y-reporte-dinamico',
+    titulo: 'Cómo crear un producto con stock inicial en 1 paso y emitir el Reporte Dinámico multi-almacén',
+    area: 'INVENTARIO_ALMACEN',
+    rolRequerido: 'Almacenista o Inventario (Escritura)',
+    rutaMenu: 'Inventario / Almacenes (/app/inventario)',
+    rutaDirecta: '/app/inventario',
+    resumen:
+      'Alta atómica de artículo + existencia inicial heredando al dueño del depósito, más generación del Reporte Dinámico consolidando múltiples almacenes.',
+    pasos: [
+      {
+        numero: 1,
+        titulo: 'Abrir alta de producto en el sitio correcto',
+        detalle:
+          'Entre al almacén/container deseado (o General) y pulse «+ Nuevo producto». El código interno se genera automático según la categoría.',
+        boton: '+ Nuevo producto',
+        ruta: '/app/inventario',
+      },
+      {
+        numero: 2,
+        titulo: 'Completar identificación y stock inicial en 1 paso',
+        detalle:
+          'Llene nombre, categoría, unidad y empaque (si aplica). En «Stock inicial» indique el almacén/container, cantidad y costo USD (o marque «Sin costo» si es tercero/Gobernación) y guarde.',
+      },
+      {
+        numero: 3,
+        titulo: 'Generar Reporte del almacén o Reporte Dinámico',
+        detalle:
+          'Abra el menú «Reportes» en la barra de acciones y elija «Reporte Dinámico» para marcar múltiples sitios, filtrar por dueño o categoría y exportar a PDF o Excel.',
+        boton: 'Reporte Dinámico',
+      },
+    ],
+    resultado:
+      'El artículo entra al catálogo con su existencia inicial valorada (o aislada para tercero) y el reporte refleja con precisión los depósitos seleccionados.',
+    revertir:
+      'Si erró la cantidad inicial, ajuste mediante Salida/Conteo o movimiento compensatorio; el código y catálogo quedan protegidos.',
+    palabrasClave: ['nuevo producto', '1 paso', 'stock inicial', 'reporte dinamico', 'multi-almacen', 'dueno'],
+  },
+  {
+    id: 'guia-traslado-taller-y-asignaciones',
+    titulo: 'Cómo trasladar entre almacenes, enviar al taller y liquidar asignaciones de personal',
+    area: 'INVENTARIO_ALMACEN',
+    rolRequerido: 'Almacén / Operaciones',
+    rutaMenu: 'Inventario (/app/inventario) · Asignaciones (/app/asignaciones)',
+    rutaDirecta: '/app/salidas',
+    resumen:
+      'Movimientos internos controlados: traslados espejo entre depósitos, envíos reparables al taller y devolución con solvencia de herramientas.',
+    pasos: [
+      {
+        numero: 1,
+        titulo: 'Ejecutar traslado entre sitios',
+        detalle:
+          'Pulse «⇄ Trasladar» en Inventario, elija almacén origen y destino, cargue los ítems y confirme para descontar y acreditar simultáneamente.',
+        boton: '⇄ Trasladar',
+        ruta: '/app/inventario',
+      },
+      {
+        numero: 2,
+        titulo: 'Mandar pieza o herramienta reparable al taller',
+        detalle:
+          'En «Operaciones» › «Mandar al taller» seleccione artículos marcados como reparables, describa la falla y al regresar registre su Retorno.',
+        boton: 'Mandar al taller',
+      },
+      {
+        numero: 3,
+        titulo: 'Registrar entrega y devolución (finiquito) de personal',
+        detalle:
+          'En Asignaciones (/app/asignaciones) asigne equipos/EPP por trabajador y, al retirarse o cambiar de cargo, pulse «Devolver al Almacén» para emitir Solvencia.',
+        ruta: '/app/asignaciones',
+      },
+    ],
+    resultado:
+      'Cero stock huérfano entre depósitos, control de herramientas en reparación y solvencias verificadas antes de liquidar nómina.',
+    revertir:
+      'Un traslado equivocado se revierte con otro traslado inverso; una devolución mal asentada se corrige reasignando al trabajador.',
+    palabrasClave: ['trasladar', 'taller', 'asignaciones', 'herramientas', 'retorno', 'solvencia'],
+  },
+  {
+    id: 'guia-surtidor-combustible-y-mantenimiento-maquinaria',
+    titulo: 'Cómo recepcionar diésel, surtir maquinaria con horómetro y registrar mantenimiento en Maquinaria',
+    area: 'COMBUSTIBLE_MAQUINAS',
+    rolRequerido: 'Despachador de Combustible / Jefe de Taller',
+    rutaMenu: 'Combustible (/app/combustible) · Maquinaria (/app/maquinaria)',
+    rutaDirecta: '/app/combustible',
+    resumen:
+      'Control de flujo del combustible desde la llegada en cisterna hasta el despacho por horómetro y el paso a taller de equipos pesados.',
+    pasos: [
+      {
+        numero: 1,
+        titulo: 'Registrar recepción en tanque de combustible',
+        detalle:
+          'Ingrese la cisterna indicando tanque destino, litros recibidos, proveedor/orden y nivel por varilla/aforo.',
+        ruta: '/app/combustible',
+      },
+      {
+        numero: 2,
+        titulo: 'Surtir máquina operativa validando horómetro',
+        detalle:
+          'Seleccione equipo marcado OPERATIVO, lea físicamente el reloj horómetro (debe ser mayor al registro previo) e indique los litros despachados.',
+      },
+      {
+        numero: 3,
+        titulo: 'Pasar equipo a Taller si alcanza ciclo preventivo o avería',
+        detalle:
+          'En /app/maquinaria cambie el estado del equipo a En Taller, abra mantenimiento y luego restitúyalo a «Operativa» para reanudar surtido.',
+        ruta: '/app/maquinaria',
+      },
+    ],
+    resultado:
+      'Trazabilidad exacta de litros por hora operada (L/h) y bloqueo automático de consumo sobre equipos parados.',
+    revertir:
+      'Un error tipográfico de horómetro requiere autorización de Administrador para corregir el registro previo o usar «Sustitución de Horómetro».',
+    palabrasClave: ['combustible', 'horometro', 'surtidor', 'tanque', 'maquinaria', 'taller'],
+  },
+  {
+    id: 'guia-explotacion-acarreos-y-plantas',
+    titulo: 'Cómo registrar extracción, acarreos internos y producción de Plantas en Explotación',
+    area: 'EXPLOTACION_MINA',
+    rolRequerido: 'Supervisor de Mina / Explotación',
+    rutaMenu: 'Operación › Explotación (/app/explotacion)',
+    rutaDirecta: '/app/explotacion',
+    resumen:
+      'Seguimiento desde el frente de explotación (tajo/banco) y viajes internos hasta la producción triturada/lavada en plantas y stockpiles.',
+    pasos: [
+      {
+        numero: 1,
+        titulo: 'Anotar extracción / cubicación del banco',
+        detalle:
+          'Registre metros cúbicos extraídos según cota/banco y densidad estándar del material para proyectar toneladas.',
+        ruta: '/app/explotacion',
+      },
+      {
+        numero: 2,
+        titulo: 'Cargar acarreos internos hacia planta o patio',
+        detalle:
+          'Asiente los viajes de volteo entre el frente y las pilas de alimentación de Planta Fija o Planta de Lavado.',
+      },
+      {
+        numero: 3,
+        titulo: 'Reportar producción final por turno y comparar con Romana',
+        detalle:
+          'Registre m³/toneladas producidas por árido (arena lavada, piedra picada, polvillo) para cruzar con lo pesado en báscula.',
+      },
+    ],
+    resultado:
+      'Control real de inventarios de agregados en patio y medición de rendimiento por turno de planta.',
+    revertir:
+      'Las correcciones de turno se auditan registrando nota justificativa según permisos del supervisor.',
+    palabrasClave: ['explotacion', 'plantas', 'acarreos', 'cubicacion', 'tajo', 'mina', 'produccion'],
+  },
+  {
+    id: 'guia-facturacion-cobros-y-notas-ajuste',
+    titulo: 'Cómo facturar despachos, consolidar notas de entrega y aplicar Notas de Débito/Crédito',
+    area: 'FACTURACION_VENTAS',
+    rolRequerido: 'Facturación / Ventas',
+    rutaMenu: 'Facturación (/app/facturacion)',
+    rutaDirecta: '/app/facturacion',
+    resumen:
+      'Conversión de notas de entrega pesadas en romana a facturas fiscales, registro de cobros y emisión de notas fiscales por diferencial cambiario o devoluciones.',
+    pasos: [
+      {
+        numero: 1,
+        titulo: 'Completar notas de despacho tras pesaje',
+        detalle:
+          'En Notas de Despacho complete tara, peso bruto, chofer y placa sobre despachos «Por completar».',
+        ruta: '/app/facturacion/notas-entrega',
+      },
+      {
+        numero: 2,
+        titulo: 'Facturar individual o consolidar notas del cliente',
+        detalle:
+          'Filtre por cliente, seleccione una o varias notas de entrega despachadas y pulse «Facturar seleccionadas».',
+        boton: 'Facturar seleccionadas',
+      },
+      {
+        numero: 3,
+        titulo: 'Asentar cobro y ajustar diferencias fiscales',
+        detalle:
+          'Registre pagos/abonos en la factura. Si la tasa BCV subió entre emisión y cobro en Bs, emita Nota de Débito; si hay devolución/descuento, emita Nota de Crédito.',
+        ruta: '/app/facturacion/notas-debito',
+      },
+    ],
+    resultado:
+      'Libro de ventas cuadrado al 100% ante el SENIAT y cuentas por cobrar actualizadas por cliente.',
+    revertir:
+      'Nunca borre facturas con número de control usado; utilice Notas de Crédito o Débito según normativa vigente.',
+    palabrasClave: ['facturacion', 'notas de entrega', 'consolidar', 'cobros', 'nota de debito', 'nota de credito'],
+  },
+  {
+    id: 'guia-usuarios-auditoria-y-pwa',
+    titulo: 'Cómo configurar permisos por usuario, consultar Auditoría (Timeline/Reportes) e instalar la PWA',
+    area: 'SISTEMA_CONFIG',
+    rolRequerido: 'ADMIN para Usuarios/Auditoría · Todo usuario para PWA/Push',
+    rutaMenu: 'Configuración (/app/config/usuarios · /app/config/auditoria) · Mi cuenta (/app/cuenta)',
+    rutaDirecta: '/app/config/auditoria',
+    resumen:
+      'Administración de accesos por módulo y almacén, rastreo auditable en Timeline/Fichas/Tabla e instalación de la aplicación móvil/escritorio con alertas push.',
+    pasos: [
+      {
+        numero: 1,
+        titulo: 'Asignar roles, permisos y almacenes en Usuarios',
+        detalle:
+          'En /app/config/usuarios edite la ficha del usuario para definir su rol, permisos de lectura/escritura por módulo y los almacenes puntuales que puede gestionar.',
+        ruta: '/app/config/usuarios',
+      },
+      {
+        numero: 2,
+        titulo: 'Auditar actividad en Timeline y generar Reporte Dinámico',
+        detalle:
+          'Como ADMIN entre a /app/config/auditoria. Alterne entre «Timeline (Fichas)» y «Tabla (Antes → Después)», o abra «Exportar / Reporte» para agrupar por usuario/sesión/módulo y descargar PDF o Excel.',
+        ruta: '/app/config/auditoria',
+      },
+      {
+        numero: 3,
+        titulo: 'Instalar App PWA y activar Push + Sonido',
+        detalle:
+          'En «Mi cuenta» (/app/cuenta) pulse «Instalar aplicación» (o Compartir › Agregar a pantalla de inicio en iOS), presione «Activar push», acepte el permiso y valide con «Enviar prueba».',
+        boton: 'Activar push',
+        ruta: '/app/cuenta',
+      },
+    ],
+    resultado:
+      'Accesos segmentados por responsabilidad, auditoría exportable y clara, y alertas nativas activas en el dispositivo.',
+    revertir:
+      'Los permisos y suscripciones push pueden modificarse o pausarse en cualquier instante; la bitácora de auditoría es inmutable por seguridad.',
+    palabrasClave: ['usuarios', 'permisos', 'auditoria', 'timeline', 'pwa', 'push', 'notificaciones'],
+  },
 ]

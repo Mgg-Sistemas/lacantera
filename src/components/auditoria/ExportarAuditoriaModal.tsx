@@ -520,13 +520,13 @@ export function ExportarAuditoriaModal({
                 ? f.modulo
                 : f.operacion_label,
           cuerpo: f.interpretacion,
-          detalle:
-            agrupacion === 'detallado' || agrupacion === 'sesion'
-              ? f.detalle_cambios
-              : `${f.sesiones ? `${f.sesiones} sesiones (${fmtDuracionCorta(f.duracion_seg)}) · ` : ''}${f.acciones} cambios (${f.inserts} altas, ${f.updates} ediciones, ${f.deletes} bajas)`,
+          detalle: f.detalle_cambios,
           meta: [
-            f.fecha_inicio !== '—' ? f.fecha_inicio : '',
+            f.fecha_inicio !== '—' ? `Fecha: ${f.fecha_inicio}` : '',
             f.fecha_fin !== '—' && agrupacion === 'sesion' ? f.fecha_fin : '',
+            f.sesiones > 0 && agrupacion !== 'detallado'
+              ? `${f.sesiones} ${f.sesiones === 1 ? 'sesión' : 'sesiones'} (${fmtDuracionCorta(f.duracion_seg)})`
+              : '',
             f.dispositivo_ip !== '—' ? f.dispositivo_ip : '',
             f.motivo !== '—' ? `Motivo: ${f.motivo}` : '',
           ]
@@ -999,28 +999,36 @@ export function ExportarAuditoriaModal({
                   No hay registros que coincidan con los filtros elegidos.
                 </div>
               ) : (
-                <div className="grid max-h-72 gap-2.5 overflow-y-auto pr-1 sm:grid-cols-2">
+                <div className="grid max-h-80 gap-2.5 overflow-y-auto pr-1 sm:grid-cols-2">
                   {filas.slice(0, 60).map((f) => (
                     <div
                       key={f.id}
                       className="border-hairline border-l-tierra-600 bg-surface rounded-xl border border-l-4 p-3 text-xs shadow-2xs"
                     >
-                      <div className="mb-1 flex items-start justify-between gap-2">
-                        <span className="text-ink font-bold leading-snug">{f.grupo}</span>
-                        <span className="bg-tierra-600/12 text-tierra-800 dark:text-tierra-200 shrink-0 rounded-md px-1.5 py-0.5 text-[10px] font-semibold">
-                          {f.modulo !== '—' ? f.modulo : f.operacion_label}
+                      <div className="mb-1.5 flex flex-wrap items-start justify-between gap-2">
+                        <span className="text-ink min-w-0 flex-1 break-words font-bold leading-snug">
+                          {f.grupo}
+                        </span>
+                        <span className="bg-tierra-600/12 text-tierra-800 dark:text-tierra-200 max-w-full shrink-0 break-words rounded-md px-1.5 py-0.5 text-[10px] font-semibold">
+                          {agrupacion === 'detallado'
+                            ? `${f.operacion_label} · ${f.modulo}`
+                            : f.modulo !== '—'
+                              ? f.modulo
+                              : f.operacion_label}
                         </span>
                       </div>
-                      <p className="text-ink/85 mb-1.5 leading-snug">{f.interpretacion}</p>
-                      <p className="text-tierra-700 dark:text-tierra-300 bg-canvas/70 rounded-md px-2 py-1 text-[11px] font-medium">
-                        {agrupacion === 'detallado' || agrupacion === 'sesion'
-                          ? f.detalle_cambios
-                          : `${f.sesiones ? `${f.sesiones} sesiones (${fmtDuracionCorta(f.duracion_seg)}) · ` : ''}${f.acciones} cambios (${f.inserts} altas · ${f.updates} ed. · ${f.deletes} bajas)`}
+                      <p className="text-ink/90 mb-2 break-words leading-relaxed">{f.interpretacion}</p>
+                      <p className="text-tierra-700 dark:text-tierra-300 bg-canvas/70 break-words rounded-md px-2 py-1.5 text-[11px] font-medium leading-relaxed">
+                        {f.detalle_cambios}
                       </p>
-                      <p className="text-ink/50 mt-1.5 text-[11px]">
+                      <p className="text-ink/55 mt-1.5 break-words text-[11px]">
                         {[
                           f.fecha_inicio !== '—' ? f.fecha_inicio : '',
+                          f.sesiones > 0 && agrupacion !== 'detallado'
+                            ? `${f.sesiones} ${f.sesiones === 1 ? 'sesión' : 'sesiones'} (${fmtDuracionCorta(f.duracion_seg)})`
+                            : '',
                           f.dispositivo_ip !== '—' ? f.dispositivo_ip : '',
+                          f.motivo !== '—' ? `Motivo: ${f.motivo}` : '',
                         ]
                           .filter(Boolean)
                           .join(' · ')}
@@ -1030,7 +1038,7 @@ export function ExportarAuditoriaModal({
                 </div>
               )
             ) : (
-              <div className="border-hairline max-h-64 overflow-auto rounded-xl border">
+              <div className="border-hairline max-h-72 overflow-auto rounded-xl border">
                 <table className="w-full text-xs">
                   <thead className="bg-canvas sticky top-0 z-10">
                     <tr className="border-hairline text-ink/60 border-b text-left">
@@ -1067,11 +1075,21 @@ export function ExportarAuditoriaModal({
                         <tr key={f.id} className="hover:bg-ink/3">
                           {visibles.map((c) => {
                             const info = colInfo(c)
+                            const esAncha =
+                              c === 'interpretacion' ||
+                              c === 'detalle_cambios' ||
+                              c === 'motivo'
+                            const esCompacta = info.alineacion === 'right' || c === 'fecha_inicio' || c === 'fecha_fin'
                             return (
                               <td
                                 key={c}
                                 className={cn(
-                                  'text-ink/85 max-w-[260px] truncate px-2.5 py-1.5',
+                                  'text-ink/85 px-2.5 py-2 align-top',
+                                  esCompacta
+                                    ? 'whitespace-nowrap'
+                                    : esAncha
+                                      ? 'min-w-[200px] max-w-[340px] whitespace-normal break-words leading-relaxed'
+                                      : 'min-w-[110px] max-w-[220px] whitespace-normal break-words',
                                   info.alineacion === 'right' && 'text-right tabular-nums',
                                 )}
                               >

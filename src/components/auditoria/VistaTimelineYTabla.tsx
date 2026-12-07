@@ -89,19 +89,19 @@ export function ChipsAntesDespues({
                   : 'border-hairline bg-canvas text-ink/75',
           )}
         >
-          <span className="text-ink/55 font-semibold">{c.campo}:</span>
+          <span className="text-ink/65 font-semibold">{c.campo}:</span>
           {c.tipo === 'cambio' && c.antes !== undefined ? (
             <>
-              <span className="text-ink/50 max-w-[140px] truncate line-through decoration-ink/35">
+              <span className="text-ink/55 break-words line-through decoration-ink/35">
                 {c.antes}
               </span>
               <ArrowRight className="text-tierra-600 size-3 shrink-0" />
-              <span className="text-ink max-w-[160px] truncate font-semibold">
+              <span className="text-ink break-words font-semibold">
                 {c.despues}
               </span>
             </>
           ) : (
-            <span className={cn('max-w-[200px] truncate', !compacto && 'font-medium')}>
+            <span className={cn('break-words', !compacto && 'font-medium')}>
               {c.despues}
             </span>
           )}
@@ -167,18 +167,27 @@ export function VistaTimelineYTabla({
                 </Chip>
               </div>
 
-              {/* Riel vertical cronológico */}
-              <div className="border-hairline relative ml-4 space-y-3 border-l-2 pl-5">
+              {/* Riel vertical cronológico visible y continuo */}
+              <div className="relative pl-10 space-y-3.5">
+                <span
+                  aria-hidden="true"
+                  className="bg-tierra-500/50 dark:bg-tierra-400/45 pointer-events-none absolute top-4 bottom-4 left-[15px] w-[2.5px] rounded-full"
+                />
                 {dia.items.map((m) => {
                   const interp = interpretarMovimientoHumano(m, undefined)
                   const inline = resumirAntesDespuesInline(m, 4)
                   const persona = m.nombre?.trim() || m.usuario
                   return (
                     <div key={m.id} className="relative">
+                      {/* Conector horizontal desde el riel hacia la ficha */}
+                      <span
+                        aria-hidden="true"
+                        className="bg-tierra-500/45 dark:bg-tierra-400/40 pointer-events-none absolute -left-[12px] top-[26px] h-[2px] w-3"
+                      />
                       {/* Nodo en el riel */}
                       <span
                         className={cn(
-                          'absolute -left-[31px] top-3.5 flex size-6 items-center justify-center rounded-full border shadow-2xs',
+                          'ring-canvas absolute -left-[37px] top-3.5 flex size-7 items-center justify-center rounded-full border-2 shadow-xs ring-4',
                           colorNodoTimeline(m),
                         )}
                       >
@@ -188,7 +197,7 @@ export function VistaTimelineYTabla({
                       <button
                         type="button"
                         onClick={() => onSeleccionarMovimiento(m)}
-                        className="border-hairline bg-surface hover:border-tierra-500/45 w-full rounded-xl border p-3.5 text-left shadow-2xs transition-colors"
+                        className="border-hairline bg-surface hover:border-tierra-500/55 w-full rounded-xl border p-3.5 text-left shadow-2xs transition-colors"
                       >
                         <div className="mb-1.5 flex flex-wrap items-center justify-between gap-2">
                           <div className="flex flex-wrap items-center gap-2">
@@ -235,55 +244,55 @@ export function VistaTimelineYTabla({
         </div>
       ) : (
         <div className="overflow-x-auto rounded-xl border border-hairline bg-surface">
-          <table className="w-full min-w-[860px] text-left text-sm">
+          <table className="w-full min-w-[780px] text-left text-sm">
             <thead className="border-hairline bg-canvas/60 text-ink/55 border-b text-xs uppercase">
               <tr>
-                <th className="px-4 py-3 font-semibold">Fecha y hora</th>
-                <th className="px-4 py-3 font-semibold">Usuario</th>
-                <th className="px-4 py-3 font-semibold">Acción · Módulo</th>
-                <th className="px-4 py-3 font-semibold">Qué ocurrió y Antes → Después</th>
-                <th className="px-4 py-3 text-right font-semibold">Detalle</th>
+                <th className="w-[140px] px-3.5 py-3 font-semibold">Fecha y hora</th>
+                <th className="w-[170px] px-3.5 py-3 font-semibold">Usuario</th>
+                <th className="w-[175px] px-3.5 py-3 font-semibold">Acción · Módulo</th>
+                <th className="px-3.5 py-3 font-semibold">Qué ocurrió y Antes → Después</th>
+                <th className="w-[110px] px-3.5 py-3 text-right font-semibold">Detalle</th>
               </tr>
             </thead>
             <tbody className="divide-hairline divide-y">
               {filas.map((m) => {
                 const interp = interpretarMovimientoHumano(m, undefined)
-                const inline = resumirAntesDespuesInline(m, 3)
+                const inline = resumirAntesDespuesInline(m, 4)
                 return (
                   <tr
                     key={m.id}
                     onClick={() => onSeleccionarMovimiento(m)}
                     className="hover:bg-ink/3 cursor-pointer transition-colors"
                   >
-                    <td className="text-ink/70 px-4 py-3 align-top whitespace-nowrap tabular-nums">
+                    <td className="text-ink/70 px-3.5 py-3 align-top whitespace-nowrap tabular-nums">
                       <div className="text-xs font-medium">{fechaHora(m.ocurrido_en)}</div>
                       <div className="text-ink/40 text-[11px]">{hace(m.ocurrido_en)}</div>
                     </td>
-                    <td className="px-4 py-3 align-top whitespace-nowrap">
-                      <div className="text-ink font-medium">
+                    <td className="px-3.5 py-3 align-top">
+                      <div className="text-ink break-words font-medium leading-snug">
                         {m.nombre?.trim() || m.usuario}
                       </div>
                       {m.nombre ? (
-                        <div className="text-ink/45 font-mono text-[11px]">
+                        <div className="text-ink/45 break-all font-mono text-[11px]">
                           @{m.usuario}
                         </div>
                       ) : null}
                     </td>
-                    <td className="px-4 py-3 align-top">
+                    <td className="px-3.5 py-3 align-top">
                       <div className="mb-1">
                         <Chip tone={TONO[m.operacion]}>
                           {VERBOS[m.operacion] ?? m.operacion}
                         </Chip>
                       </div>
-                      <div className="text-ink/80 text-xs font-semibold">
+                      <div className="text-ink/80 break-words text-xs font-semibold">
                         {m.modulo ?? '—'}
                       </div>
-                      <div className="text-ink/50 text-xs">
+                      <div className="text-ink/50 break-words text-xs">
                         {nombreDeTabla(m.tabla)}
                       </div>
                     </td>
-                    <td className="px-4 py-3 align-top">
-                      <p className="text-ink/90 mb-1.5 text-xs leading-relaxed font-medium">
+                    <td className="min-w-[260px] px-3.5 py-3 align-top">
+                      <p className="text-ink/90 mb-1.5 break-words text-xs leading-relaxed font-medium">
                         {interp.frasePrincipal}
                       </p>
                       <ChipsAntesDespues
@@ -291,8 +300,13 @@ export function VistaTimelineYTabla({
                         restantes={inline.restantes}
                         compacto
                       />
+                      {m.motivo ? (
+                        <p className="text-ink/60 mt-1.5 break-words text-[11px] italic">
+                          Motivo: «{m.motivo}»
+                        </p>
+                      ) : null}
                     </td>
-                    <td className="px-4 py-3 align-top text-right whitespace-nowrap">
+                    <td className="px-3.5 py-3 align-top text-right whitespace-nowrap">
                       <Button
                         variant="soft"
                         size="sm"

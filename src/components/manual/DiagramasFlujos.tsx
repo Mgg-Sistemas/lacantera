@@ -20,18 +20,26 @@ import {
   Truck,
   RefreshCw,
   SlidersHorizontal,
+  ClipboardCheck,
+  Smartphone,
+  ArrowLeftRight,
+  Users,
+  Shield,
 } from 'lucide-react'
 import { Button } from '@/components/ui/Button'
 
 type CategoriaDiagrama =
   | 'TODOS'
   | 'COMPRAS'
-  | 'ROMANA'
   | 'FISCAL'
+  | 'ALMACEN'
+  | 'VENTAS'
+  | 'ROMANA'
   | 'COMBUSTIBLE'
   | 'MAQUINARIA'
-  | 'ALMACEN'
+  | 'NOMINA'
   | 'BANCOS'
+  | 'SISTEMA'
 
 interface CategoriaFiltro {
   id: CategoriaDiagrama
@@ -41,14 +49,17 @@ interface CategoriaFiltro {
 }
 
 const CATEGORIAS: CategoriaFiltro[] = [
-  { id: 'TODOS', label: 'Todos los casos', icono: '🗺️', conteo: 12 },
-  { id: 'COMPRAS', label: 'Compras y Delivery', icono: '🛒', conteo: 2 },
-  { id: 'ROMANA', label: 'Romana y Despachos', icono: '⚖️', conteo: 1 },
-  { id: 'FISCAL', label: 'Fiscal, Admin y Retenciones', icono: '🧾', conteo: 3 },
+  { id: 'TODOS', label: 'Todos los casos', icono: '🗺️', conteo: 20 },
+  { id: 'COMPRAS', label: 'Compras y Delivery', icono: '🛒', conteo: 4 },
+  { id: 'FISCAL', label: 'Fiscal, Admin y Retenciones', icono: '🧾', conteo: 4 },
+  { id: 'ALMACEN', label: 'Almacén, Terceros y Taller', icono: '📦', conteo: 3 },
+  { id: 'VENTAS', label: 'Ventas y Facturación', icono: '🧾', conteo: 1 },
+  { id: 'ROMANA', label: 'Romana y Despachos', icono: '⚖️', conteo: 2 },
   { id: 'COMBUSTIBLE', label: 'Mina y Combustible', icono: '⛽', conteo: 2 },
   { id: 'MAQUINARIA', label: 'Flota y Mantenimiento', icono: '🚜', conteo: 1 },
-  { id: 'ALMACEN', label: 'Almacén, Terceros y Herramientas', icono: '📦', conteo: 2 },
+  { id: 'NOMINA', label: 'Personal y Nómina', icono: '👥', conteo: 1 },
   { id: 'BANCOS', label: 'Bancos y Feriados', icono: '🏦', conteo: 1 },
+  { id: 'SISTEMA', label: 'Usuarios, Auditoría y PWA', icono: '⚙️', conteo: 1 },
 ]
 
 export function DiagramasFlujos() {
@@ -1217,6 +1228,505 @@ export function DiagramasFlujos() {
                 <p className="font-bold text-ink">Correlativos, Régimen y Tasas</p>
                 <p className="text-2xs text-ink/70">
                   Defina Agente de IVA, Contribuyente Especial, UT, IGTF, conceptos ISLR (Decreto 1.808), supuestos 100% y serie inicial de R14 por período.
+                </p>
+              </div>
+            </div>
+          </div>
+        </section>
+      )}
+
+      {/* ========================================================================= */}
+      {/* CASO 13: CONTROL DE DESPACHO Y FORMATO DE SALIDA AUTORIZADA */}
+      {/* ========================================================================= */}
+      {coincide('ROMANA') && (
+        <section className="rounded-card border border-hairline bg-surface p-5 sm:p-6 shadow-card space-y-5">
+          <div className="flex flex-col sm:flex-row sm:items-start justify-between gap-4">
+            <div className="flex items-center gap-3">
+              <div className="size-11 rounded-control bg-tierra-600/10 text-tierra-600 flex items-center justify-center shrink-0">
+                <ClipboardCheck className="size-6" />
+              </div>
+              <div>
+                <div className="flex items-center gap-2">
+                  <span className="text-2xs font-bold uppercase tracking-wider px-2 py-0.5 rounded bg-sky-500/10 text-sky-600 font-mono">
+                    CASO 13 · SEGURIDAD Y DESPACHO
+                  </span>
+                  <span className="text-2xs text-ink/50">Control de Despacho &amp; Garita</span>
+                </div>
+                <h3 className="font-titular text-base sm:text-lg font-bold text-ink">
+                  Control de Despacho Diario y Formato de Salida Autorizada
+                </h3>
+                <p className="text-xs text-ink/65">
+                  Separación entre pesaje físico en romana, planilla de control de despacho y respaldo fotográfico en puerta.
+                </p>
+              </div>
+            </div>
+            <div className="flex gap-2">
+              <Link to="/app/control-despacho">
+                <Button size="sm" variant="outline" icon={<ExternalLink className="size-3.5" />}>
+                  Control Despacho
+                </Button>
+              </Link>
+              <Link to="/app/salidas">
+                <Button size="sm" variant="outline" icon={<ExternalLink className="size-3.5" />}>
+                  Salidas
+                </Button>
+              </Link>
+            </div>
+          </div>
+
+          <div className="p-4 rounded-control bg-canvas/80 border border-hairline">
+            <div className="grid grid-cols-1 md:grid-cols-4 gap-3 text-xs">
+              <div className="p-3 rounded bg-surface border border-hairline space-y-1">
+                <span className="text-2xs font-bold text-sky-600 uppercase">1. Salida Autorizada</span>
+                <p className="font-bold text-ink">Solicitud &amp; Aprobación</p>
+                <p className="text-2xs text-ink/70">Desde /app/salidas se emite el formato indicando vehículo, placa, chofer, materiales y destino.</p>
+              </div>
+              <div className="p-3 rounded bg-surface border border-hairline space-y-1">
+                <span className="text-2xs font-bold text-tierra-600 uppercase">2. Anexo Fotográfico</span>
+                <p className="font-bold text-ink">Evidencia Obligatoria</p>
+                <p className="text-2xs text-ink/70">Captura de carga visible, precinto y firmas de despachador, conductor y vigilancia de garita.</p>
+              </div>
+              <div className="p-3 rounded bg-surface border border-hairline space-y-1">
+                <span className="text-2xs font-bold text-amber-600 uppercase">3. Control Despacho</span>
+                <p className="font-bold text-ink">Planilla Consolidada</p>
+                <p className="text-2xs text-ink/70">/app/control-despacho audita los viajes del día sin dar acceso a edición de báscula o tasas.</p>
+              </div>
+              <div className="p-3 rounded bg-emerald-500/10 border border-emerald-500/30 space-y-1">
+                <span className="text-2xs font-bold text-emerald-600 uppercase">4. PDF Limpio</span>
+                <p className="font-bold text-emerald-700 dark:text-emerald-300">Archivo Impreso</p>
+                <p className="text-2xs text-ink/80">El formato PDF oculta casilleros sin completar y conserva respaldo en auditoría inmutable.</p>
+              </div>
+            </div>
+          </div>
+        </section>
+      )}
+
+      {/* ========================================================================= */}
+      {/* CASO 14: BUZÓN MÓVIL, MULTI-EMPRESA, TXT IVA Y XML ISLR */}
+      {/* ========================================================================= */}
+      {coincide('FISCAL') && (
+        <section className="rounded-card border border-hairline bg-surface p-5 sm:p-6 shadow-card space-y-5">
+          <div className="flex flex-col sm:flex-row sm:items-start justify-between gap-4">
+            <div className="flex items-center gap-3">
+              <div className="size-11 rounded-control bg-tierra-600/10 text-tierra-600 flex items-center justify-center shrink-0">
+                <Smartphone className="size-6" />
+              </div>
+              <div>
+                <div className="flex items-center gap-2">
+                  <span className="text-2xs font-bold uppercase tracking-wider px-2 py-0.5 rounded bg-emerald-500/15 text-emerald-600 font-mono">
+                    CASO 14 · CAPTACIÓN MÓVIL Y SENIAT
+                  </span>
+                  <span className="text-2xs text-ink/50">Buzón Teléfono &amp; Declaración</span>
+                </div>
+                <h3 className="font-titular text-base sm:text-lg font-bold text-ink">
+                  Buzón Móvil Multi-Empresa, Control de Retenciones y Exportación TXT/XML
+                </h3>
+                <p className="text-xs text-ink/65">
+                  Ingreso de facturas externas desde el teléfono hasta la declaración quincenal oficial ante el SENIAT.
+                </p>
+              </div>
+            </div>
+            <div className="flex gap-2">
+              <Link to="/app/retenciones?tab=buzon">
+                <Button size="sm" variant="outline" icon={<ExternalLink className="size-3.5" />}>
+                  Buzón Móvil
+                </Button>
+              </Link>
+              <Link to="/app/retenciones?tab=reportes">
+                <Button size="sm" variant="outline" icon={<ExternalLink className="size-3.5" />}>
+                  Reportes TXT/XML
+                </Button>
+              </Link>
+            </div>
+          </div>
+
+          <div className="p-4 rounded-control bg-canvas/80 border border-hairline">
+            <div className="grid grid-cols-1 md:grid-cols-4 gap-3 text-xs">
+              <div className="p-3 rounded bg-surface border border-hairline space-y-1">
+                <span className="text-2xs font-bold text-sky-600 uppercase">1. Teléfono / Obra</span>
+                <p className="font-bold text-ink">📱 Vista Teléfono</p>
+                <p className="text-2xs text-ink/70">En /app/retenciones/telefono se fotografía la factura eligiendo la empresa receptora exacta.</p>
+              </div>
+              <div className="p-3 rounded bg-surface border border-hairline space-y-1">
+                <span className="text-2xs font-bold text-amber-600 uppercase">2. Bandera &amp; Cola</span>
+                <p className="font-bold text-ink">📥 Buzón Móvil / Por Hacer</p>
+                <p className="text-2xs text-ink/70">Las facturas nuevas alertan en el contador. Pulsa «Retener» o marca «No aplica» con motivo si no procede.</p>
+              </div>
+              <div className="p-3 rounded bg-surface border border-hairline space-y-1">
+                <span className="text-2xs font-bold text-tierra-600 uppercase">3. Emisión Fiscal</span>
+                <p className="font-bold text-ink">IVA / ISLR / Municipal / IGTF</p>
+                <p className="text-2xs text-ink/70">Se asigna correlativo R14 por empresa, período activo y concepto Decreto 1.808 sin duplicados.</p>
+              </div>
+              <div className="p-3 rounded bg-emerald-500/10 border border-emerald-500/30 space-y-1">
+                <span className="text-2xs font-bold text-emerald-600 uppercase">4. Cierre Quincenal</span>
+                <p className="font-bold text-emerald-700 dark:text-emerald-300">TXT IVA &amp; XML ISLR</p>
+                <p className="text-2xs text-ink/80">En Reportes se descarga el TXT tabulado de 16 campos (IVA) y el XML oficial de ISLR por período.</p>
+              </div>
+            </div>
+          </div>
+        </section>
+      )}
+
+      {/* ========================================================================= */}
+      {/* CASO 15: COMPRA DIRECTA, SERVICIOS Y GASTOS OPERATIVOS */}
+      {/* ========================================================================= */}
+      {coincide('COMPRAS') && (
+        <section className="rounded-card border border-hairline bg-surface p-5 sm:p-6 shadow-card space-y-5">
+          <div className="flex flex-col sm:flex-row sm:items-start justify-between gap-4">
+            <div className="flex items-center gap-3">
+              <div className="size-11 rounded-control bg-tierra-600/10 text-tierra-600 flex items-center justify-center shrink-0">
+                <Receipt className="size-6" />
+              </div>
+              <div>
+                <div className="flex items-center gap-2">
+                  <span className="text-2xs font-bold uppercase tracking-wider px-2 py-0.5 rounded bg-sky-500/10 text-sky-600 font-mono">
+                    CASO 15 · CANALES ALTERNOS DE COMPRA
+                  </span>
+                  <span className="text-2xs text-ink/50">Directa, Servicios y Gastos</span>
+                </div>
+                <h3 className="font-titular text-base sm:text-lg font-bold text-ink">
+                  Decisión de Canal: Compra Directa vs Solicitud de Servicio vs Gastos
+                </h3>
+                <p className="text-xs text-ink/65">
+                  Cuándo usar cada canal para no trabar emergencias ni contaminar el stock físico de repuestos.
+                </p>
+              </div>
+            </div>
+            <div className="flex gap-2">
+              <Link to="/app/compras/directa">
+                <Button size="sm" variant="outline" icon={<ExternalLink className="size-3.5" />}>
+                  Compra Directa
+                </Button>
+              </Link>
+              <Link to="/app/gastos">
+                <Button size="sm" variant="outline" icon={<ExternalLink className="size-3.5" />}>
+                  Gastos
+                </Button>
+              </Link>
+            </div>
+          </div>
+
+          <div className="p-4 rounded-control bg-canvas/80 border border-hairline">
+            <div className="grid grid-cols-1 md:grid-cols-3 gap-3 text-xs">
+              <div className="p-3.5 rounded-control bg-surface border border-sky-500/35 space-y-1.5">
+                <span className="text-2xs font-bold text-sky-600 uppercase font-mono">🛒 COMPRA DIRECTA</span>
+                <p className="font-bold text-ink">Emergencias / Sin Proveedor Formal</p>
+                <p className="text-2xs text-ink/70">
+                  Para insumos menores o de emergencia sin cuadro comparativo. Registra renglones, monto y soporte en /app/compras/directa.
+                </p>
+              </div>
+              <div className="p-3.5 rounded-control bg-surface border border-amber-500/35 space-y-1.5">
+                <span className="text-2xs font-bold text-amber-600 uppercase font-mono">🛠 SOLICITUD DE SERVICIO</span>
+                <p className="font-bold text-ink">Intangibles / Mantenimiento Externo</p>
+                <p className="text-2xs text-ink/70">
+                  Recargas de gas/agua, grúa o reparación externa. Cotiza y aprueba OC pero cierra con «🔧 Servicio realizado» sin entrar a depósito.
+                </p>
+              </div>
+              <div className="p-3.5 rounded-control bg-surface border border-emerald-500/35 space-y-1.5">
+                <span className="text-2xs font-bold text-emerald-600 uppercase font-mono">🧾 MÓDULO GASTOS</span>
+                <p className="font-bold text-ink">Facturas Físicas &amp; Caja Chica</p>
+                <p className="text-2xs text-ink/70">
+                  Transcripción rápida de recibos y gastos operativos con categoría, moneda y foto adjunta para cierre contable en /app/gastos.
+                </p>
+              </div>
+            </div>
+          </div>
+        </section>
+      )}
+
+      {/* ========================================================================= */}
+      {/* CASO 16: REVISIÓN DE ALMACÉN ANTES DE COMPRAS */}
+      {/* ========================================================================= */}
+      {coincide('COMPRAS') && (
+        <section className="rounded-card border border-hairline bg-surface p-5 sm:p-6 shadow-card space-y-5">
+          <div className="flex flex-col sm:flex-row sm:items-start justify-between gap-4">
+            <div className="flex items-center gap-3">
+              <div className="size-11 rounded-control bg-tierra-600/10 text-tierra-600 flex items-center justify-center shrink-0">
+                <ShieldCheck className="size-6" />
+              </div>
+              <div>
+                <div className="flex items-center gap-2">
+                  <span className="text-2xs font-bold uppercase tracking-wider px-2 py-0.5 rounded bg-amber-500/15 text-amber-600 font-mono">
+                    CASO 16 · CONTROL PREVIO DE STOCK
+                  </span>
+                  <span className="text-2xs text-ink/50">Revisión Almacén en Pedidos</span>
+                </div>
+                <h3 className="font-titular text-base sm:text-lg font-bold text-ink">
+                  Filtro «🔍 Revisión Almacén»: Despacho Interno vs Compra del Faltante
+                </h3>
+                <p className="text-xs text-ink/65">
+                  Cómo evita el sistema comprar material que ya existe disponible en Almacén General.
+                </p>
+              </div>
+            </div>
+            <Link to="/app/pedidos?scope=almacen_revision">
+              <Button size="sm" variant="outline" icon={<ExternalLink className="size-3.5" />}>
+                Ir a Revisión Almacén
+              </Button>
+            </Link>
+          </div>
+
+          <div className="p-4 rounded-control bg-canvas/80 border border-hairline">
+            <div className="grid grid-cols-1 md:grid-cols-3 gap-3 text-xs">
+              <div className="p-3 rounded bg-surface border border-hairline space-y-1">
+                <span className="text-2xs font-bold text-tierra-600 uppercase">1. Llega la SP a Almacén</span>
+                <p className="font-bold text-ink">Estado: Revisión Almacén</p>
+                <p className="text-2xs text-ink/70">El almacenista verifica existencia física real contra cada ítem pedido antes de enviar a Compras.</p>
+              </div>
+              <div className="p-3 rounded bg-surface border border-emerald-500/35 space-y-1">
+                <span className="text-2xs font-bold text-emerald-600 uppercase">2A. Sí hay existencia</span>
+                <p className="font-bold text-ink">Atendida por Almacén</p>
+                <p className="text-2xs text-ink/70">Se genera Solicitud de Salida interna y no pasa a Compras si todo lo pedido está cubierto en sitio.</p>
+              </div>
+              <div className="p-3 rounded bg-surface border border-amber-500/35 space-y-1">
+                <span className="text-2xs font-bold text-amber-600 uppercase">2B. Falta parcial / total</span>
+                <p className="font-bold text-ink">Columna «A comprar» → Compras</p>
+                <p className="text-2xs text-ink/70">Solo las unidades faltantes avanzan a aprobación y cotización, ahorrando duplicación de compras.</p>
+              </div>
+            </div>
+          </div>
+        </section>
+      )}
+
+      {/* ========================================================================= */}
+      {/* CASO 17: TRASLADOS, ENVÍO AL TALLER REPARABLE Y CONTEO FÍSICO */}
+      {/* ========================================================================= */}
+      {coincide('ALMACEN') && (
+        <section className="rounded-card border border-hairline bg-surface p-5 sm:p-6 shadow-card space-y-5">
+          <div className="flex flex-col sm:flex-row sm:items-start justify-between gap-4">
+            <div className="flex items-center gap-3">
+              <div className="size-11 rounded-control bg-tierra-600/10 text-tierra-600 flex items-center justify-center shrink-0">
+                <ArrowLeftRight className="size-6" />
+              </div>
+              <div>
+                <div className="flex items-center gap-2">
+                  <span className="text-2xs font-bold uppercase tracking-wider px-2 py-0.5 rounded bg-sky-500/10 text-sky-600 font-mono">
+                    CASO 17 · MOVIMIENTOS DE DEPÓSITO
+                  </span>
+                  <span className="text-2xs text-ink/50">Traslados, Taller y Conteos</span>
+                </div>
+                <h3 className="font-titular text-base sm:text-lg font-bold text-ink">
+                  Traslados entre Almacenes, Mandar al Taller (Reparables) y Conteo Físico
+                </h3>
+                <p className="text-xs text-ink/65">
+                  Operaciones internas para mover stock, reparar piezas y auditar existencias físicas sin desajustes.
+                </p>
+              </div>
+            </div>
+            <Link to="/app/inventario">
+              <Button size="sm" variant="outline" icon={<ExternalLink className="size-3.5" />}>
+                Ir a Inventario
+              </Button>
+            </Link>
+          </div>
+
+          <div className="p-4 rounded-control bg-canvas/80 border border-hairline">
+            <div className="grid grid-cols-1 md:grid-cols-3 gap-3 text-xs">
+              <div className="p-3.5 rounded-control bg-surface border border-hairline space-y-1">
+                <span className="text-2xs font-bold text-sky-600 uppercase font-mono">⇄ TRASLADOS ESPEJO</span>
+                <p className="font-bold text-ink">Origen − / Destino +</p>
+                <p className="text-2xs text-ink/70">Un único comprobante mueve cantidades y conserva referencia del sitio que envía y quien recibe.</p>
+              </div>
+              <div className="p-3.5 rounded-control bg-surface border border-amber-500/35 space-y-1">
+                <span className="text-2xs font-bold text-amber-600 uppercase font-mono">🔧 REPARACIÓN EN TALLER</span>
+                <p className="font-bold text-ink">Solo Ítems Reparables</p>
+                <p className="text-2xs text-ink/70">Desde «Operaciones» › «Mandar al taller» sale con motivo de falla y vuelve disponible al registrar Retorno.</p>
+              </div>
+              <div className="p-3.5 rounded-control bg-surface border border-emerald-500/35 space-y-1">
+                <span className="text-2xs font-bold text-emerald-600 uppercase font-mono">📋 ACTA DE CONTEO &amp; SIN COSTO</span>
+                <p className="font-bold text-ink">Auditoría Ciega de Stock</p>
+                <p className="text-2xs text-ink/70">Planilla sin cantidades teóricas para verificar estantes, más filtro «⚠ Sin costo» para valorar ítems propios.</p>
+              </div>
+            </div>
+          </div>
+        </section>
+      )}
+
+      {/* ========================================================================= */}
+      {/* CASO 18: FACTURACIÓN CONSOLIDADA, COBROS Y DIFERENCIAL CAMBIARIO */}
+      {/* ========================================================================= */}
+      {coincide('VENTAS') && (
+        <section className="rounded-card border border-hairline bg-surface p-5 sm:p-6 shadow-card space-y-5">
+          <div className="flex flex-col sm:flex-row sm:items-start justify-between gap-4">
+            <div className="flex items-center gap-3">
+              <div className="size-11 rounded-control bg-tierra-600/10 text-tierra-600 flex items-center justify-center shrink-0">
+                <FileText className="size-6" />
+              </div>
+              <div>
+                <div className="flex items-center gap-2">
+                  <span className="text-2xs font-bold uppercase tracking-wider px-2 py-0.5 rounded bg-emerald-500/15 text-emerald-600 font-mono">
+                    CASO 18 · VENTAS Y FACTURACIÓN
+                  </span>
+                  <span className="text-2xs text-ink/50">Ciclo Comercial Completo</span>
+                </div>
+                <h3 className="font-titular text-base sm:text-lg font-bold text-ink">
+                  De Cotización a Factura Consolidada, Cobros y Notas de Débito / Crédito
+                </h3>
+                <p className="text-xs text-ink/65">
+                  Integración entre oferta comercial, pesaje real en romana, facturación SENIAT y diferencial BCV.
+                </p>
+              </div>
+            </div>
+            <Link to="/app/facturacion">
+              <Button size="sm" variant="outline" icon={<ExternalLink className="size-3.5" />}>
+                Ir a Facturación
+              </Button>
+            </Link>
+          </div>
+
+          <div className="p-4 rounded-control bg-canvas/80 border border-hairline">
+            <div className="grid grid-cols-1 sm:grid-cols-4 gap-3 text-xs">
+              <div className="p-3 rounded bg-surface border border-hairline space-y-1">
+                <span className="text-2xs font-bold text-tierra-600 uppercase">1. Cotizar &amp; Despachar</span>
+                <p className="font-bold text-ink">Estado: Por completar</p>
+                <p className="text-2xs text-ink/70">La cotización aprobada se envía a despacho esperando toneladas exactas de báscula.</p>
+              </div>
+              <div className="p-3 rounded bg-surface border border-hairline space-y-1">
+                <span className="text-2xs font-bold text-sky-600 uppercase">2. Notas de Entrega</span>
+                <p className="font-bold text-ink">Peso Neto Real</p>
+                <p className="text-2xs text-ink/70">Al cargar tara, bruto, chofer y placa, se consolida una o varias notas de entrega del cliente.</p>
+              </div>
+              <div className="p-3 rounded bg-surface border border-hairline space-y-1">
+                <span className="text-2xs font-bold text-amber-600 uppercase">3. Facturar &amp; Cobrar</span>
+                <p className="font-bold text-ink">Factura Fiscal</p>
+                <p className="text-2xs text-ink/70">Pulse «Facturar seleccionadas» y luego registre cobros parciales o totales contra cuentas/cajas.</p>
+              </div>
+              <div className="p-3 rounded bg-emerald-500/10 border border-emerald-500/30 space-y-1">
+                <span className="text-2xs font-bold text-emerald-600 uppercase">4. Ajuste BCV / Devolución</span>
+                <p className="font-bold text-emerald-700 dark:text-emerald-300">Notas Débito / Crédito</p>
+                <p className="text-2xs text-ink/80">Subida de tasa al cobrar → Nota de Débito; devolución o descuento → Nota de Crédito sin borrar factura.</p>
+              </div>
+            </div>
+          </div>
+        </section>
+      )}
+
+      {/* ========================================================================= */}
+      {/* CASO 19: PERSONAL, ASISTENCIA, COMEDOR Y NÓMINA BANCO DEL TESORO */}
+      {/* ========================================================================= */}
+      {coincide('NOMINA') && (
+        <section className="rounded-card border border-hairline bg-surface p-5 sm:p-6 shadow-card space-y-5">
+          <div className="flex flex-col sm:flex-row sm:items-start justify-between gap-4">
+            <div className="flex items-center gap-3">
+              <div className="size-11 rounded-control bg-tierra-600/10 text-tierra-600 flex items-center justify-center shrink-0">
+                <Users className="size-6" />
+              </div>
+              <div>
+                <div className="flex items-center gap-2">
+                  <span className="text-2xs font-bold uppercase tracking-wider px-2 py-0.5 rounded bg-sky-500/10 text-sky-600 font-mono">
+                    CASO 19 · TALENTO HUMANO Y NÓMINA
+                  </span>
+                  <span className="text-2xs text-ink/50">Ciclo Quincenal Integral</span>
+                </div>
+                <h3 className="font-titular text-base sm:text-lg font-bold text-ink">
+                  Asistencia Diaria, Control de Comedor QR, Nómina Tesoro (0163) y Finiquito
+                </h3>
+                <p className="text-xs text-ink/65">
+                  Sincronización automática desde el registro diario en frente hasta la dispersión bancaria de quincena.
+                </p>
+              </div>
+            </div>
+            <div className="flex gap-2">
+              <Link to="/app/asistencia">
+                <Button size="sm" variant="outline" icon={<ExternalLink className="size-3.5" />}>
+                  Asistencia
+                </Button>
+              </Link>
+              <Link to="/app/nomina">
+                <Button size="sm" variant="outline" icon={<ExternalLink className="size-3.5" />}>
+                  Nómina
+                </Button>
+              </Link>
+            </div>
+          </div>
+
+          <div className="p-4 rounded-control bg-canvas/80 border border-hairline">
+            <div className="grid grid-cols-1 sm:grid-cols-4 gap-3 text-xs">
+              <div className="p-3 rounded bg-surface border border-hairline space-y-1">
+                <span className="text-2xs font-bold text-sky-600 uppercase">1. Asistencia</span>
+                <p className="font-bold text-ink">Turnos, Faltas &amp; Extras</p>
+                <p className="text-2xs text-ink/70">Registro diario en /app/asistencia; alimenta días trabajados y deducciones sin hojas externas.</p>
+              </div>
+              <div className="p-3 rounded bg-surface border border-hairline space-y-1">
+                <span className="text-2xs font-bold text-amber-600 uppercase">2. Comedor QR</span>
+                <p className="font-bold text-ink">1 Ración por Turno</p>
+                <p className="text-2xs text-ink/70">Escaneo único por trabajador y turno (desayuno/almuerzo/cena) con 10 min de ventana de corrección.</p>
+              </div>
+              <div className="p-3 rounded bg-surface border border-hairline space-y-1">
+                <span className="text-2xs font-bold text-tierra-600 uppercase">3. Dispersión 0163</span>
+                <p className="font-bold text-ink">Pago Bancario Masivo</p>
+                <p className="text-2xs text-ink/70">Valida cuentas 0163 de 20 dígitos y genera el TXT/Excel de 44 columnas para Tesoro en Línea.</p>
+              </div>
+              <div className="p-3 rounded bg-emerald-500/10 border border-emerald-500/30 space-y-1">
+                <span className="text-2xs font-bold text-emerald-600 uppercase">4. Egreso / Prestaciones</span>
+                <p className="font-bold text-emerald-700 dark:text-emerald-300">Solvencia + Liquidación</p>
+                <p className="text-2xs text-ink/80">Requiere devolución total de herramientas en Asignaciones antes de cerrar prestaciones sociales.</p>
+              </div>
+            </div>
+          </div>
+        </section>
+      )}
+
+      {/* ========================================================================= */}
+      {/* CASO 20: USUARIOS, PERMISOS POR ALMACÉN, AUDITORÍA Y PWA/PUSH */}
+      {/* ========================================================================= */}
+      {coincide('SISTEMA') && (
+        <section className="rounded-card border border-hairline bg-surface p-5 sm:p-6 shadow-card space-y-5">
+          <div className="flex flex-col sm:flex-row sm:items-start justify-between gap-4">
+            <div className="flex items-center gap-3">
+              <div className="size-11 rounded-control bg-tierra-600/10 text-tierra-600 flex items-center justify-center shrink-0">
+                <Shield className="size-6" />
+              </div>
+              <div>
+                <div className="flex items-center gap-2">
+                  <span className="text-2xs font-bold uppercase tracking-wider px-2 py-0.5 rounded bg-violet-500/15 text-violet-600 font-mono">
+                    CASO 20 · GOBERNANZA Y DISPOSITIVO
+                  </span>
+                  <span className="text-2xs text-ink/50">Seguridad, Auditoría &amp; App Móvil</span>
+                </div>
+                <h3 className="font-titular text-base sm:text-lg font-bold text-ink">
+                  Control de Accesos, Auditoría Inmutable (Timeline/Fichas) y PWA + Push
+                </h3>
+                <p className="text-xs text-ink/65">
+                  Segmentación de permisos por módulo/almacén, bitácora inalterable con Antes → Después e instalación en dispositivos.
+                </p>
+              </div>
+            </div>
+            <div className="flex gap-2">
+              <Link to="/app/config/usuarios">
+                <Button size="sm" variant="outline" icon={<ExternalLink className="size-3.5" />}>
+                  Usuarios
+                </Button>
+              </Link>
+              <Link to="/app/cuenta">
+                <Button size="sm" variant="outline" icon={<ExternalLink className="size-3.5" />}>
+                  Mi Cuenta / PWA
+                </Button>
+              </Link>
+            </div>
+          </div>
+
+          <div className="p-4 rounded-control bg-canvas/80 border border-hairline">
+            <div className="grid grid-cols-1 md:grid-cols-3 gap-3 text-xs">
+              <div className="p-3.5 rounded-control bg-surface border border-hairline space-y-1.5">
+                <span className="text-2xs font-bold text-tierra-600 uppercase font-mono">USUARIOS &amp; ALMACENES</span>
+                <p className="font-bold text-ink">Permisos Granulares</p>
+                <p className="text-2xs text-ink/70">
+                  En /app/config/usuarios asigne rol, lectura/escritura por módulo y depósitos puntuales autorizados para cada usuario.
+                </p>
+              </div>
+              <div className="p-3.5 rounded-control bg-surface border border-hairline space-y-1.5">
+                <span className="text-2xs font-bold text-violet-600 uppercase font-mono">AUDITORÍA INMUTABLE</span>
+                <p className="font-bold text-ink">Timeline, Fichas y Tabla</p>
+                <p className="text-2xs text-ink/70">
+                  Exclusivo ADMIN (/app/config/auditoria). Riel cronológico, diferencia Antes → Después, interpretación y reporte dinámico PDF/Excel.
+                </p>
+              </div>
+              <div className="p-3.5 rounded-control bg-surface border border-emerald-500/35 space-y-1.5">
+                <span className="text-2xs font-bold text-emerald-600 uppercase font-mono">PWA &amp; NOTIFICACIONES PUSH</span>
+                <p className="font-bold text-ink">Instalación &amp; Alertas</p>
+                <p className="text-2xs text-ink/70">
+                  En /app/cuenta instale la app (Chrome/Edge o Compartir › Inicio en iOS), active Push, verifique SW activo y haga prueba sonora.
                 </p>
               </div>
             </div>

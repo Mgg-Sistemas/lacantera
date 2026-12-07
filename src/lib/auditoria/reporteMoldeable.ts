@@ -218,13 +218,10 @@ export const CAMPOS_POR_DEFECTO_AUDITORIA: Record<ModoAgrupacionAuditoria, strin
     'grupo',
     'sesiones',
     'duracion_seg',
-    'accesos',
-    'desconexiones',
-    'inserts',
-    'updates',
-    'deletes',
     'acciones',
     'modulo',
+    'interpretacion',
+    'detalle_cambios',
   ],
   sesion: [
     'usuario_label',
@@ -233,14 +230,15 @@ export const CAMPOS_POR_DEFECTO_AUDITORIA: Record<ModoAgrupacionAuditoria, strin
     'duracion_seg',
     'acciones',
     'modulo',
+    'interpretacion',
     'dispositivo_ip',
   ],
-  modulo: ['grupo', 'inserts', 'updates', 'deletes', 'acciones', 'usuario_label'],
-  operacion: ['grupo', 'acciones', 'modulo', 'usuario_label'],
-  hora: ['grupo', 'sesiones', 'duracion_seg', 'accesos', 'desconexiones', 'acciones'],
-  dia: ['grupo', 'sesiones', 'duracion_seg', 'accesos', 'desconexiones', 'acciones'],
-  semana: ['grupo', 'sesiones', 'duracion_seg', 'accesos', 'desconexiones', 'acciones'],
-  mes: ['grupo', 'sesiones', 'duracion_seg', 'accesos', 'desconexiones', 'acciones'],
+  modulo: ['grupo', 'inserts', 'updates', 'deletes', 'acciones', 'usuario_label', 'interpretacion'],
+  operacion: ['grupo', 'acciones', 'modulo', 'usuario_label', 'interpretacion'],
+  hora: ['grupo', 'sesiones', 'duracion_seg', 'acciones', 'usuario_label', 'modulo', 'interpretacion'],
+  dia: ['grupo', 'sesiones', 'duracion_seg', 'acciones', 'usuario_label', 'modulo', 'interpretacion'],
+  semana: ['grupo', 'sesiones', 'duracion_seg', 'acciones', 'usuario_label', 'modulo', 'interpretacion'],
+  mes: ['grupo', 'sesiones', 'duracion_seg', 'acciones', 'usuario_label', 'modulo', 'interpretacion'],
   detallado: [
     'fecha_inicio',
     'usuario_label',
@@ -295,6 +293,8 @@ export function esColumnaAplicableModoAuditoria(
       'desconexiones',
       'modulo',
       'usuario_label',
+      'interpretacion',
+      'detalle_cambios',
     ].includes(clave)
   }
   if (modo === 'usuario') {
@@ -420,6 +420,29 @@ const ms = (iso: string): number => {
   return Number.isNaN(t) ? 0 : t
 }
 
+function topLista(mapa: Map<string, number>, limite = 3): string {
+  const top = [...mapa.entries()].sort((a, b) => b[1] - a[1]).slice(0, limite)
+  if (top.length === 0) return '—'
+  return top.map(([k, n]) => `${k} (${n})`).join(', ')
+}
+
+function resumirHechos(eventos: Movimiento[], limite = 2): string {
+  const trabajo = eventos.filter((e) => e.tabla !== 'acceso' && e.operacion !== 'DESCONEXION')
+  const fuente = trabajo.length > 0 ? trabajo : eventos
+  if (fuente.length === 0) return ''
+  const vistos = new Set<string>()
+  const frases: string[] = []
+  for (const ev of fuente) {
+    const f = interpretarMovimientoHumano(ev, undefined).frasePrincipal.replace(/\.$/, '')
+    if (!vistos.has(f)) {
+      vistos.add(f)
+      frases.push(f)
+    }
+    if (frases.length >= limite) break
+  }
+  return frases.join(' · ')
+}
+
 export function procesarFilasReporteAuditoria(
   movimientos: Movimiento[],
   sesiones: SesionConEventos[],
@@ -434,7 +457,7 @@ export function procesarFilasReporteAuditoria(
   if (modo === 'detallado') {
     for (const m of movimientos) {
       const interp = interpretarMovimientoHumano(m, undefined)
-      const diff = resumirAntesDespuesInline(m, 3)
+      const diff = resumirAntesDespuesInline(m, 5)
       const mod = m.modulo ?? nombreDeTabla(m.tabla)
       const autor = m.nombre?.trim() ? `${m.nombre} (@${m.usuario})` : m.usuario || 'SISTEMA'
       const disp = parsearDispositivo(
@@ -442,6 +465,7 @@ export function procesarFilasReporteAuditoria(
           (m.tabla === 'acceso' ? m.etiqueta : null),
       )
       const esTrabajo = m.tabla !== 'acceso' && m.operacion !== 'DESCONEXION'
+      const detalle = diff.textoCompacto || interp.subtitulo || nombreDeTabla(m.tabla)
       filas.push({
         id: String(m.id),
         ordenFecha: ms(m.ocurrido_en),
@@ -461,8 +485,8 @@ export function procesarFilasReporteAuditoria(
         fecha_inicio: fechaHora(m.ocurrido_en),
         fecha_fin: TONO[m.operacion],
         dispositivo_ip: [disp ?? '', m.ip ?? ''].filter(Boolean).join(' · ') || '—',
-        interpretacion: interp.frasePrincipal,
-        detalle_cambios: diff.textoCompacto,
+        interpretacion: m.etiqueta ? `${interp.frasePrincipal} (${m.etiqueta})` : interp.frasePrincipal,
+        detalle_cambios: detalle,
         motivo: m.motivo ?? '—',
       })
     }
@@ -471,12 +495,28 @@ export function procesarFilasReporteAuditoria(
       let inserts = 0
       let updates = 0
       let deletes = 0
+      const tablasCount = new Map<string, number>()
       for (const ev of s.eventos) {
         if (ev.operacion === 'INSERT') inserts++
         else if (ev.operacion === 'UPDATE') updates++
         else if (ev.operacion === 'DELETE') deletes++
+        if (ev.tabla !== 'acceso' && ev.operacion !== 'DESCONEXION') {
+          const tb = nombreDeTabla(ev.tabla)
+          tablasCount.set(tb, (tablasCount.get(tb) ?? 0) + 1)
+        }
       }
       const autor = s.nombre?.trim() ? `${s.nombre} (@${s.usuario})` : s.usuario
+      const hechos = resumirHechos(s.eventos, 2)
+      const entidades = topLista(tablasCount, 3)
+      const modTxt = s.modulos.join(', ') || 'Solo navegación / consulta'
+      const interpretacion =
+        hechos && s.acciones_count > 0
+          ? `${s.resumenActividad}. ${hechos}.`
+          : s.resumenActividad
+      const detalleCambios =
+        s.acciones_count > 0
+          ? `${inserts} altas · ${updates} ediciones · ${deletes} bajas · Entidades: ${entidades}`
+          : 'Sin escrituras en tablas durante esta sesión'
       filas.push({
         id: s.id,
         ordenFecha: ms(s.inicio_en),
@@ -490,8 +530,8 @@ export function procesarFilasReporteAuditoria(
         updates,
         deletes,
         acciones: s.acciones_count,
-        modulo: s.modulos.join(', ') || '—',
-        tabla_label: 'Sesión web',
+        modulo: modTxt,
+        tabla_label: entidades,
         operacion_label:
           s.estado === 'en_linea'
             ? 'En línea'
@@ -508,8 +548,8 @@ export function procesarFilasReporteAuditoria(
         dispositivo_ip: [s.dispositivo ?? '', s.ip ? `IP ${s.ip}` : '']
           .filter(Boolean)
           .join(' · ') || '—',
-        interpretacion: s.resumenActividad,
-        detalle_cambios: `${s.acciones_count} cambios · ${s.modulos.join(', ') || 'Sin cambios en tablas'}`,
+        interpretacion,
+        detalle_cambios: detalleCambios,
         motivo: s.motivo_fin ? etiquetaMotivoFin(s.motivo_fin) : '—',
       })
     }
@@ -527,6 +567,9 @@ export function procesarFilasReporteAuditoria(
         deletes: number
         acciones: number
         modCounts: Map<string, number>
+        tabCounts: Map<string, number>
+        eventos: Movimiento[]
+        ultimoDisp: string
         ultimo: number
         ultimoIso: string
       }
@@ -552,6 +595,9 @@ export function procesarFilasReporteAuditoria(
           deletes: 0,
           acciones: 0,
           modCounts: new Map(),
+          tabCounts: new Map(),
+          eventos: [],
+          ultimoDisp: '',
           ultimo: 0,
           ultimoIso: '',
         }
@@ -568,16 +614,23 @@ export function procesarFilasReporteAuditoria(
       if (t > u.ultimo) {
         u.ultimo = t
         u.ultimoIso = s.inicio_en
+        u.ultimoDisp = [s.dispositivo ?? '', s.ip ? `IP ${s.ip}` : ''].filter(Boolean).join(' · ')
       }
     }
 
     for (const m of movimientos) {
       const uid = m.usuario_id ?? '__sistema__'
       const u = asegurar(uid, m.nombre, m.usuario)
+      u.eventos.push(m)
       const t = ms(m.ocurrido_en)
       if (t > u.ultimo) {
         u.ultimo = t
         u.ultimoIso = m.ocurrido_en
+        const disp = parsearDispositivo(
+          (m.despues?.dispositivo as string | undefined) ?? (m.tabla === 'acceso' ? m.etiqueta : null),
+        )
+        const dTxt = [disp ?? '', m.ip ? `IP ${m.ip}` : ''].filter(Boolean).join(' · ')
+        if (dTxt) u.ultimoDisp = dTxt
       }
       if (m.operacion === 'ACCESO' && m.tabla === 'acceso') u.accesos++
       else if (m.operacion === 'DESCONEXION') u.desconexiones++
@@ -588,12 +641,23 @@ export function procesarFilasReporteAuditoria(
         else if (m.operacion === 'DELETE') u.deletes++
         const mod = m.modulo ?? nombreDeTabla(m.tabla)
         u.modCounts.set(mod, (u.modCounts.get(mod) ?? 0) + 1)
+        const tb = nombreDeTabla(m.tabla)
+        u.tabCounts.set(tb, (u.tabCounts.get(tb) ?? 0) + 1)
       }
     }
 
     for (const [uid, u] of mapa.entries()) {
-      const topMod =
-        [...u.modCounts.entries()].sort((a, b) => b[1] - a[1])[0]?.[0] ?? '—'
+      const modsTxt = topLista(u.modCounts, 3)
+      const tabsTxt = topLista(u.tabCounts, 3)
+      const ordenados = [...u.eventos].sort((a, b) => ms(b.ocurrido_en) - ms(a.ocurrido_en))
+      const recientes = resumirHechos(ordenados, 2)
+      const interpretacion =
+        u.acciones > 0
+          ? `Operó en ${modsTxt} sobre ${tabsTxt}.${recientes ? ` Reciente: ${recientes}.` : ''}`
+          : u.accesos > 0
+            ? `Ingresó al sistema ${u.accesos} ${u.accesos === 1 ? 'vez' : 'veces'} (${fmtDuracionCorta(u.duracion)}) sin escrituras en módulos.`
+            : `${u.sesiones} sesiones (${fmtDuracionCorta(u.duracion)})`
+
       filas.push({
         id: uid,
         ordenFecha: u.ultimo,
@@ -607,14 +671,17 @@ export function procesarFilasReporteAuditoria(
         updates: u.updates,
         deletes: u.deletes,
         acciones: u.acciones,
-        modulo: topMod,
-        tabla_label: '—',
+        modulo: modsTxt,
+        tabla_label: tabsTxt,
         operacion_label: 'Resumen usuario',
         fecha_inicio: u.ultimoIso ? fechaHora(u.ultimoIso) : '—',
         fecha_fin: '—',
-        dispositivo_ip: '—',
-        interpretacion: `${u.sesiones} sesiones (${fmtDuracionCorta(u.duracion)}), ${u.acciones} acciones`,
-        detalle_cambios: `${u.inserts} altas · ${u.updates} ediciones · ${u.deletes} bajas`,
+        dispositivo_ip: u.ultimoDisp || '—',
+        interpretacion,
+        detalle_cambios:
+          u.acciones > 0
+            ? `${u.inserts} altas · ${u.updates} ediciones · ${u.deletes} bajas · Tablas: ${tabsTxt}`
+            : `${u.accesos} entradas · ${u.desconexiones} salidas · Sin modificaciones`,
         motivo: '—',
       })
     }
@@ -629,9 +696,12 @@ export function procesarFilasReporteAuditoria(
         updates: number
         deletes: number
         acciones: number
-        usuarios: Set<string>
-        modulos: Set<string>
+        usuarios: Map<string, number>
+        tablas: Map<string, number>
+        modulos: Map<string, number>
+        eventos: Movimiento[]
         ultimo: number
+        ultimoIso: string
       }
     >()
 
@@ -655,15 +725,27 @@ export function procesarFilasReporteAuditoria(
           updates: 0,
           deletes: 0,
           acciones: 0,
-          usuarios: new Set(),
-          modulos: new Set(),
+          usuarios: new Map(),
+          tablas: new Map(),
+          modulos: new Map(),
+          eventos: [],
           ultimo: 0,
+          ultimoIso: '',
         }
         mapa.set(clave, cur)
       }
-      cur.ultimo = Math.max(cur.ultimo, ms(m.ocurrido_en))
-      cur.usuarios.add(m.nombre?.trim() || m.usuario || 'SISTEMA')
-      if (m.modulo) cur.modulos.add(m.modulo)
+      cur.eventos.push(m)
+      const t = ms(m.ocurrido_en)
+      if (t > cur.ultimo) {
+        cur.ultimo = t
+        cur.ultimoIso = m.ocurrido_en
+      }
+      const persona = m.nombre?.trim() || m.usuario || 'SISTEMA'
+      cur.usuarios.set(persona, (cur.usuarios.get(persona) ?? 0) + 1)
+      const mod = m.modulo ?? nombreDeTabla(m.tabla)
+      cur.modulos.set(mod, (cur.modulos.get(mod) ?? 0) + 1)
+      const tb = nombreDeTabla(m.tabla)
+      cur.tablas.set(tb, (cur.tablas.get(tb) ?? 0) + 1)
       if (m.operacion === 'ACCESO' && m.tabla === 'acceso') cur.accesos++
       else if (m.operacion === 'DESCONEXION') cur.desconexiones++
       else {
@@ -675,11 +757,22 @@ export function procesarFilasReporteAuditoria(
     }
 
     for (const [k, v] of mapa.entries()) {
+      const totalOp = modo === 'operacion' ? v.acciones + v.accesos + v.desconexiones : v.acciones
+      const topUsrs = topLista(v.usuarios, 3)
+      const topTabs = topLista(v.tablas, 3)
+      const topMods = topLista(v.modulos, 3)
+      const ordenados = [...v.eventos].sort((a, b) => ms(b.ocurrido_en) - ms(a.ocurrido_en))
+      const recientes = resumirHechos(ordenados, 2)
+      const interpretacion =
+        modo === 'modulo'
+          ? `${v.usuarios.size} ${v.usuarios.size === 1 ? 'persona' : 'personas'} (${topUsrs}) sobre ${topTabs}.${recientes ? ` Reciente: ${recientes}.` : ''}`
+          : `${totalOp} eventos en ${topMods} por ${topUsrs}.${recientes ? ` Ej.: ${recientes}.` : ''}`
+
       filas.push({
         id: k,
         ordenFecha: v.ultimo,
         grupo: v.etiqueta,
-        usuario_label: `${v.usuarios.size} usuarios`,
+        usuario_label: topUsrs,
         sesiones: 0,
         duracion_seg: 0,
         accesos: v.accesos,
@@ -687,15 +780,15 @@ export function procesarFilasReporteAuditoria(
         inserts: v.inserts,
         updates: v.updates,
         deletes: v.deletes,
-        acciones: modo === 'operacion' ? v.acciones + v.accesos + v.desconexiones : v.acciones,
-        modulo: [...v.modulos].slice(0, 3).join(', ') || v.etiqueta,
-        tabla_label: '—',
+        acciones: totalOp,
+        modulo: modo === 'modulo' ? v.etiqueta : topMods,
+        tabla_label: topTabs,
         operacion_label: v.etiqueta,
-        fecha_inicio: '—',
+        fecha_inicio: v.ultimoIso ? fechaHora(v.ultimoIso) : '—',
         fecha_fin: '—',
         dispositivo_ip: '—',
-        interpretacion: `${v.usuarios.size} personas`,
-        detalle_cambios: `${v.inserts} altas · ${v.updates} ediciones · ${v.deletes} bajas`,
+        interpretacion,
+        detalle_cambios: `${v.inserts} altas · ${v.updates} ediciones · ${v.deletes} bajas · Tablas: ${topTabs}`,
         motivo: '—',
       })
     }
@@ -714,6 +807,9 @@ export function procesarFilasReporteAuditoria(
         updates: number
         deletes: number
         acciones: number
+        usuarios: Map<string, number>
+        modulos: Map<string, number>
+        eventos: Movimiento[]
       }
     >()
 
@@ -732,6 +828,9 @@ export function procesarFilasReporteAuditoria(
           updates: 0,
           deletes: 0,
           acciones: 0,
+          usuarios: new Map(),
+          modulos: new Map(),
+          eventos: [],
         }
         mapa.set(info.clave, cur)
       }
@@ -742,9 +841,14 @@ export function procesarFilasReporteAuditoria(
       const b = asegurarBucket(s.inicio_en)
       b.sesiones++
       b.duracion += s.duracion_segundos
+      const persona = s.nombre?.trim() || s.usuario
+      b.usuarios.set(persona, (b.usuarios.get(persona) ?? 0) + 1)
     }
     for (const m of movimientos) {
       const b = asegurarBucket(m.ocurrido_en)
+      b.eventos.push(m)
+      const persona = m.nombre?.trim() || m.usuario || 'SISTEMA'
+      b.usuarios.set(persona, (b.usuarios.get(persona) ?? 0) + 1)
       if (m.operacion === 'ACCESO' && m.tabla === 'acceso') b.accesos++
       else if (m.operacion === 'DESCONEXION') b.desconexiones++
       else {
@@ -752,15 +856,25 @@ export function procesarFilasReporteAuditoria(
         if (m.operacion === 'INSERT') b.inserts++
         else if (m.operacion === 'UPDATE') b.updates++
         else if (m.operacion === 'DELETE') b.deletes++
+        const mod = m.modulo ?? nombreDeTabla(m.tabla)
+        b.modulos.set(mod, (b.modulos.get(mod) ?? 0) + 1)
       }
     }
 
     for (const [k, b] of mapa.entries()) {
+      const topUsrs = topLista(b.usuarios, 3)
+      const topMods = topLista(b.modulos, 3)
+      const ordenados = [...b.eventos].sort((a, b2) => ms(b2.ocurrido_en) - ms(a.ocurrido_en))
+      const recientes = resumirHechos(ordenados, 2)
+      const interpretacion =
+        b.acciones > 0
+          ? `${b.usuarios.size} ${b.usuarios.size === 1 ? 'persona' : 'personas'} en ${topMods}.${recientes ? ` Destacado: ${recientes}.` : ''}`
+          : `${b.sesiones} sesiones (${fmtDuracionCorta(b.duracion)}) por ${topUsrs} sin modificaciones en tablas.`
       filas.push({
         id: k,
         ordenFecha: b.orden,
         grupo: b.etiqueta,
-        usuario_label: 'Todos',
+        usuario_label: topUsrs,
         sesiones: b.sesiones,
         duracion_seg: b.duracion,
         accesos: b.accesos,
@@ -769,14 +883,17 @@ export function procesarFilasReporteAuditoria(
         updates: b.updates,
         deletes: b.deletes,
         acciones: b.acciones,
-        modulo: 'Todos',
+        modulo: topMods,
         tabla_label: '—',
         operacion_label: 'Resumen temporal',
         fecha_inicio: b.etiqueta,
         fecha_fin: '—',
         dispositivo_ip: '—',
-        interpretacion: `${b.sesiones} sesiones · ${b.acciones} cambios`,
-        detalle_cambios: `${b.inserts} altas · ${b.updates} ediciones · ${b.deletes} bajas`,
+        interpretacion,
+        detalle_cambios:
+          b.acciones > 0
+            ? `${b.sesiones} sesiones · ${b.inserts} altas · ${b.updates} ediciones · ${b.deletes} bajas · Módulos: ${topMods}`
+            : `${b.accesos} entradas · ${b.desconexiones} salidas · Participantes: ${topUsrs}`,
         motivo: '—',
       })
     }
