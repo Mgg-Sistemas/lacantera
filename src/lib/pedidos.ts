@@ -225,6 +225,7 @@ const EVENTOS: Record<string, string> = {
   no_se_pagara: 'No se pagará por ahora · sigue por aprobar',
   retiro_confirmado: 'Retiro confirmado para entrega',
   modalidad_entrega: 'Modalidad de entrega indicada',
+  modalidad_cambiada: 'Transporte reelegido',
   delivery_tomado: 'Delivery · pedido tomado',
   delivery_en_ruta: 'Delivery · en camino',
   delivery_entregado: 'Delivery · entregado en almacén',
@@ -297,6 +298,7 @@ const CLASE_EVENTO: Record<string, TonoEstado> = {
   no_se_pagara: 'warning',
   retiro_confirmado: 'info',
   modalidad_entrega: 'info',
+  modalidad_cambiada: 'info',
   delivery_tomado: 'info',
   delivery_en_ruta: 'info',
   delivery_entregado: 'success',
@@ -331,9 +333,15 @@ export function extraEvento(h: EventoHistorial): string {
   if (h.evento === 'modalidad_pago_cambiada') {
     return ` · ${h.a === 'usd' ? 'Pago en $ (Divisa)' : 'Pago en Bs al cambio (tasa BCV)'}`
   }
-  if (h.evento === 'retiro_confirmado' || h.evento === 'modalidad_entrega') {
+  if (h.evento === 'retiro_confirmado' || h.evento === 'modalidad_entrega' || h.evento === 'modalidad_cambiada') {
     const mod = h.modalidad === 'carga_pesada' ? '🚛 Carga pesada' : h.modalidad === 'proveedor' ? '🚚 Proveedor a domicilio' : '🛵 Delivery'
-    return ` · ${mod}${typeof h.almacen === 'string' && h.almacen ? ` · ${h.almacen}` : ''}`
+    const subMoto =
+      h.modalidad === 'delivery' && h.retiro_motorizado === 'motocarga'
+        ? ' · MOTOCARGA'
+        : h.modalidad === 'delivery' && h.retiro_motorizado === 'moto_delivery'
+          ? ' · MOTO DELIVERY'
+          : ''
+    return ` · ${mod}${subMoto}${typeof h.almacen === 'string' && h.almacen ? ` · ${h.almacen}` : ''}${motivo}`
   }
   if (h.evento === 'delivery_tomado' || h.evento === 'delivery_en_ruta' || h.evento === 'delivery_entregado' || h.evento === 'delivery_cancelado') {
     const rep = typeof h.repartidor === 'string' && h.repartidor.trim() ? h.repartidor.trim() : null

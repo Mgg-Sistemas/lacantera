@@ -124,7 +124,14 @@ import { RecibirOrdenModal } from './RecibirOrdenModal'
 import { DevolucionesDeOrden } from './DevolucionesDeOrden'
 import { ComprobanteOcModal, FinalizarPedidoModal, RecepcionesDeOrdenModal } from './FinalizarPedidoModal'
 import { ServicioRealizadoModal } from './ServicioRealizadoModal'
-import { ConfirmarRetiroModal, esperaRetiro } from './ConfirmarRetiroModal'
+import {
+  ConfirmarRetiroModal,
+  ReelegirTransporteModal,
+  esperaRetiro,
+  etiquetaRetiroMotorizado,
+  mensajeConfirmarRetiroWhatsapp,
+} from './ConfirmarRetiroModal'
+import { useAlmacenes } from '@/lib/api/inventario'
 import { FacturasDeliveryModal } from './FacturasDeliveryModal'
 import { MODALIDADES_ENTREGA } from '@/shared/lib/types'
 
@@ -218,6 +225,7 @@ type SubModal =
   | { kind: 'comprobante' }
   | { kind: 'realizado' }
   | { kind: 'confirmar_retiro' }
+  | { kind: 'reelegir_transporte' }
   | { kind: 'facturas_delivery' }
 
 /** El WhatsApp que se ofrece después de cada paso del pago. */
@@ -490,7 +498,19 @@ export function OrdenDetailModal({
       simbolo: o.modalidad_pago === 'usd' ? '$' : tasaOc.info.simbolo,
     })
 
-  // El WhatsApp de cada paso se arma con la orden ya al día (el canal en vivo la trae).
+  const { data: almacenes } = useAlmacenes()
+  const almacenEntregaNombre = useMemo(() => {
+    const id = o.almacen_entrega_id
+    return (almacenes ?? []).find((a) => a.id === id)?.nombre ?? 'Almacén General'
+  }, [almacenes, o.almacen_entrega_id])
+  const subMoto = useMemo(() => etiquetaRetiroMotorizado(o.historial), [o.historial])
+  const puedeReelegirTransporte =
+    !!o.oc_codigo &&
+    !esServicio &&
+    !o.recibida_en &&
+    !['rechazada', 'cancelada', 'anulada', 'desistida_proveedor', 'reasignada'].includes(o.estado) &&
+    !!(o.retiro_confirmado_en || o.modalidad_entrega) &&
+    (canManageProcurement || permisos.compras)
   const avisoTexto: { titulo: string; texto: string } | null = !avisoPaso
     ? null
     : avisoPaso.tipo === 'retiro'
@@ -936,7 +956,8 @@ export function OrdenDetailModal({
       >
         <CadenaDeCompra o={o} madre={madre} />
 
-        {o.oc_codigo && !esServicio && (esperaRetiro(o) || o.retiro_confirmado_en) ? (() => {
+        {o.oc_codigo && !esServicio && (esperaRetiro(o) || o.retiro_confirmado_en || o.modalidad_entrega)
+          && !['rechazada', 'cancelada', 'anulada', 'desistida_proveedor', 'reasignada'].includes(o.estado) ? (() => {
           const mod = MODALIDADES_ENTREGA.find((m) => m.key === (o.modalidad_entrega ?? 'delivery'))
           return (
             <div
@@ -947,20 +968,56 @@ export function OrdenDetailModal({
             >
               <div>
                 <div className="font-semibold">
-                  {o.retiro_confirmado_en ? '✅ Retiro confirmado' : '⏳ Esperando confirmación de retiro'} ·{' '}
-                  {mod ? `${mod.icono} ${mod.label}` : '🛵 Delivery'}
+                  {o.retiro_confirmado_en
+                    ? '✅ Retiro confirmado'
+                    : esperaRetiro(o)
+                      ? '⏳ Esperando confirmación de retiro'
+                      : '🚚 Modalidad de entrega'}{' '}
+                  · {mod ? `${mod.icono} ${mod.label}` : '🛵 Delivery'}
+                  {mod?.key === 'delivery' && subMoto ? ` (${subMoto})` : ''}
                 </div>
                 <div className="text-ink/60 text-xs">
                   {o.retiro_confirmado_en
-                    ? `Habilitado el ${fechaHoraVE(o.retiro_confirmado_en)}${o.retiro_confirmado_por_nombre ? ` por ${o.retiro_confirmado_por_nombre}` : ''}.`
-                    : 'Confirma la modalidad de retiro para liberar la OC en Delivery o Carga pesada.'}
+                    ? `Habilitado el ${fechaHoraVE(o.retiro_confirmado_en)}${o.retiro_confirmado_por_nombre ? ` por ${o.retiro_confirmado_por_nombre}` : ''}${almacenEntregaNombre ? ` · ${almacenEntregaNombre}` : ''}.`
+                    : esperaRetiro(o)
+                      ? 'Confirma la modalidad de retiro para liberar la OC en Delivery o Carga pesada.'
+                      : `Destino previsto: ${almacenEntregaNombre}.`}
                 </div>
               </div>
-              {esperaRetiro(o) && (canManageProcurement || permisos.compras) ? (
-                <Button size="sm" onClick={() => setSub({ kind: 'confirmar_retiro' })}>
-                  🚚 Confirmar retiro
-                </Button>
-              ) : null}
+              <div className="flex flex-wrap items-center gap-1.5">
+                {esperaRetiro(o) && (canManageProcurement || permisos.compras) ? (
+                  <Button size="sm" onClick={() => setSub({ kind: 'confirmar_retiro' })}>
+                    🚚 Confirmar retiro
+                  </Button>
+                ) : null}
+                {puedeReelegirTransporte ? (
+                  <Button variant="ghost" size="sm" onClick={() => setSub({ kind: 'reelegir_transporte' })}>
+                    🔄 Reelegir transporte
+                  </Button>
+                ) : null}
+                {o.retiro_confirmado_en && (canManageProcurement || permisos.compras) ? (
+                  <Button
+                    variant="ghost"
+                    size="sm"
+                    onClick={() =>
+                      setAvisoPaso({
+                        tipo: 'retiro',
+                        texto: mensajeConfirmarRetiroWhatsapp({
+                          orden: o,
+                          proveedorNombre: prov?.nombre ?? '—',
+                          proveedorDireccion: prov?.direccion,
+                          almacenNombre: almacenEntregaNombre,
+                          modalidad: o.modalidad_entrega ?? 'delivery',
+                          empresaNombre,
+                          confirmadoPor: o.retiro_confirmado_por_nombre,
+                        }),
+                      })
+                    }
+                  >
+                    💬 Ver msj WhatsApp
+                  </Button>
+                ) : null}
+              </div>
             </div>
           )
         })() : null}
@@ -2087,6 +2144,14 @@ export function OrdenDetailModal({
             setSub({ kind: 'none' })
             setAvisoPaso({ tipo: 'retiro', texto: textoWs })
           }}
+        />
+      ) : null}
+
+      {sub.kind === 'reelegir_transporte' ? (
+        <ReelegirTransporteModal
+          orden={o}
+          proveedorNombre={prov?.nombre ?? '—'}
+          onClose={() => setSub({ kind: 'none' })}
         />
       ) : null}
 

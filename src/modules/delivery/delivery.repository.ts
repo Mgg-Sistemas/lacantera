@@ -74,7 +74,7 @@ export function useDeliveryConectado(): boolean | null {
 }
 
 export async function listProveedoresMapa(): Promise<Map<number, string>> {
-  const { data, error } = await supabase.from('proveedores').select('id, nombre').order('nombre');
+  const { data, error } = await supabase.rpc('delivery_proveedores_mapa');
   if (error) return new Map();
   return new Map(((data ?? []) as Array<{ id: number; nombre: string }>).map((p) => [Number(p.id), p.nombre]));
 }
@@ -243,18 +243,16 @@ export async function listUbicaciones(canal: CanalDelivery = 'delivery'): Promis
 }
 
 export async function listUbicacionesProveedores(ids: (number | null | undefined)[]): Promise<UbicacionesProveedores> {
-  const unicos = [...new Set(ids.filter((x): x is number => x != null && Number.isFinite(x)))];
+  const unicos = new Set(ids.filter((x): x is number => x != null && Number.isFinite(x)));
   const out: UbicacionesProveedores = new Map();
-  if (!unicos.length) return out;
-  const { data, error } = await supabase
-    .from('proveedores')
-    .select('id, lat, lng')
-    .in('id', unicos)
-    .not('lat', 'is', null);
+  if (!unicos.size) return out;
+  const { data, error } = await supabase.rpc('delivery_proveedores_mapa');
   if (error) throw err(error, 'No se pudieron leer las ubicaciones de los proveedores.');
   for (const r of (data ?? []) as Array<{ id: number; lat: unknown; lng: unknown }>) {
+    const id = Number(r.id);
+    if (!unicos.has(id)) continue;
     const p = puntoValido(r.lat, r.lng);
-    if (p) out.set(Number(r.id), p);
+    if (p) out.set(id, p);
   }
   return out;
 }
@@ -374,12 +372,11 @@ export interface FilaHistorialCruda {
 }
 
 export async function listHistorialDelivery(desde: string, hasta: string, canal: CanalDelivery = 'delivery'): Promise<FilaHistorialCruda[]> {
-  const { data, error } = await supabase
-    .from('delivery_pedidos')
-    .select('id, orden_id, origen, estado, repartidor_nombre, repartidor_email, aceptado_en, en_ruta_en, entregado_en, cancelado_en, motivo_cancel, almacen_entrega, nota_entrega, fotos_recibo, fotos_entrega, fotos_factura, orden:compras_ordenes(oc_codigo, codigo, total, moneda, proveedor_id, unidad_solicitante, solicitante_nombre, recibida_en, modalidad_entrega)')
-    .gte('aceptado_en', `${desde}T00:00:00-04:00`)
-    .lte('aceptado_en', `${hasta}T23:59:59.999-04:00`)
-    .order('aceptado_en', { ascending: false });
+  const { data, error } = await supabase.rpc('delivery_historial_canal', {
+    p_desde: desde,
+    p_hasta: hasta,
+    p_canal: canal,
+  });
   if (error) throw err(error, 'No se pudo leer el histórico.');
   return ((data ?? []) as unknown as FilaHistorialCruda[])
     .filter((f) => (f.origen === 'almacen' ? canal === 'delivery' : esDelCanal(f.orden?.modalidad_entrega, canal)));

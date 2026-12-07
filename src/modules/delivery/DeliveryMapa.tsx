@@ -103,6 +103,7 @@ export function DeliveryMapa({
 }) {
   const { puede } = useMisPermisos();
   const puedeMarcar = puede(canal === 'carga_pesada' ? 'CARGA_PESADA' : 'DELIVERY', 'ESCRITURA');
+  const puedeCompras = puede('COMPRAS', 'LECTURA');
   const contenedor = useRef<HTMLDivElement | null>(null);
   const mapa = useRef<L.Map | null>(null);
   const capa = useRef<L.LayerGroup | null>(null);
@@ -421,7 +422,9 @@ export function DeliveryMapa({
         {ubicaciones.length - conSenal > 0 && <span className="badge warning">{ubicaciones.length - conSenal} sin señal</span>}
         {enRutaConMapa > 0 && <span className="badge info">🧭 {enRutaConMapa} en ruta</span>}
         <span style={{ marginLeft: 'auto', display: 'flex', gap: '.4rem', flexWrap: 'wrap' }}>
-          <Link to="/app/compras/proveedores" className="btn btn-ghost btn-sm" title="Marca la ubicación en Proveedores › Editar › «Ubicación en el mapa»">📍 Ubicar proveedores</Link>
+          {puedeCompras && (
+            <Link to="/app/compras/proveedores" className="btn btn-ghost btn-sm" title="Marca la ubicación en Proveedores › Editar › «Ubicación en el mapa»">📍 Ubicar proveedores</Link>
+          )}
           {puedeMarcar && (
             <button type="button" className={`btn btn-sm ${modoAlmacen ? 'btn-primary' : 'btn-ghost'}`} onClick={() => { setModoAlmacen((v) => !v); setAlmacenPendiente(null); }}>
               {modoAlmacen ? '✕ Cancelar marcado' : almacenGeneral ? `📍 Mover ${ALMACEN_RETIRO}` : `📍 Marcar ${ALMACEN_RETIRO}`}
@@ -451,7 +454,7 @@ export function DeliveryMapa({
             {sinUbicacion > 0 && <>{sinUbicacion} proveedor(es) con pedidos todavía no están en el mapa: sin ellos no hay ruta ni «más cercano». </>}
             {!almacenGeneral && <>{ALMACEN_RETIRO} sin ubicar en mapa: las rutas terminan en el proveedor{puedeMarcar ? ` (usa «📍 Marcar ${ALMACEN_RETIRO}»)` : ''}. </>}
           </div>
-          {sinUbicacion > 0 && <Link to="/app/compras/proveedores" className="btn btn-ghost btn-sm">Ubicarlos</Link>}
+          {sinUbicacion > 0 && puedeCompras && <Link to="/app/compras/proveedores" className="btn btn-ghost btn-sm">Ubicarlos</Link>}
         </div>
       )}
 

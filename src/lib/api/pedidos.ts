@@ -2000,11 +2000,38 @@ export function useIndicarModalidadEntrega() {
 export function useConfirmarRetiroOc() {
   const invalidar = useInvalidar()
   return useMutation({
-    mutationFn: (d: { id: number; modalidad: 'delivery' | 'carga_pesada' | 'proveedor'; almacenId?: number | null }) =>
+    mutationFn: (d: {
+      id: number
+      modalidad: 'delivery' | 'carga_pesada' | 'proveedor'
+      almacenId?: number | null
+      retiroMotorizado?: 'motocarga' | 'moto_delivery' | null
+    }) =>
       rpc('compras_confirmar_retiro', {
         p_id: d.id,
         p_modalidad: d.modalidad,
         p_almacen_id: d.almacenId ?? null,
+        p_retiro_motorizado: d.retiroMotorizado ?? null,
+      }),
+    onSuccess: invalidar,
+  })
+}
+
+export function useReelegirModalidadEntregaOc() {
+  const invalidar = useInvalidar()
+  return useMutation({
+    mutationFn: (d: {
+      id: number
+      modalidad: 'delivery' | 'carga_pesada' | 'proveedor'
+      almacenId?: number | null
+      motivo?: string | null
+      retiroMotorizado?: 'motocarga' | 'moto_delivery' | null
+    }) =>
+      rpc('compras_reelegir_modalidad_entrega', {
+        p_id: d.id,
+        p_modalidad: d.modalidad,
+        p_almacen_id: d.almacenId ?? null,
+        p_motivo: d.motivo ?? null,
+        p_retiro_motorizado: d.retiroMotorizado ?? null,
       }),
     onSuccess: invalidar,
   })

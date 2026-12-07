@@ -900,7 +900,7 @@ export function DeliveryMovilView({ canal = 'delivery' }: { canal?: CanalDeliver
 
       {modalGpsInfo && (
         <Modal title="Permisos de Ubicación (GPS)" compact onClose={() => setModalGpsInfo(false)}>
-          <div style={{ display: 'grid', gap: '1rem', color: '#f8fafc' }}>
+          <div style={{ display: 'grid', gap: '1rem', color: 'var(--text)' }}>
             <p style={{ margin: 0, fontSize: '.92rem' }}>
               Para mostrar tu posición en el mapa en vivo y calcular distancias hacia los proveedores, la página necesita permiso de geolocalización.
             </p>
@@ -1225,10 +1225,10 @@ function ModalLlamarRapido({ pedido, onClose }: {
 
   return (
     <Modal title="Contactos de Despacho" compact onClose={onClose}>
-      <div style={{ display: 'flex', flexDirection: 'column', gap: '14px', color: '#f8fafc' }}>
+      <div style={{ display: 'flex', flexDirection: 'column', gap: '14px', color: 'var(--text)' }}>
         {pedido ? (
           <>
-            <p style={{ margin: 0, fontSize: '.88rem', color: '#94a3b8' }}>
+            <p style={{ margin: 0, fontSize: '.88rem', color: 'var(--text-muted)' }}>
               Contactos autorizados para coordinar la entrega en curso:
             </p>
             {telAnalista && (
@@ -1244,17 +1244,17 @@ function ModalLlamarRapido({ pedido, onClose }: {
               <a
                 href={telSolicitante}
                 className="dlv-btn-nav-gmaps"
-                style={{ textDecoration: 'none', background: '#1e293b', borderColor: '#94a3b8', color: '#f8fafc' }}
+                style={{ textDecoration: 'none', background: '#1e293b', borderColor: '#64748b', color: '#f8fafc' }}
               >
                 📞 Llamar al Solicitante ({pedido.solicitante_nombre || 'Operaciones'} · {pedido.solicitante_telefono})
               </a>
             )}
             {!telAnalista && !telSolicitante && (
-              <p style={{ color: '#fca5a5' }}>No hay teléfonos registrados para esta orden.</p>
+              <p style={{ color: 'var(--danger)' }}>No hay teléfonos registrados para esta orden.</p>
             )}
           </>
         ) : (
-          <p style={{ margin: 0, fontSize: '.88rem', color: '#94a3b8' }}>
+          <p style={{ margin: 0, fontSize: '.88rem', color: 'var(--text-muted)' }}>
             Acepta un pedido para comunicarte con su analista responsable.
           </p>
         )}

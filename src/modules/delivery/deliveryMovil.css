@@ -323,3 +323,51 @@
 .dlv-radar-empty p { margin: 0; font-size: 0.82rem; color: #94a3b8; max-width: 270px; }
 .dlv-ruta-navegacion-animada { stroke-dasharray: 14, 18; animation: dlvRutaNavegando 1.2s linear infinite; stroke-linecap: round; stroke-linejoin: round; }
 @keyframes dlvRutaNavegando { from { stroke-dashoffset: 32; } to { stroke-dashoffset: 0; } }
+
+/* Campos y botones dentro de la cabina móvil oscura (independientes de tema Claro/Oscuro global) */
+.dlv-bottom-sheet .surt-input,
+.dlv-bottom-sheet input.input,
+.dlv-bottom-sheet select.input,
+.dlv-bottom-sheet textarea.input {
+  width: 100%;
+  min-height: 48px;
+  font-size: 0.98rem;
+  padding: 0.65rem 0.85rem;
+  border-radius: 12px;
+  background: #0f172a;
+  border: 1.5px solid #334155;
+  color: #f8fafc;
+}
+.dlv-bottom-sheet textarea.surt-input {
+  min-height: 80px;
+  resize: vertical;
+}
+.dlv-bottom-sheet .surt-input::placeholder {
+  color: #64748b;
+}
+.dlv-bottom-sheet .surt-input:focus {
+  outline: none;
+  border-color: #f59e0b;
+  box-shadow: 0 0 0 3px rgba(245, 158, 11, 0.22);
+}
+.dlv-bottom-sheet .btn-ghost {
+  background: rgba(255, 255, 255, 0.08);
+  color: #f8fafc;
+  border-color: rgba(255, 255, 255, 0.18);
+}
+.dlv-bottom-sheet .btn-ghost:hover:not(:disabled) {
+  background: rgba(255, 255, 255, 0.15);
+  color: #ffffff;
+}
+.dlv-bottom-sheet .btn-peligro {
+  background: #dc2626;
+  color: #ffffff;
+  border: 1px solid #ef4444;
+  font-weight: 700;
+}
+.dlv-bottom-sheet .btn-peligro:hover:not(:disabled) {
+  background: #b91c1c;
+}
+.dlv-bottom-sheet label {
+  color: #cbd5e1;
+}

@@ -47,7 +47,7 @@ import { useTasasCotizacion } from '@/lib/tasasCotizacion'
 import { esCredito, nombreMetodoPago, montoAPagar, saldoCredito, totalRetenciones } from '@/lib/pagos'
 import { mensajeDe, toast } from '@/lib/avisosFlotantes'
 import { CrearOrdenModal } from './CrearOrdenModal'
-import { esperaRetiro } from './ConfirmarRetiroModal'
+import { esperaRetiro, etiquetaRetiroMotorizado } from './ConfirmarRetiroModal'
 import { EstadoBadge, OrdenDetailModal } from './OrdenDetailModal'
 import { MODALIDADES_ENTREGA } from '@/shared/lib/types'
 import { ConfirmDialog, MotivoModal } from './Dialogos'
@@ -1134,9 +1134,11 @@ const KanbanCard = memo(function KanbanCard({
         ) : null}
         {orden.oc_codigo && orden.clase !== 'servicio' && orden.modalidad_entrega ? (() => {
           const mod = MODALIDADES_ENTREGA.find((m) => m.key === orden.modalidad_entrega)
+          const subMoto = mod?.key === 'delivery' ? etiquetaRetiroMotorizado(orden.historial) : undefined
           return mod ? (
             <Chip tone={mod.key === 'carga_pesada' ? 'warning' : 'neutral'} title={mod.ayuda}>
               {mod.icono} {mod.label}
+              {subMoto ? ` · ${subMoto}` : ''}
             </Chip>
           ) : null
         })() : null}
