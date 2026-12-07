@@ -118,12 +118,38 @@ export interface AnaliticaAuditoriaPeriodo {
 
 export function fmtDuracionCorta(segundos: number): string {
   const s = Math.max(0, Math.round(segundos || 0))
-  if (s < 60) return s === 0 ? '0 s' : `${s} s`
+  if (s === 0) return '—'
+  if (s < 60) return '< 1 min'
   const mins = Math.round(s / 60)
   if (mins < 60) return `${mins} min`
   const h = Math.floor(mins / 60)
   const m = mins % 60
   return m === 0 ? `${h} h` : `${h} h ${m} min`
+}
+
+export function parsearDispositivo(raw: string | null | undefined): string | null {
+  if (!raw) return null
+  const txt = raw.trim()
+  if (!txt) return null
+  if (!/Mozilla\/|AppleWebKit|Gecko\//i.test(txt)) {
+    return txt.length > 60 ? `${txt.slice(0, 57)}…` : txt
+  }
+  let nav = 'Navegador'
+  if (/Edg\//.test(txt)) nav = 'Edge'
+  else if (/OPR\/|Opera/.test(txt)) nav = 'Opera'
+  else if (/Chrome\//.test(txt) && !/Edg\//.test(txt)) nav = 'Chrome'
+  else if (/Firefox\//.test(txt)) nav = 'Firefox'
+  else if (/Safari\//.test(txt) && !/Chrome\//.test(txt)) nav = 'Safari'
+
+  let os = 'Equipo'
+  if (/Windows/.test(txt)) os = 'Windows'
+  else if (/Android/.test(txt)) os = 'Android'
+  else if (/iPhone|iPad|iPod/.test(txt)) os = 'iOS'
+  else if (/Mac OS X/.test(txt)) os = 'macOS'
+  else if (/Linux/.test(txt)) os = 'Linux'
+
+  const movil = /Mobile|Android|iPhone/i.test(txt) ? ' · Móvil' : ''
+  return `${nav} · ${os}${movil}`
 }
 
 export function etiquetaMotivoFin(motivo: string | null | undefined): string {
@@ -232,15 +258,17 @@ const ms = (iso: string): number => {
   return Number.isNaN(t) ? 0 : t
 }
 
+function esEventoDeTrabajo(e: Movimiento): boolean {
+  return e.tabla !== 'acceso' && e.operacion !== 'DESCONEXION'
+}
+
 function resumirActividadDeSesion(
   eventos: Movimiento[],
   estado: SesionAuditoria['estado'],
   motivoFin: string | null,
   dispositivo: string | null,
 ): string {
-  const accionesTrabajo = eventos.filter(
-    (e) => e.operacion !== 'ACCESO' && e.operacion !== 'DESCONEXION',
-  )
+  const accionesTrabajo = eventos.filter(esEventoDeTrabajo)
   const conteoMod = new Map<string, number>()
   for (const e of accionesTrabajo) {
     const mod = e.modulo ?? nombreDeTabla(e.tabla)
@@ -252,16 +280,16 @@ function resumirActividadDeSesion(
     .map(([m, c]) => `${c} en ${m}`)
 
   const partes: string[] = []
-  if (dispositivo) partes.push(`Desde ${dispositivo}`)
+  if (dispositivo) partes.push(dispositivo)
   if (accionesTrabajo.length === 0) {
-    partes.push('Solo consulta / navegación (sin cambios guardados)')
+    partes.push('Ingresó sin cambios en tablas (consulta / navegación)')
   } else {
     partes.push(
-      `${accionesTrabajo.length} ${accionesTrabajo.length === 1 ? 'cambio guardado' : 'cambios guardados'}${topMods.length ? ` (${topMods.join(', ')})` : ''}`,
+      `${accionesTrabajo.length} ${accionesTrabajo.length === 1 ? 'acción' : 'acciones'}${topMods.length ? ` (${topMods.join(', ')})` : ''}`,
     )
   }
-  if (estado === 'en_linea') partes.push('Sesión activa ahora')
-  else if (estado === 'inferida') partes.push('Sesión reconstruida por actividad')
+  if (estado === 'en_linea') partes.push('En línea ahora')
+  else if (estado === 'inferida') partes.push('Reconstruida por actividad')
   else partes.push(etiquetaMotivoFin(motivoFin))
 
   return partes.join(' · ')
@@ -337,11 +365,11 @@ export function agruparMovimientosEnSesiones(
       if (bloque.length === 0) return
       const primero = bloque[0]
       const ultimo = bloque[bloque.length - 1]
-      const entrada = bloque.find((e) => e.operacion === 'ACCESO')
+      const entrada = bloque.find((e) => e.operacion === 'ACCESO' && e.tabla === 'acceso')
       const salida = [...bloque].reverse().find((e) => e.operacion === 'DESCONEXION')
       const perf = uid !== '__sistema__' ? presenciaMap.get(uid) : undefined
       const durSeg = Math.max(
-        60,
+        0,
         Math.round((ms(ultimo.ocurrido_en) - ms(primero.ocurrido_en)) / 1000),
       )
       const id = `inf-${uid}-${ms(primero.ocurrido_en)}-${idx}`
@@ -358,13 +386,11 @@ export function agruparMovimientosEnSesiones(
         ultimo_latido: ultimo.ocurrido_en,
         fin_en: salida ? salida.ocurrido_en : ultimo.ocurrido_en,
         motivo_fin: salida ? 'salida_voluntaria' : null,
-        dispositivo: entrada?.etiqueta ?? null,
+        dispositivo: parsearDispositivo(entrada?.etiqueta),
         ip: primero.ip ?? ultimo.ip ?? null,
         estado: 'inferida',
         duracion_segundos: durSeg,
-        acciones_count: bloque.filter(
-          (e) => e.operacion !== 'ACCESO' && e.operacion !== 'DESCONEXION',
-        ).length,
+        acciones_count: bloque.filter(esEventoDeTrabajo).length,
       }
       sesionesMap.set(id, { base, fuente: 'inferida', eventos: [...bloque].reverse() })
       bloque = []
@@ -393,9 +419,9 @@ export function agruparMovimientosEnSesiones(
       const modSet = new Set<string>()
       let accionesReal = 0
       for (const e of ordenados) {
-        if (e.operacion !== 'ACCESO' && e.operacion !== 'DESCONEXION') {
+        if (esEventoDeTrabajo(e)) {
           accionesReal++
-          if (e.modulo) modSet.add(e.modulo)
+          modSet.add(e.modulo ?? nombreDeTabla(e.tabla))
         }
       }
       const perf = presenciaMap.get(base.usuario_id)
@@ -407,11 +433,12 @@ export function agruparMovimientosEnSesiones(
           Date.now() - ms(base.ultimo_latido) < 5 * 60_000)
 
       const estado: SesionAuditoria['estado'] = enLineaVivo ? 'en_linea' : base.estado
-      const accionesCount = Math.max(accionesReal, base.acciones_count || 0)
+      const dispositivoLimpio = parsearDispositivo(base.dispositivo)
       return {
         ...base,
+        dispositivo: dispositivoLimpio,
         estado,
-        acciones_count: accionesCount,
+        acciones_count: accionesReal,
         fuente,
         eventos: ordenados,
         modulos: [...modSet],
@@ -419,7 +446,7 @@ export function agruparMovimientosEnSesiones(
           ordenados,
           estado,
           base.motivo_fin,
-          base.dispositivo,
+          dispositivoLimpio,
         ),
       }
     })
@@ -596,7 +623,7 @@ export function construirAnaliticaAuditoria(
     }
 
     const bucket = asegurarBucket(m.ocurrido_en)
-    if (m.operacion === 'ACCESO') {
+    if (m.operacion === 'ACCESO' && m.tabla === 'acceso') {
       accesos++
       u.accesos++
       bucket.accesos++
@@ -681,7 +708,13 @@ export function construirAnaliticaAuditoria(
 
   return {
     kpis: {
-      totalAcciones: creaciones + modificaciones + eliminaciones + movimientos.filter((m) => m.operacion === 'CLAVE').length,
+      totalAcciones:
+        creaciones +
+        modificaciones +
+        eliminaciones +
+        movimientos.filter(
+          (m) => m.operacion === 'CLAVE' || (m.operacion === 'ACCESO' && m.tabla !== 'acceso'),
+        ).length,
       totalSesiones: sesiones.length,
       usuariosActivos: porUsuario.filter((u) => u.usuario_id !== '__sistema__').length,
       tiempoConectadoSeg,
@@ -808,19 +841,22 @@ export function interpretarMovimientoHumano(
   const accion = accionCorta(m)
 
   if (m.operacion === 'ACCESO') {
-    const disp =
+    const dispBruto =
       (m.despues?.dispositivo as string | undefined) || m.etiqueta || 'navegador web'
+    const disp = parsearDispositivo(dispBruto) ?? String(dispBruto)
     const esRespaldo = m.tabla === 'respaldo'
     return {
       titulo: esRespaldo ? 'Descarga / envío de respaldo' : 'Inicio de sesión en el sistema',
       frasePrincipal: esRespaldo
-        ? `${actor} generó o descargó una copia de respaldo del sistema.`
+        ? `${actor} generó o descargó una copia de respaldo (${m.etiqueta ?? 'completo'}).`
         : `${actor} ingresó al sistema desde ${disp}.`,
       subtitulo: m.ip ? `Dirección IP: ${m.ip}` : 'Acceso autenticado',
       severidad: 'entrada',
       diferencias: [],
       datosRelevantes: [
-        { campo: 'dispositivo', etiqueta: 'Equipo / navegador', valor: String(disp) },
+        ...(esRespaldo && m.etiqueta
+          ? [{ campo: 'respaldo', etiqueta: 'Alcance del respaldo', valor: m.etiqueta }]
+          : [{ campo: 'dispositivo', etiqueta: 'Equipo / navegador', valor: disp }]),
         ...(m.ip ? [{ campo: 'ip', etiqueta: 'Dirección IP', valor: m.ip }] : []),
       ],
       camposSinCambiarCount: 0,
@@ -953,4 +989,137 @@ export function interpretarMovimientoHumano(
     camposSinCambiarCount: 0,
     origenLegible,
   }
+}
+
+export interface ChipAntesDespues {
+  campo: string
+  antes?: string
+  despues: string
+  tipo: 'cambio' | 'alta' | 'baja' | 'info'
+}
+
+export interface ResumenAntesDespues {
+  chips: ChipAntesDespues[]
+  restantes: number
+  textoCompacto: string
+}
+
+function acortarValor(s: string, max = 38): string {
+  const limpio = s.replace(/\s+/g, ' ').trim()
+  if (limpio.length <= max) return limpio
+  return `${limpio.slice(0, max - 1)}…`
+}
+
+/**
+ * Resume en chips y en una línea exacta qué cambió (Antes -> Después), qué se
+ * creó o qué había antes de borrar un registro, sin tener que abrir el modal.
+ */
+export function resumirAntesDespuesInline(
+  m: Movimiento,
+  limite = 3,
+): ResumenAntesDespues {
+  if (m.operacion === 'ACCESO') {
+    if (m.tabla === 'respaldo') {
+      const txt = m.etiqueta ? `Respaldo: ${m.etiqueta}` : 'Generó copia de respaldo'
+      return {
+        chips: [{ campo: 'Respaldo', despues: acortarValor(m.etiqueta ?? 'Completo', 46), tipo: 'info' }],
+        restantes: 0,
+        textoCompacto: txt,
+      }
+    }
+    const disp =
+      parsearDispositivo((m.despues?.dispositivo as string | undefined) ?? m.etiqueta) ??
+      'Sesión web'
+    const ips = m.ip ? `IP ${m.ip}` : ''
+    const txt = [disp, ips].filter(Boolean).join(' · ')
+    return {
+      chips: [
+        { campo: 'Acceso', despues: disp, tipo: 'info' },
+        ...(m.ip ? [{ campo: 'IP', despues: m.ip, tipo: 'info' as const }] : []),
+      ],
+      restantes: 0,
+      textoCompacto: `Entró: ${txt}`,
+    }
+  }
+
+  if (m.operacion === 'DESCONEXION') {
+    const mot = etiquetaMotivoFin((m.despues?.motivo_fin as string | undefined) ?? null)
+    const dur = Number(m.despues?.duracion_seg ?? 0)
+    const chips: ChipAntesDespues[] = [{ campo: 'Salida', despues: mot, tipo: 'info' }]
+    if (dur > 0) chips.push({ campo: 'Duración', despues: fmtDuracionCorta(dur), tipo: 'info' })
+    return {
+      chips,
+      restantes: 0,
+      textoCompacto: dur > 0 ? `Salió: ${mot} (${fmtDuracionCorta(dur)})` : `Salió: ${mot}`,
+    }
+  }
+
+  if (m.operacion === 'CLAVE') {
+    const quien = m.etiqueta ?? m.usuario
+    return {
+      chips: [{ campo: 'Clave', despues: `Actualizada para ${acortarValor(quien, 28)}`, tipo: 'info' }],
+      restantes: 0,
+      textoCompacto: `Cambio de clave (${quien})`,
+    }
+  }
+
+  if (m.operacion === 'UPDATE') {
+    const antes = m.antes ?? {}
+    const despues = m.despues ?? {}
+    const cambiadosBase = cambiosDeFondo(m.cambios)
+    const cambiados =
+      cambiadosBase.length > 0
+        ? cambiadosBase
+        : [...new Set([...Object.keys(antes), ...Object.keys(despues)])].filter(
+            (k) => !esDeRegistro(k) && JSON.stringify(antes[k]) !== JSON.stringify(despues[k]),
+          )
+
+    if (cambiados.length === 0) {
+      return {
+        chips: [{ campo: 'Registro', despues: 'Sin cambios en campos visibles', tipo: 'info' }],
+        restantes: 0,
+        textoCompacto: 'Actualización sin diferencias visibles',
+      }
+    }
+
+    const todos: ChipAntesDespues[] = cambiados.map((c) => {
+      const aVal = codigoEnPalabras(c, antes[c]) ?? valorLegible(antes[c])
+      const dVal = codigoEnPalabras(c, despues[c]) ?? valorLegible(despues[c])
+      return {
+        campo: nombreDeCampo(c),
+        antes: acortarValor(aVal, 28),
+        despues: acortarValor(dVal, 28),
+        tipo: 'cambio',
+      }
+    })
+
+    const visibles = todos.slice(0, limite)
+    const restantes = Math.max(0, todos.length - visibles.length)
+    const textoCompacto = visibles
+      .map((x) => `${x.campo}: ${x.antes} → ${x.despues}`)
+      .join(' · ') + (restantes > 0 ? ` (+${restantes} más)` : '')
+
+    return { chips: visibles, restantes, textoCompacto }
+  }
+
+  const fila = (m.operacion === 'DELETE' ? m.antes : m.despues) ?? m.antes ?? m.despues ?? {}
+  const ordenados = camposOrdenados(fila, nombreDeCampo)
+  const visibles = ordenados.slice(0, limite).map(([c, v]): ChipAntesDespues => {
+    const txt = codigoEnPalabras(c, v) ?? valorLegible(v)
+    return {
+      campo: nombreDeCampo(c),
+      despues: acortarValor(txt, 32),
+      tipo: m.operacion === 'DELETE' ? 'baja' : 'alta',
+    }
+  })
+  const restantes = Math.max(0, ordenados.length - visibles.length)
+  const prefijo = m.operacion === 'DELETE' ? 'Tenía antes: ' : 'Registró: '
+  const textoCompacto =
+    visibles.length > 0
+      ? prefijo +
+        visibles.map((x) => `${x.campo}: ${x.despues}`).join(' · ') +
+        (restantes > 0 ? ` (+${restantes})` : '')
+      : m.etiqueta ?? nombreDeTabla(m.tabla)
+
+  return { chips: visibles, restantes, textoCompacto }
 }

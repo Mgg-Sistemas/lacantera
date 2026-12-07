@@ -2,7 +2,6 @@ import { useMemo, useState } from 'react'
 import {
   Activity,
   BarChart3,
-  ChevronLeft,
   ChevronRight,
   Clock,
   Download,
@@ -38,7 +37,10 @@ import { ExportarAuditoriaModal } from '@/components/auditoria/ExportarAuditoria
 import { ModalInterpretacion } from '@/components/auditoria/ModalInterpretacion'
 import { ModalUsuarioAuditoria } from '@/components/auditoria/ModalUsuarioAuditoria'
 import {
-  POR_PAGINA,
+  ChipsAntesDespues,
+  VistaTimelineYTabla,
+} from '@/components/auditoria/VistaTimelineYTabla'
+import {
   TOPE_DE_COPIA,
   TONO,
   VERBOS,
@@ -60,6 +62,7 @@ import {
   etiquetaMotivoFin,
   fmtDuracionCorta,
   interpretarMovimientoHumano,
+  resumirAntesDespuesInline,
   usePeriodoAuditoria,
   type GranularidadTiempo,
   type ResumenUsuarioAuditoria,
@@ -137,6 +140,7 @@ export function Auditoria() {
   const [pagina, setPagina] = useState(0)
   const [estadoSesionFiltro, setEstadoSesionFiltro] = useState('')
   const [sesionExpandida, setSesionExpandida] = useState<string | null>(null)
+  const [modoBitacora, setModoBitacora] = useState<'timeline' | 'tabla'>('timeline')
 
   // Modales y descargas
   const [detalle, setDetalle] = useState<Movimiento | null>(null)
@@ -384,7 +388,6 @@ export function Auditoria() {
   )
 
   const totalBitacora = bitacoraQuery.data?.total ?? 0
-  const ultimaPagina = Math.max(0, Math.ceil(totalBitacora / POR_PAGINA) - 1)
   const hayFiltrosExtra = Boolean(
     filtros.texto ||
       filtros.usuario_id ||
@@ -453,8 +456,8 @@ export function Auditoria() {
                 },
                 {
                   valor: 'bitacora',
-                  etiqueta: 'Bitácora detallada',
-                  pista: 'Todos los asientos filtrables con interpretación clara',
+                  etiqueta: 'Timeline y bitácora',
+                  pista: 'Cronología completa (en fichas o tabla) por usuario, módulo o día',
                 },
                 {
                   valor: 'fallidos',
@@ -929,6 +932,7 @@ export function Auditoria() {
                 <div className="divide-hairline divide-y">
                   {(periodoQuery.data?.movimientos ?? []).slice(0, 12).map((m) => {
                     const interp = interpretarMovimientoHumano(m, undefined)
+                    const inline = resumirAntesDespuesInline(m, 3)
                     return (
                       <button
                         key={m.id}
@@ -948,7 +952,12 @@ export function Auditoria() {
                               · {m.modulo ?? nombreDeTabla(m.tabla)}
                             </span>
                           </div>
-                          <p className="text-ink/85 text-sm">{interp.frasePrincipal}</p>
+                          <p className="text-ink/85 mb-1.5 text-sm">{interp.frasePrincipal}</p>
+                          <ChipsAntesDespues
+                            chips={inline.chips}
+                            restantes={inline.restantes}
+                            compacto
+                          />
                         </div>
                         <span className="text-ink/45 shrink-0 text-xs tabular-nums">
                           {fechaHora(m.ocurrido_en)}
@@ -1187,6 +1196,25 @@ export function Auditoria() {
       {vista === 'bitacora' ? (
         <div className="space-y-4">
           <Card className="p-4">
+            <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
+              <div>
+                <h2 className="text-ink text-sm font-semibold">
+                  Timeline y bitácora del sistema
+                </h2>
+                <p className="text-ink/50 text-xs">
+                  Visualiza en fichas cronológicas o en tabla qué cambió (Antes → Después) completo, por módulo, por usuario o en un día específico.
+                </p>
+              </div>
+              <Segmento
+                valor={modoBitacora}
+                onCambio={(v) => setModoBitacora(v as 'timeline' | 'tabla')}
+                opciones={[
+                  { valor: 'timeline', etiqueta: 'Timeline (Fichas)' },
+                  { valor: 'tabla', etiqueta: 'Tabla (Antes → Después)' },
+                ]}
+              />
+            </div>
+
             <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
               <Input
                 label="Buscar texto o motivo"
@@ -1197,18 +1225,18 @@ export function Auditoria() {
                 onChange={(e) => cambiarFiltro({ texto: e.target.value })}
               />
               <SelectBuscable
+                label="Módulo"
+                vacio="Todos los módulos (timeline completa)"
+                opciones={opcionesModulos}
+                valor={filtros.modulo ?? ''}
+                onCambio={(v) => cambiarFiltro({ modulo: v || undefined })}
+              />
+              <SelectBuscable
                 label="Operación"
                 vacio="Todas las operaciones"
                 opciones={opcionesOperaciones}
                 valor={filtros.operacion ?? ''}
                 onCambio={(v) => cambiarFiltro({ operacion: v || undefined })}
-              />
-              <SelectBuscable
-                label="Módulo"
-                vacio="Todo el sistema"
-                opciones={opcionesModulos}
-                valor={filtros.modulo ?? ''}
-                onCambio={(v) => cambiarFiltro({ modulo: v || undefined })}
               />
               <SelectBuscable
                 label="Entidad / Tabla"
@@ -1217,8 +1245,23 @@ export function Auditoria() {
                 valor={filtros.tabla ?? ''}
                 onCambio={(v) => cambiarFiltro({ tabla: v || undefined })}
               />
-              <div className="flex items-end sm:col-span-2">
-                <label className="text-ink/75 flex cursor-pointer items-center gap-2 text-sm select-none">
+              <FechaCalendario
+                label="Ver un día específico"
+                valor={desdePeriodo === hastaPeriodo ? desdePeriodo : ''}
+                placeholder="Elegir 1 día…"
+                max={hoy}
+                onCambio={(iso) => {
+                  if (iso) {
+                    setDesdePeriodo(iso)
+                    setHastaPeriodo(iso)
+                    setPreset('personalizado')
+                    setFiltros((f) => ({ ...f, desde: iso, hasta: iso }))
+                    setPagina(0)
+                  }
+                }}
+              />
+              <div className="flex items-end">
+                <label className="text-ink/75 flex cursor-pointer items-center gap-2 pb-2 text-sm select-none">
                   <input
                     type="checkbox"
                     className="accent-royal-600 size-4 rounded"
@@ -1227,138 +1270,38 @@ export function Auditoria() {
                       cambiarFiltro({ incluirSistema: e.target.checked || undefined })
                     }
                   />
-                  Incluir procesos automáticos del sistema (sin sesión de usuario)
+                  Incluir procesos del sistema
                 </label>
               </div>
             </div>
           </Card>
 
-          <Card className="overflow-hidden p-0">
-            {bitacoraQuery.isLoading ? (
-              <div className="p-8">
-                <Cargando texto="Leyendo bitácora…" />
-              </div>
-            ) : bitacoraQuery.error ? (
-              <div className="p-8">
-                <ErrorDeCarga error={bitacoraQuery.error} />
-              </div>
-            ) : (bitacoraQuery.data?.filas ?? []).length === 0 ? (
-              <div className="p-8">
-                <Vacio
-                  icono={<History />}
-                  titulo="Sin movimientos que coincidan"
-                  descripcion="Pruebe ampliando el rango de fechas o quitando filtros."
-                />
-              </div>
-            ) : (
-              <>
-                <div className="overflow-x-auto">
-                  <table className="w-full min-w-[780px] text-left text-sm">
-                    <thead className="border-hairline bg-canvas/60 text-ink/55 border-b text-xs uppercase">
-                      <tr>
-                        <th className="px-4 py-3 font-semibold">Fecha y hora</th>
-                        <th className="px-4 py-3 font-semibold">Usuario</th>
-                        <th className="px-4 py-3 font-semibold">Operación</th>
-                        <th className="px-4 py-3 font-semibold">Módulo · Entidad</th>
-                        <th className="px-4 py-3 font-semibold">Interpretación</th>
-                        <th className="px-4 py-3 text-right font-semibold">Detalle</th>
-                      </tr>
-                    </thead>
-                    <tbody className="divide-hairline divide-y">
-                      {(bitacoraQuery.data?.filas ?? []).map((m) => {
-                        const interp = interpretarMovimientoHumano(m, undefined)
-                        return (
-                          <tr
-                            key={m.id}
-                            onClick={() => setDetalle(m)}
-                            className="hover:bg-ink/3 cursor-pointer transition-colors"
-                          >
-                            <td className="text-ink/70 px-4 py-3 whitespace-nowrap tabular-nums">
-                              <div className="text-xs font-medium">{fechaHora(m.ocurrido_en)}</div>
-                              <div className="text-ink/40 text-[11px]">{hace(m.ocurrido_en)}</div>
-                            </td>
-                            <td className="px-4 py-3 whitespace-nowrap">
-                              <div className="text-ink font-medium">
-                                {m.nombre?.trim() || m.usuario}
-                              </div>
-                              {m.nombre ? (
-                                <div className="text-ink/45 font-mono text-[11px]">
-                                  @{m.usuario}
-                                </div>
-                              ) : null}
-                            </td>
-                            <td className="px-4 py-3 whitespace-nowrap">
-                              <Chip tone={TONO[m.operacion]}>
-                                {VERBOS[m.operacion] ?? m.operacion}
-                              </Chip>
-                            </td>
-                            <td className="px-4 py-3">
-                              <div className="text-ink/80 text-xs font-semibold">
-                                {m.modulo ?? 'Sistema'}
-                              </div>
-                              <div className="text-ink/50 text-xs">
-                                {nombreDeTabla(m.tabla)}
-                              </div>
-                            </td>
-                            <td className="text-ink/85 max-w-md px-4 py-3">
-                              <p className="line-clamp-2 text-xs leading-relaxed">
-                                {interp.frasePrincipal}
-                              </p>
-                            </td>
-                            <td className="px-4 py-3 text-right whitespace-nowrap">
-                              <Button
-                                variant="soft"
-                                size="sm"
-                                onClick={(e) => {
-                                  e.stopPropagation()
-                                  setDetalle(m)
-                                }}
-                              >
-                                Interpretar
-                              </Button>
-                            </td>
-                          </tr>
-                        )
-                      })}
-                    </tbody>
-                  </table>
-                </div>
-
-                {/* Paginación */}
-                <div className="border-hairline bg-canvas/40 flex flex-wrap items-center justify-between gap-3 border-t px-4 py-3 text-xs">
-                  <span className="text-ink/60 tabular-nums">
-                    Mostrando {pagina * POR_PAGINA + 1}–
-                    {Math.min((pagina + 1) * POR_PAGINA, totalBitacora)} de{' '}
-                    {totalBitacora.toLocaleString('es-VE')} asientos
-                  </span>
-
-                  <div className="flex items-center gap-2">
-                    <Button
-                      variant="outline"
-                      size="sm"
-                      disabled={pagina === 0}
-                      icon={<ChevronLeft className="size-4" />}
-                      onClick={() => setPagina((p) => Math.max(0, p - 1))}
-                    >
-                      Anterior
-                    </Button>
-                    <span className="text-ink/70 font-medium tabular-nums">
-                      Página {pagina + 1} de {ultimaPagina + 1}
-                    </span>
-                    <Button
-                      variant="outline"
-                      size="sm"
-                      disabled={pagina >= ultimaPagina}
-                      onClick={() => setPagina((p) => Math.min(ultimaPagina, p + 1))}
-                    >
-                      Siguiente
-                      <ChevronRight className="size-4" />
-                    </Button>
-                  </div>
-                </div>
-              </>
-            )}
-          </Card>
+          {bitacoraQuery.isLoading ? (
+            <Card className="p-8">
+              <Cargando texto="Cargando timeline y bitácora…" />
+            </Card>
+          ) : bitacoraQuery.error ? (
+            <Card className="p-8">
+              <ErrorDeCarga error={bitacoraQuery.error} />
+            </Card>
+          ) : (bitacoraQuery.data?.filas ?? []).length === 0 ? (
+            <Card className="p-8">
+              <Vacio
+                icono={<History />}
+                titulo="Sin movimientos que coincidan"
+                descripcion="Pruebe ampliando el rango de fechas o quitando filtros."
+              />
+            </Card>
+          ) : (
+            <VistaTimelineYTabla
+              filas={bitacoraQuery.data?.filas ?? []}
+              total={totalBitacora}
+              pagina={pagina}
+              onCambiarPagina={setPagina}
+              modo={modoBitacora}
+              onSeleccionarMovimiento={setDetalle}
+            />
+          )}
         </div>
       ) : null}
 

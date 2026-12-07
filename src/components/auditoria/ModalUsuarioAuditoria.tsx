@@ -117,12 +117,12 @@ export function ModalUsuarioAuditoria({
             Módulo principal
           </div>
           <div className="text-ink mt-1 truncate text-base font-bold">
-            {usuario.modulosTop[0]?.modulo ?? 'Solo lectura'}
+            {usuario.modulosTop[0]?.modulo ?? '—'}
           </div>
           <div className="text-ink/45 truncate text-xs">
             {usuario.modulosTop[0]
               ? `${usuario.modulosTop[0].cantidad} acciones en el período`
-              : 'Sin escrituras guardadas'}
+              : 'Sin modificaciones registradas'}
           </div>
         </div>
       </div>

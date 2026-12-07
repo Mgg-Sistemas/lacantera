@@ -10,6 +10,8 @@ import {
   etiquetaMotivoFin,
   fmtDuracionCorta,
   interpretarMovimientoHumano,
+  parsearDispositivo,
+  resumirAntesDespuesInline,
   type SesionConEventos,
 } from '@/lib/api/auditoriaAnalitica'
 import { fechaHora } from '@/lib/formato'
@@ -60,16 +62,16 @@ export const CAMPOS_REPORTE_AUDITORIA: DefinicionColumnaAuditoria[] = [
     clave: 'sesiones',
     etiqueta: 'Sesiones',
     descripcion: 'Cantidad de sesiones abiertas en el lapso',
-    anchoPdf: 10,
+    anchoPdf: 12,
     anchoExcel: 11,
     alineacion: 'right',
     formato: 'numero',
   },
   {
     clave: 'duracion_seg',
-    etiqueta: 'Tiempo conectado',
+    etiqueta: 'Tiempo',
     descripcion: 'Duración acumulada de conexión',
-    anchoPdf: 14,
+    anchoPdf: 15,
     anchoExcel: 18,
     alineacion: 'right',
     formato: 'duracion',
@@ -78,7 +80,7 @@ export const CAMPOS_REPORTE_AUDITORIA: DefinicionColumnaAuditoria[] = [
     clave: 'accesos',
     etiqueta: 'Entradas',
     descripcion: 'Inicios de sesión registrados (ACCESO)',
-    anchoPdf: 9,
+    anchoPdf: 11,
     anchoExcel: 10,
     alineacion: 'right',
     formato: 'numero',
@@ -87,7 +89,7 @@ export const CAMPOS_REPORTE_AUDITORIA: DefinicionColumnaAuditoria[] = [
     clave: 'desconexiones',
     etiqueta: 'Salidas',
     descripcion: 'Desconexiones registradas (DESCONEXION)',
-    anchoPdf: 9,
+    anchoPdf: 11,
     anchoExcel: 10,
     alineacion: 'right',
     formato: 'numero',
@@ -96,7 +98,7 @@ export const CAMPOS_REPORTE_AUDITORIA: DefinicionColumnaAuditoria[] = [
     clave: 'inserts',
     etiqueta: 'Altas',
     descripcion: 'Creaciones de registros (INSERT)',
-    anchoPdf: 8,
+    anchoPdf: 9,
     anchoExcel: 10,
     alineacion: 'right',
     formato: 'numero',
@@ -105,7 +107,7 @@ export const CAMPOS_REPORTE_AUDITORIA: DefinicionColumnaAuditoria[] = [
     clave: 'updates',
     etiqueta: 'Ediciones',
     descripcion: 'Modificaciones de registros (UPDATE)',
-    anchoPdf: 9,
+    anchoPdf: 12,
     anchoExcel: 11,
     alineacion: 'right',
     formato: 'numero',
@@ -114,16 +116,16 @@ export const CAMPOS_REPORTE_AUDITORIA: DefinicionColumnaAuditoria[] = [
     clave: 'deletes',
     etiqueta: 'Bajas',
     descripcion: 'Eliminaciones de registros (DELETE)',
-    anchoPdf: 8,
+    anchoPdf: 9,
     anchoExcel: 10,
     alineacion: 'right',
     formato: 'numero',
   },
   {
     clave: 'acciones',
-    etiqueta: 'Acciones',
-    descripcion: 'Total de cambios en datos + claves',
-    anchoPdf: 10,
+    etiqueta: 'Cambios',
+    descripcion: 'Total de acciones registradas en los módulos',
+    anchoPdf: 12,
     anchoExcel: 11,
     alineacion: 'right',
     formato: 'numero',
@@ -184,10 +186,19 @@ export const CAMPOS_REPORTE_AUDITORIA: DefinicionColumnaAuditoria[] = [
   },
   {
     clave: 'interpretacion',
-    etiqueta: 'Interpretación legible',
+    etiqueta: 'Qué ocurrió',
     descripcion: 'Explicación humana de lo ocurrido',
+    anchoPdf: 32,
+    anchoExcel: 44,
+    alineacion: 'left',
+    formato: 'texto',
+  },
+  {
+    clave: 'detalle_cambios',
+    etiqueta: 'Antes → Después / Datos',
+    descripcion: 'Valores previos y posteriores del cambio o contenido guardado',
     anchoPdf: 36,
-    anchoExcel: 48,
+    anchoExcel: 50,
     alineacion: 'left',
     formato: 'texto',
   },
@@ -195,8 +206,8 @@ export const CAMPOS_REPORTE_AUDITORIA: DefinicionColumnaAuditoria[] = [
     clave: 'motivo',
     etiqueta: 'Motivo / Nota',
     descripcion: 'Justificación registrada en el movimiento',
-    anchoPdf: 22,
-    anchoExcel: 28,
+    anchoPdf: 20,
+    anchoExcel: 26,
     alineacion: 'left',
     formato: 'texto',
   },
@@ -237,7 +248,7 @@ export const CAMPOS_POR_DEFECTO_AUDITORIA: Record<ModoAgrupacionAuditoria, strin
     'modulo',
     'tabla_label',
     'interpretacion',
-    'motivo',
+    'detalle_cambios',
   ],
 }
 
@@ -253,6 +264,7 @@ export function esColumnaAplicableModoAuditoria(
       'modulo',
       'tabla_label',
       'interpretacion',
+      'detalle_cambios',
       'motivo',
       'dispositivo_ip',
     ].includes(clave)
@@ -334,6 +346,7 @@ export interface FilaReporteAuditoria {
   fecha_fin: string
   dispositivo_ip: string
   interpretacion: string
+  detalle_cambios: string
   motivo: string
 }
 
@@ -421,8 +434,14 @@ export function procesarFilasReporteAuditoria(
   if (modo === 'detallado') {
     for (const m of movimientos) {
       const interp = interpretarMovimientoHumano(m, undefined)
+      const diff = resumirAntesDespuesInline(m, 3)
       const mod = m.modulo ?? nombreDeTabla(m.tabla)
       const autor = m.nombre?.trim() ? `${m.nombre} (@${m.usuario})` : m.usuario || 'SISTEMA'
+      const disp = parsearDispositivo(
+        (m.despues?.dispositivo as string | undefined) ??
+          (m.tabla === 'acceso' ? m.etiqueta : null),
+      )
+      const esTrabajo = m.tabla !== 'acceso' && m.operacion !== 'DESCONEXION'
       filas.push({
         id: String(m.id),
         ordenFecha: ms(m.ocurrido_en),
@@ -430,25 +449,20 @@ export function procesarFilasReporteAuditoria(
         usuario_label: autor,
         sesiones: m.sesion_id ? 1 : 0,
         duracion_seg: Number(m.despues?.duracion_seg ?? 0) || 0,
-        accesos: m.operacion === 'ACCESO' ? 1 : 0,
+        accesos: m.operacion === 'ACCESO' && m.tabla === 'acceso' ? 1 : 0,
         desconexiones: m.operacion === 'DESCONEXION' ? 1 : 0,
         inserts: m.operacion === 'INSERT' ? 1 : 0,
         updates: m.operacion === 'UPDATE' ? 1 : 0,
         deletes: m.operacion === 'DELETE' ? 1 : 0,
-        acciones:
-          m.operacion === 'ACCESO' || m.operacion === 'DESCONEXION' ? 0 : 1,
+        acciones: esTrabajo ? 1 : 0,
         modulo: mod,
         tabla_label: nombreDeTabla(m.tabla),
         operacion_label: VERBOS[m.operacion] ?? m.operacion,
         fecha_inicio: fechaHora(m.ocurrido_en),
         fecha_fin: TONO[m.operacion],
-        dispositivo_ip: [
-          (m.despues?.dispositivo as string | undefined) ?? '',
-          m.ip ?? '',
-        ]
-          .filter(Boolean)
-          .join(' · ') || '—',
+        dispositivo_ip: [disp ?? '', m.ip ?? ''].filter(Boolean).join(' · ') || '—',
         interpretacion: interp.frasePrincipal,
+        detalle_cambios: diff.textoCompacto,
         motivo: m.motivo ?? '—',
       })
     }
@@ -476,7 +490,7 @@ export function procesarFilasReporteAuditoria(
         updates,
         deletes,
         acciones: s.acciones_count,
-        modulo: s.modulos.join(', ') || 'Solo lectura',
+        modulo: s.modulos.join(', ') || '—',
         tabla_label: 'Sesión web',
         operacion_label:
           s.estado === 'en_linea'
@@ -495,6 +509,7 @@ export function procesarFilasReporteAuditoria(
           .filter(Boolean)
           .join(' · ') || '—',
         interpretacion: s.resumenActividad,
+        detalle_cambios: `${s.acciones_count} cambios · ${s.modulos.join(', ') || 'Sin cambios en tablas'}`,
         motivo: s.motivo_fin ? etiquetaMotivoFin(s.motivo_fin) : '—',
       })
     }
@@ -564,7 +579,7 @@ export function procesarFilasReporteAuditoria(
         u.ultimo = t
         u.ultimoIso = m.ocurrido_en
       }
-      if (m.operacion === 'ACCESO') u.accesos++
+      if (m.operacion === 'ACCESO' && m.tabla === 'acceso') u.accesos++
       else if (m.operacion === 'DESCONEXION') u.desconexiones++
       else {
         u.acciones++
@@ -578,7 +593,7 @@ export function procesarFilasReporteAuditoria(
 
     for (const [uid, u] of mapa.entries()) {
       const topMod =
-        [...u.modCounts.entries()].sort((a, b) => b[1] - a[1])[0]?.[0] ?? 'Solo lectura'
+        [...u.modCounts.entries()].sort((a, b) => b[1] - a[1])[0]?.[0] ?? '—'
       filas.push({
         id: uid,
         ordenFecha: u.ultimo,
@@ -599,6 +614,7 @@ export function procesarFilasReporteAuditoria(
         fecha_fin: '—',
         dispositivo_ip: '—',
         interpretacion: `${u.sesiones} sesiones (${fmtDuracionCorta(u.duracion)}), ${u.acciones} acciones`,
+        detalle_cambios: `${u.inserts} altas · ${u.updates} ediciones · ${u.deletes} bajas`,
         motivo: '—',
       })
     }
@@ -648,7 +664,7 @@ export function procesarFilasReporteAuditoria(
       cur.ultimo = Math.max(cur.ultimo, ms(m.ocurrido_en))
       cur.usuarios.add(m.nombre?.trim() || m.usuario || 'SISTEMA')
       if (m.modulo) cur.modulos.add(m.modulo)
-      if (m.operacion === 'ACCESO') cur.accesos++
+      if (m.operacion === 'ACCESO' && m.tabla === 'acceso') cur.accesos++
       else if (m.operacion === 'DESCONEXION') cur.desconexiones++
       else {
         cur.acciones++
@@ -679,6 +695,7 @@ export function procesarFilasReporteAuditoria(
         fecha_fin: '—',
         dispositivo_ip: '—',
         interpretacion: `${v.usuarios.size} personas`,
+        detalle_cambios: `${v.inserts} altas · ${v.updates} ediciones · ${v.deletes} bajas`,
         motivo: '—',
       })
     }
@@ -728,7 +745,7 @@ export function procesarFilasReporteAuditoria(
     }
     for (const m of movimientos) {
       const b = asegurarBucket(m.ocurrido_en)
-      if (m.operacion === 'ACCESO') b.accesos++
+      if (m.operacion === 'ACCESO' && m.tabla === 'acceso') b.accesos++
       else if (m.operacion === 'DESCONEXION') b.desconexiones++
       else {
         b.acciones++
@@ -759,6 +776,7 @@ export function procesarFilasReporteAuditoria(
         fecha_fin: '—',
         dispositivo_ip: '—',
         interpretacion: `${b.sesiones} sesiones · ${b.acciones} cambios`,
+        detalle_cambios: `${b.inserts} altas · ${b.updates} ediciones · ${b.deletes} bajas`,
         motivo: '—',
       })
     }

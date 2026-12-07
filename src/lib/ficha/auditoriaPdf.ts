@@ -142,7 +142,7 @@ export async function armarInformeAuditoriaGeneral(d: {
         fmtDuracionCorta(u.duracionSeg),
         String(u.acciones),
         `${u.accesos} / ${u.desconexiones}`,
-        u.modulosTop[0]?.modulo ?? 'Solo lectura',
+        u.modulosTop[0]?.modulo ?? '—',
       ]),
     )
   }
@@ -351,6 +351,14 @@ export async function armarReporteDinamicoAuditoriaPdf(d: {
   filas: string[][]
   totales?: string[]
   apaisado?: boolean
+  formato?: 'tabla' | 'fichas'
+  fichas?: Array<{
+    encabezado: string
+    etiqueta: string
+    cuerpo: string
+    detalle?: string
+    meta?: string
+  }>
   empresa: EmpresaPapel
   emitidoPor: string
   momento: Date
@@ -404,6 +412,98 @@ export async function armarReporteDinamicoAuditoriaPdf(d: {
     const lineas = doc.splitTextToSize(d.criterio, util) as string[]
     doc.text(lineas, bordes.izq, y, { lineHeightFactor: 1.35 })
     y += lineas.length * 3.6 + 3
+  }
+
+  if (d.formato === 'fichas' && d.fichas && d.fichas.length > 0) {
+    let cursorY = y + 1
+    const colsFicha = apaisado ? 2 : 1
+    const gap = 4
+    const cardW = (util - gap * (colsFicha - 1)) / colsFicha
+    let colIdx = 0
+    let filaMaxY = cursorY
+
+    for (const f of d.fichas) {
+      const innerW = cardW - 7
+      doc.setFont('helvetica', 'bold').setFontSize(8.5)
+      const lEnc = doc.splitTextToSize(f.encabezado, innerW - 22) as string[]
+      doc.setFont('helvetica', 'normal').setFontSize(8)
+      const lCuerpo = doc.splitTextToSize(f.cuerpo || '—', innerW) as string[]
+      const lDet = f.detalle
+        ? (doc.splitTextToSize(f.detalle, innerW) as string[])
+        : []
+      const lMeta = f.meta
+        ? (doc.splitTextToSize(f.meta, innerW) as string[])
+        : []
+
+      const cardH =
+        6 +
+        lEnc.length * 3.8 +
+        lCuerpo.length * 3.5 +
+        (lDet.length ? lDet.length * 3.5 + 3 : 0) +
+        (lMeta.length ? lMeta.length * 3.2 + 2 : 0) +
+        3
+
+      if (cursorY + cardH > abajo) {
+        if (colIdx > 0) {
+          colIdx = 0
+        }
+        doc.addPage()
+        cursorY = arriba
+        filaMaxY = cursorY
+      }
+
+      const x = bordes.izq + colIdx * (cardW + gap)
+
+      // Tarjeta con acento lateral Tierra
+      doc.setFillColor(FILA_ALTERNA)
+      doc.roundedRect(x, cursorY, cardW, cardH, 2, 2, 'F')
+      doc.setDrawColor('#d8d0c8').setLineWidth(0.25)
+      doc.roundedRect(x, cursorY, cardW, cardH, 2, 2, 'S')
+      doc.setFillColor(MARCA)
+      doc.rect(x, cursorY + 2, 1.3, cardH - 4, 'F')
+
+      let ty = cursorY + 4.8
+      doc.setFont('helvetica', 'bold').setFontSize(8.2).setTextColor(TINTA)
+      doc.text(lEnc, x + 4, ty)
+      doc.setFont('helvetica', 'bold').setFontSize(6.8).setTextColor(ROTULO)
+      doc.text(f.etiqueta.toUpperCase(), x + cardW - 3.5, ty, { align: 'right' })
+
+      ty += lEnc.length * 3.8 + 1.2
+      doc.setFont('helvetica', 'normal').setFontSize(8).setTextColor(TINTA)
+      doc.text(lCuerpo, x + 4, ty, { lineHeightFactor: 1.3 })
+
+      if (lDet.length) {
+        ty += lCuerpo.length * 3.5 + 1.5
+        doc.setFont('helvetica', 'bold').setFontSize(7.4).setTextColor(MARCA)
+        doc.text(lDet, x + 4, ty, { lineHeightFactor: 1.28 })
+        ty += lDet.length * 3.5 + 0.8
+      } else {
+        ty += lCuerpo.length * 3.5 + 1
+      }
+
+      if (lMeta.length) {
+        doc.setFont('helvetica', 'normal').setFontSize(6.8).setTextColor(GRIS)
+        doc.text(lMeta, x + 4, ty + 1.2, { lineHeightFactor: 1.25 })
+      }
+
+      filaMaxY = Math.max(filaMaxY, cursorY + cardH)
+      colIdx++
+      if (colIdx >= colsFicha) {
+        colIdx = 0
+        cursorY = filaMaxY + 3.5
+      }
+    }
+
+    pieDePagina(
+      doc,
+      `Auditoría del sistema · ${d.titulo} · ${d.emitidoPor} · ${fechaLarga(d.momento)}`,
+      bordes,
+    )
+    doc.setProperties({ title: d.titulo })
+    return {
+      blob: doc.output('blob'),
+      nombre: d.nombreArchivo,
+    }
   }
 
   // Tabla con anchos proporcionales al ancho útil (vertical o apaisado)

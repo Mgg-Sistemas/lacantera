@@ -158,6 +158,7 @@ export function ExportarAuditoriaModal({
   const [columnas, setColumnas] = useState<string[]>(CAMPOS_POR_DEFECTO_AUDITORIA.usuario)
   const [ordenarPor, setOrdenarPor] = useState<OrdenReporteAuditoria>('acciones')
   const [orientacion, setOrientacion] = useState<'landscape' | 'portrait'>('landscape')
+  const [formatoPresentacion, setFormatoPresentacion] = useState<'fichas' | 'tabla'>('tabla')
   const [incluirSistema, setIncluirSistema] = useState(incluirSistemaInicial)
 
   // Filtros multi-selección (vacío = todos)
@@ -509,6 +510,29 @@ export function ExportarAuditoriaModal({
         ),
         totales: totalesFila,
         apaisado: orientacion === 'landscape',
+        formato: formatoPresentacion,
+        fichas: filas.map((f) => ({
+          encabezado: f.grupo,
+          etiqueta:
+            agrupacion === 'detallado'
+              ? `${f.operacion_label} · ${f.modulo}`
+              : f.modulo !== '—'
+                ? f.modulo
+                : f.operacion_label,
+          cuerpo: f.interpretacion,
+          detalle:
+            agrupacion === 'detallado' || agrupacion === 'sesion'
+              ? f.detalle_cambios
+              : `${f.sesiones ? `${f.sesiones} sesiones (${fmtDuracionCorta(f.duracion_seg)}) · ` : ''}${f.acciones} cambios (${f.inserts} altas, ${f.updates} ediciones, ${f.deletes} bajas)`,
+          meta: [
+            f.fecha_inicio !== '—' ? f.fecha_inicio : '',
+            f.fecha_fin !== '—' && agrupacion === 'sesion' ? f.fecha_fin : '',
+            f.dispositivo_ip !== '—' ? f.dispositivo_ip : '',
+            f.motivo !== '—' ? `Motivo: ${f.motivo}` : '',
+          ]
+            .filter(Boolean)
+            .join(' · '),
+        })),
         empresa: empresaDelPapel(empresa),
         emitidoPor: miNombre || miUsuario || 'Administración',
         momento: new Date(),
@@ -699,6 +723,17 @@ export function ExportarAuditoriaModal({
               </div>
 
               <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
+                <div className="flex items-center gap-2">
+                  <span className="text-ink/55">Formato:</span>
+                  <Segmento
+                    valor={formatoPresentacion}
+                    onCambio={(v) => setFormatoPresentacion(v as 'fichas' | 'tabla')}
+                    opciones={[
+                      { valor: 'tabla', etiqueta: 'Tabla' },
+                      { valor: 'fichas', etiqueta: 'Fichas visuales' },
+                    ]}
+                  />
+                </div>
                 <div className="flex items-center gap-2">
                   <span className="text-ink/55">Orientación PDF:</span>
                   <Segmento
@@ -952,64 +987,105 @@ export function ExportarAuditoriaModal({
           {periodo.error ? <ErrorDeCarga error={periodo.error} /> : null}
 
           <div>
-            <p className="text-ink mb-2 text-xs font-semibold uppercase tracking-wider">
-              Vista previa de exportación ({Math.min(filas.length, 100)} de {filas.length})
-            </p>
-            <div className="border-hairline max-h-64 overflow-auto rounded-xl border">
-              <table className="w-full text-xs">
-                <thead className="bg-canvas sticky top-0 z-10">
-                  <tr className="border-hairline text-ink/60 border-b text-left">
-                    {visibles.map((c) => {
-                      const info = colInfo(c)
-                      return (
-                        <th
-                          key={c}
-                          className={cn(
-                            'px-2.5 py-2 font-semibold whitespace-nowrap',
-                            info.alineacion === 'right' && 'text-right',
-                          )}
-                        >
-                          {info.etiqueta}
-                        </th>
-                      )
-                    })}
-                  </tr>
-                </thead>
-                <tbody className="divide-hairline divide-y">
-                  {sinDatos ? (
-                    <tr>
-                      <td
-                        colSpan={Math.max(1, visibles.length)}
-                        className="text-ink/45 px-3 py-6 text-center"
-                      >
-                        {visibles.length === 0
-                          ? 'Seleccione al menos una columna para previsualizar.'
-                          : 'No hay registros que coincidan con los filtros elegidos.'}
-                      </td>
-                    </tr>
-                  ) : (
-                    filas.slice(0, 100).map((f) => (
-                      <tr key={f.id} className="hover:bg-ink/3">
-                        {visibles.map((c) => {
-                          const info = colInfo(c)
-                          return (
-                            <td
-                              key={c}
-                              className={cn(
-                                'text-ink/85 max-w-[260px] truncate px-2.5 py-1.5',
-                                info.alineacion === 'right' && 'text-right tabular-nums',
-                              )}
-                            >
-                              {formatearCeldaReporteAuditoria(f, c)}
-                            </td>
-                          )
-                        })}
-                      </tr>
-                    ))
-                  )}
-                </tbody>
-              </table>
+            <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
+              <p className="text-ink text-xs font-semibold uppercase tracking-wider">
+                Vista previa ({formatoPresentacion === 'fichas' ? 'Fichas visuales' : 'Tabla'} · {Math.min(filas.length, 100)} de {filas.length})
+              </p>
             </div>
+
+            {formatoPresentacion === 'fichas' ? (
+              sinDatos ? (
+                <div className="border-hairline text-ink/45 rounded-xl border px-3 py-6 text-center text-xs">
+                  No hay registros que coincidan con los filtros elegidos.
+                </div>
+              ) : (
+                <div className="grid max-h-72 gap-2.5 overflow-y-auto pr-1 sm:grid-cols-2">
+                  {filas.slice(0, 60).map((f) => (
+                    <div
+                      key={f.id}
+                      className="border-hairline border-l-tierra-600 bg-surface rounded-xl border border-l-4 p-3 text-xs shadow-2xs"
+                    >
+                      <div className="mb-1 flex items-start justify-between gap-2">
+                        <span className="text-ink font-bold leading-snug">{f.grupo}</span>
+                        <span className="bg-tierra-600/12 text-tierra-800 dark:text-tierra-200 shrink-0 rounded-md px-1.5 py-0.5 text-[10px] font-semibold">
+                          {f.modulo !== '—' ? f.modulo : f.operacion_label}
+                        </span>
+                      </div>
+                      <p className="text-ink/85 mb-1.5 leading-snug">{f.interpretacion}</p>
+                      <p className="text-tierra-700 dark:text-tierra-300 bg-canvas/70 rounded-md px-2 py-1 text-[11px] font-medium">
+                        {agrupacion === 'detallado' || agrupacion === 'sesion'
+                          ? f.detalle_cambios
+                          : `${f.sesiones ? `${f.sesiones} sesiones (${fmtDuracionCorta(f.duracion_seg)}) · ` : ''}${f.acciones} cambios (${f.inserts} altas · ${f.updates} ed. · ${f.deletes} bajas)`}
+                      </p>
+                      <p className="text-ink/50 mt-1.5 text-[11px]">
+                        {[
+                          f.fecha_inicio !== '—' ? f.fecha_inicio : '',
+                          f.dispositivo_ip !== '—' ? f.dispositivo_ip : '',
+                        ]
+                          .filter(Boolean)
+                          .join(' · ')}
+                      </p>
+                    </div>
+                  ))}
+                </div>
+              )
+            ) : (
+              <div className="border-hairline max-h-64 overflow-auto rounded-xl border">
+                <table className="w-full text-xs">
+                  <thead className="bg-canvas sticky top-0 z-10">
+                    <tr className="border-hairline text-ink/60 border-b text-left">
+                      {visibles.map((c) => {
+                        const info = colInfo(c)
+                        return (
+                          <th
+                            key={c}
+                            className={cn(
+                              'px-2.5 py-2 font-semibold whitespace-nowrap',
+                              info.alineacion === 'right' && 'text-right',
+                            )}
+                          >
+                            {info.etiqueta}
+                          </th>
+                        )
+                      })}
+                    </tr>
+                  </thead>
+                  <tbody className="divide-hairline divide-y">
+                    {sinDatos ? (
+                      <tr>
+                        <td
+                          colSpan={Math.max(1, visibles.length)}
+                          className="text-ink/45 px-3 py-6 text-center"
+                        >
+                          {visibles.length === 0
+                            ? 'Seleccione al menos una columna para previsualizar.'
+                            : 'No hay registros que coincidan con los filtros elegidos.'}
+                        </td>
+                      </tr>
+                    ) : (
+                      filas.slice(0, 100).map((f) => (
+                        <tr key={f.id} className="hover:bg-ink/3">
+                          {visibles.map((c) => {
+                            const info = colInfo(c)
+                            return (
+                              <td
+                                key={c}
+                                className={cn(
+                                  'text-ink/85 max-w-[260px] truncate px-2.5 py-1.5',
+                                  info.alineacion === 'right' && 'text-right tabular-nums',
+                                )}
+                              >
+                                {formatearCeldaReporteAuditoria(f, c)}
+                              </td>
+                            )
+                          })}
+                        </tr>
+                      ))
+                    )}
+                  </tbody>
+                </table>
+              </div>
+            )}
           </div>
         </div>
       </Modal>
