@@ -389,12 +389,22 @@ const NotasDebito = pagina(() =>
 const PedidosPage = pagina(() =>
   import('@/pages/pedidos/PedidosPage').then((m) => ({ default: m.PedidosPage })),
 )
-const SolicitudesAlmacenPage = pagina(() =>
-  import('@/pages/pedidos/SolicitudesAlmacenPage').then((m) => ({ default: m.SolicitudesAlmacenPage })),
-)
 const SolicitudesAlmacenMovil = pagina(() =>
   import('@/pages/pedidos/SolicitudesAlmacenMovil').then((m) => ({ default: m.SolicitudesAlmacenMovil })),
 )
+
+function RedirigirSolicitudesAlmacen() {
+  const { search } = useLocation()
+  const p = new URLSearchParams(search)
+  const pestana = p.get('pestana')
+  const historico = p.get('historico')
+  const detalle = p.get('detalle')
+  const siguiente = new URLSearchParams()
+  siguiente.set('scope', pestana === 'recepciones' ? 'almacen_recepciones' : 'almacen_revision')
+  if (historico) siguiente.set('historico', historico)
+  if (detalle) siguiente.set('detalle', detalle)
+  return <Navigate to={`/app/pedidos?${siguiente.toString()}`} replace />
+}
 const DeliveryPage = pagina(() =>
   import('@/modules/delivery/DeliveryPage').then((m) => ({ default: m.DeliveryPage })),
 )
@@ -453,7 +463,7 @@ const paginas: Record<string, ReactNode> = {
   '/app/compras': <Navigate to="/app/pedidos" replace />,
   '/app/pedidos': <PedidosPage />,
   '/app/pedidos/historico': <HistoricoPedidos />,
-  '/app/solicitudes-pedido': <SolicitudesAlmacenPage />,
+  '/app/solicitudes-pedido': <RedirigirSolicitudesAlmacen />,
   '/app/compras/proveedores': <Proveedores />,
   '/app/compras/proveedores/:id': <FichaProveedor />,
   // El centro de costos viejo de Compras se retiró el 14/09/2026. Quien tenga

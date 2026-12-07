@@ -519,9 +519,8 @@ export const navigation: NavSection[] = [
         manejen compras harán el proceso de compras». Por eso va arriba y para
         todos, y no dentro de Compras.
       */
-      // Desde el 07/11/2026 abre Pedidos / Compras como en MGG: quien no
-      // lleva compras ve ahí «Solicitudes de Pedido» y «+ Nueva solicitud».
-      { label: 'Solicitud de pedido', icon: ClipboardList, to: '/app/pedidos', siempre: true },
+      // Todo el ciclo de solicitudes (pedir, revisar en almacén, comprar y recibir) vive unificado en /app/pedidos.
+      { label: 'Solicitudes de pedido', icon: ClipboardList, to: '/app/pedidos', siempre: true },
     ],
   },
   {
@@ -645,8 +644,6 @@ export const navigation: NavSection[] = [
           // 08/11/2026: ya no es el Tablero, es la pantalla de inventario de MGG.
           { label: 'Inventario general', to: '/app/inventario' },
           { label: 'Almacenes y sitios', to: '/app/inventario/almacenes' },
-          // El almacén general revisa cada solicitud de pedido antes de Compras.
-          { label: 'Solicitudes de pedido', to: '/app/solicitudes-pedido' },
         ],
       },
       {

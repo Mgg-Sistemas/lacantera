@@ -4,18 +4,19 @@ import {
 } from './depositos'
 import { CrearDepositoModal } from './CrearDepositoModal'
 import { ResumenInventario } from './principal/ResumenInventario'
-import { useEffect, useMemo, useState } from 'react'
+import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { Link, useNavigate, useSearchParams } from 'react-router'
 import {
+  AlertTriangle,
   Boxes,
   ChevronDown,
   FileText,
+  FolderCog,
   Landmark,
   PackageOpen,
   Pencil,
   Plus,
   Search,
-  SlidersHorizontal,
   Smartphone,
   Warehouse,
   Wrench,
@@ -753,166 +754,212 @@ export function InventarioPrincipal() {
           )}
         </nav>
 
-        <div className="mt-4 grid grid-cols-[repeat(auto-fit,minmax(min(100%,13rem),1fr))] gap-2 [&_button]:h-full [&_button]:min-h-10 [&_button]:w-full [&_button]:justify-start [&_button]:gap-2 [&_button]:whitespace-normal [&_button]:text-left [&_button]:leading-snug [&_button]:py-2">
-          <Link
-            to={rutaTelefonoDeposito(almacenActual?.id)}
-            title="Inventario y Almacenes en vista rápida de teléfono"
-          >
-            <Button variant="outline" size="sm" icon={<Smartphone className="size-3.5" />}>
-              Vista teléfono
-            </Button>
-          </Link>
-          {/* La cola de recepciones vive en «Solicitudes de pedido» desde la
-              fase 5b de compras: el botón lleva allí, no la duplica. */}
-          <Link to="/app/solicitudes-pedido?pestana=recepciones" title="Órdenes de compra por recibir">
-            <Button variant="outline" size="sm">
-              Recepciones
-              {recepciones > 0 ? <Chip tone="warning">{recepciones}</Chip> : null}
-            </Button>
-          </Link>
-          {/*
-            LO QUE HACÍA LA CABECERA DE LA PANTALLA VIEJA DE EXISTENCIAS
-            (09/11/2026). Esa pantalla se retiró y sus botones viven aquí, con
-            los mismos modales y para el mismo rol de Almacén: la entrada de
-            varios renglones (el saldo inicial de un almacén), pedir una salida,
-            el traslado, mandar al taller y el acta para contar a mano. El «↕» y
-            el «⋯» de cada producto siguen siendo lo de uno solo.
-          */}
-          {almacenista ? (
-            <>
+        {/* Barra de acciones compacta: uso diario al frente + menús agrupados */}
+        <div className="mt-4 flex flex-wrap items-center justify-between gap-2 rounded-xl border border-hairline bg-surface p-2.5">
+          <div className="flex flex-wrap items-center gap-2">
+            {escribe ? (
+              <Button size="sm" className="shadow-none" onClick={() => setCabecera('nuevo')}>
+                + Nuevo producto
+              </Button>
+            ) : null}
+            {almacenista ? (
+              <>
+                <Button
+                  variant="outline"
+                  size="sm"
+                  title="Material que entra sin una compra: saldo inicial, compra por fuera, donación."
+                  onClick={() => setEntrando({ almacen: almacenSel, articulo: '' })}
+                >
+                  + Registrar entrada
+                </Button>
+                <Button
+                  variant="outline"
+                  size="sm"
+                  title="Pedir una salida de material del almacén"
+                  onClick={() =>
+                    void navegar(
+                      `/app/salidas/solicitudes?solicitar=1${almacenSel ? `&almacen=${almacenSel}` : ''}`,
+                    )
+                  }
+                >
+                  Solicitar salida
+                </Button>
+                <Button
+                  variant="outline"
+                  size="sm"
+                  title="Trasladar material de un almacén a otro"
+                  onClick={() => setTrasladando(true)}
+                >
+                  ⇄ Trasladar
+                </Button>
+              </>
+            ) : null}
+            {recepciones > 0 ? (
+              <Link to="/app/pedidos?scope=almacen_recepciones" title="Órdenes de compra por recibir en almacén">
+                <Button variant="outline" size="sm">
+                  Recepciones <Chip tone="warning">{recepciones}</Chip>
+                </Button>
+              </Link>
+            ) : null}
+            {sinCosto > 0 ? (
               <Button
                 variant="outline"
                 size="sm"
-                title="Material que entra sin una compra: saldo inicial, compra por fuera, donación. Varios renglones a la vez."
-                onClick={() => setEntrando({ almacen: almacenSel, articulo: '' })}
+                title="Existencias con stock pero sin valorar: cárgalas con su costo"
+                onClick={() => setCabecera('sinCosto')}
               >
-                + Registrar entrada
+                <AlertTriangle className="text-warning mr-1.5 size-3.5" />
+                Sin costo <Chip tone="warning">{sinCosto}</Chip>
               </Button>
-              <Button
-                variant="outline"
-                size="sm"
-                title="Pedir una salida de material: sale cuando la aprueba quien responde por el almacén"
-                onClick={() =>
-                  void navegar(
-                    `/app/salidas/solicitudes?solicitar=1${almacenSel ? `&almacen=${almacenSel}` : ''}`,
-                  )
-                }
-              >
-                Solicitar salida
-              </Button>
-              <Button
-                variant="outline"
-                size="sm"
-                title="Trasladar material de un almacén a otro, con su nota de traslado"
-                onClick={() => setTrasladando(true)}
-              >
-                ⇄ Trasladar
-              </Button>
-              <Button
-                variant="outline"
-                size="sm"
-                title="Mandar a reparar algo reparable. Vuelve, no se consume."
-                onClick={() => setAlTallerSuelto(true)}
-              >
-                Mandar al taller
-              </Button>
-              <BotonActaDeConteo
-                variant="outline"
-                sitio={nombreAlmacenSel ?? null}
-                filtro={filtroDelActa}
-                renglones={renglonesDelActa}
-              />
-            </>
-          ) : null}
-          {alcanza('INVENTARIO', 'TOTAL') ? (
-            <Button
-              variant="outline"
-              size="sm"
-              title="Gestionar categorías y medidas (crear, depurar, eliminar)"
-              onClick={() => setCategoriasAbiertas(true)}
+            ) : null}
+          </div>
+
+          <div className="flex flex-wrap items-center gap-2">
+            <MenuBarra
+              etiqueta="Operaciones"
+              icono={<Wrench className="size-3.5" />}
             >
-              ⚙ Categorías
-            </Button>
-          ) : null}
-          {/* La plantilla de «Cargar artículos por planilla»: la misma que lee
-              «↑ Importar Excel». */}
-          <Button
-            variant="outline"
-            size="sm"
-            title="Descargar plantilla de carga masiva"
-            onClick={() => descargarPlantilla('plantilla-articulos.xlsx', 'artículos', columnasDePlantilla)}
-          >
-            ↓ Plantilla
-          </Button>
-          {/* La planilla en papel para anotar a mano lo que entra (12/11/2026). */}
-          <BotonPlanillaDeEntrada variant="outline" />
-          {escribe ? (
-            <Button
-              variant="outline"
-              size="sm"
-              title="Importar productos desde un Excel"
-              onClick={() => setCabecera('importar')}
+              {(cerrar) => (
+                <>
+                  {almacenista ? (
+                    <>
+                      <MenuAccion
+                        onClick={() => {
+                          cerrar()
+                          setAlTallerSuelto(true)
+                        }}
+                      >
+                        Mandar al taller
+                      </MenuAccion>
+                      <BotonActaDeConteo
+                        modoMenu
+                        onDisparar={cerrar}
+                        sitio={nombreAlmacenSel ?? null}
+                        filtro={filtroDelActa}
+                        renglones={renglonesDelActa}
+                      />
+                    </>
+                  ) : null}
+                  <MenuAccion
+                    onClick={() => {
+                      cerrar()
+                      void navegar('/app/pedidos?scope=almacen_recepciones')
+                    }}
+                  >
+                    <span>Recepciones por recibir</span>
+                    {recepciones > 0 ? <Chip tone="warning">{recepciones}</Chip> : null}
+                  </MenuAccion>
+                  <MenuAccion
+                    onClick={() => {
+                      cerrar()
+                      void navegar('/app/pedidos?scope=almacen_recepciones&historico=1')
+                    }}
+                  >
+                    Histórico de recepciones
+                  </MenuAccion>
+                  <MenuAccion
+                    onClick={() => {
+                      cerrar()
+                      void navegar(rutaTelefonoDeposito(almacenActual?.id))
+                    }}
+                  >
+                    <span className="inline-flex items-center gap-1.5">
+                      <Smartphone className="size-3.5" /> Vista teléfono
+                    </span>
+                  </MenuAccion>
+                </>
+              )}
+            </MenuBarra>
+
+            <MenuBarra
+              etiqueta="Reportes"
+              icono={<FileText className="size-3.5" />}
             >
-              ↑ Importar Excel
-            </Button>
-          ) : null}
-          {/* Solo aparece si hay algo pendiente, como en MGG. Aquí «sin costo»
-              es lo que entró «sin valorar» y sigue en un almacén. */}
-          {sinCosto > 0 ? (
-            <Button
-              variant="outline"
-              size="sm"
-              title="Existencias con stock pero sin valorar: cargales el costo unitario"
-              onClick={() => setCabecera('sinCosto')}
+              {(cerrar) => (
+                <>
+                  {almacenActual ? (
+                    <MenuAccion
+                      onClick={() => {
+                        cerrar()
+                        setCabecera('reporteAlmacen')
+                      }}
+                    >
+                      Reporte · {almacenActual.nombre}
+                    </MenuAccion>
+                  ) : null}
+                  <MenuAccion
+                    onClick={() => {
+                      cerrar()
+                      setCabecera('exportar')
+                    }}
+                  >
+                    Reporte Dinámico (todos los almacenes)
+                  </MenuAccion>
+                  {veValor ? (
+                    <MenuAccion
+                      onClick={() => {
+                        cerrar()
+                        setCabecera('resumen')
+                      }}
+                    >
+                      Resumen por período
+                    </MenuAccion>
+                  ) : null}
+                  <BotonPlanillaDeEntrada modoMenu onDisparar={cerrar} />
+                </>
+              )}
+            </MenuBarra>
+
+            <MenuBarra
+              etiqueta="Catálogo y Excel"
+              icono={<FolderCog className="size-3.5" />}
+              insignia={deshabilitados > 0 ? <Chip tone="neutral">{deshabilitados}</Chip> : null}
             >
-              ⚠ Sin costo <Chip tone="warning">{sinCosto}</Chip>
-            </Button>
-          ) : null}
-          {deshabilitados > 0 ? (
-            <Button
-              variant="outline"
-              size="sm"
-              title="Productos deshabilitados: mientras no se reactiven, no existen para el sistema"
-              onClick={() => setCabecera('deshabilitados')}
-            >
-              🗄 Deshabilitados <Chip tone="neutral">{deshabilitados}</Chip>
-            </Button>
-          ) : null}
-          {veValor && <Button variant="outline" size="sm" onClick={() => setCabecera('resumen')}>Resumen</Button>}
-          <Link to="/app/solicitudes-pedido?pestana=recepciones&historico=1">
-            <Button variant="outline" size="sm">Histórico de recepciones</Button>
-          </Link>
-          {almacenActual ? (
-            <Button
-              variant="outline"
-              size="sm"
-              title={`Generar reporte exclusivo de ${almacenActual.nombre}`}
-              onClick={() => setCabecera('reporteAlmacen')}
-            >
-              <FileText className="mr-1.5 size-4" />
-              Reporte del almacén
-            </Button>
-          ) : null}
-          <Button
-            variant="outline"
-            size="sm"
-            title={
-              enGeneral
-                ? 'Abrir reporte dinámico configurable para todos los almacenes'
-                : 'Abrir reporte dinámico multi-almacén'
-            }
-            onClick={() => setCabecera('exportar')}
-          >
-            <SlidersHorizontal className="mr-1.5 size-4" />
-            Reporte Dinámico
-          </Button>
-          {escribe ? (
-            // 09/11/2026: la ventana se abre aquí mismo. Antes llevaba al
-            // Catálogo y, al cerrar, quedaba en el módulo viejo.
-            <Button size="sm" className="shadow-none" onClick={() => setCabecera('nuevo')}>
-              + Nuevo producto
-            </Button>
-          ) : null}
+              {(cerrar) => (
+                <>
+                  {alcanza('INVENTARIO', 'TOTAL') ? (
+                    <MenuAccion
+                      onClick={() => {
+                        cerrar()
+                        setCategoriasAbiertas(true)
+                      }}
+                    >
+                      Categorías y medidas
+                    </MenuAccion>
+                  ) : null}
+                  {deshabilitados > 0 ? (
+                    <MenuAccion
+                      onClick={() => {
+                        cerrar()
+                        setCabecera('deshabilitados')
+                      }}
+                    >
+                      <span>Deshabilitados</span>
+                      <Chip tone="neutral">{deshabilitados}</Chip>
+                    </MenuAccion>
+                  ) : null}
+                  <MenuAccion
+                    onClick={() => {
+                      cerrar()
+                      descargarPlantilla('plantilla-articulos.xlsx', 'artículos', columnasDePlantilla)
+                    }}
+                  >
+                    Descargar plantilla Excel
+                  </MenuAccion>
+                  {escribe ? (
+                    <MenuAccion
+                      onClick={() => {
+                        cerrar()
+                        setCabecera('importar')
+                      }}
+                    >
+                      Importar Excel
+                    </MenuAccion>
+                  ) : null}
+                </>
+              )}
+            </MenuBarra>
+          </div>
         </div>
       </div>
 
@@ -1724,5 +1771,74 @@ function ModalEliminarDuplicado({ articulo, onCerrar }: { articulo: Articulo; on
       />
       {eliminar.error ? <ErrorDeCarga error={eliminar.error} className="mt-3" /> : null}
     </Modal>
+  )
+}
+
+function MenuBarra({
+  etiqueta,
+  icono,
+  insignia,
+  children,
+}: {
+  etiqueta: string
+  icono: ReactNode
+  insignia?: ReactNode
+  children: (cerrar: () => void) => ReactNode
+}) {
+  const [abierto, setAbierto] = useState(false)
+  const contRef = useRef<HTMLDivElement>(null)
+
+  useEffect(() => {
+    if (!abierto) return
+    const onDown = (e: MouseEvent) => {
+      if (contRef.current && !contRef.current.contains(e.target as Node)) setAbierto(false)
+    }
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') setAbierto(false)
+    }
+    document.addEventListener('mousedown', onDown)
+    document.addEventListener('keydown', onKey)
+    return () => {
+      document.removeEventListener('mousedown', onDown)
+      document.removeEventListener('keydown', onKey)
+    }
+  }, [abierto])
+
+  return (
+    <div ref={contRef} className="relative">
+      <Button
+        variant="outline"
+        size="sm"
+        aria-expanded={abierto}
+        onClick={() => setAbierto((v) => !v)}
+      >
+        <span className="inline-flex items-center gap-1.5">
+          {icono}
+          {etiqueta}
+          {insignia}
+          <ChevronDown className={cn('size-3.5 transition-transform', abierto && 'rotate-180')} />
+        </span>
+      </Button>
+      <div
+        className={cn(
+          'border-hairline bg-surface shadow-card absolute right-0 z-40 mt-1.5 min-w-[230px] rounded-xl border p-1.5',
+          abierto ? 'block' : 'hidden',
+        )}
+      >
+        {children(() => setAbierto(false))}
+      </div>
+    </div>
+  )
+}
+
+function MenuAccion({ onClick, children }: { onClick: () => void; children: ReactNode }) {
+  return (
+    <button
+      type="button"
+      onClick={onClick}
+      className="hover:bg-ink/5 text-ink/85 flex w-full items-center justify-between gap-2 rounded-md px-3 py-2 text-left text-xs font-medium transition-colors"
+    >
+      {children}
+    </button>
   )
 }

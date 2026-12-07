@@ -52,7 +52,13 @@ import { RecepcionesPorRecibir } from './RecepcionesPorRecibir'
 
 type Pestana = 'pendientes' | 'revisadas' | 'recepciones'
 
-export function SolicitudesAlmacenPage() {
+export function SolicitudesAlmacenPage({
+  embebido = false,
+  vistaInicial,
+}: {
+  embebido?: boolean
+  vistaInicial?: Pestana
+} = {}) {
   const permisos = usePermisosPedidos()
   const enRevision = useSolicitudesEnRevision()
   const revisadasQ = useSolicitudesRevisadas(30)
@@ -64,14 +70,16 @@ export function SolicitudesAlmacenPage() {
   const { ver, armando, visor } = usePdfSolicitud()
 
   /*
-    08/11/2026 · El botón «Recepciones» de la pantalla de inventario (la de
-    MGG) trae `?pestana=recepciones` para abrir directo «📥 Recepciones por
-    recibir», como la pestaña «Recepciones» de MGG.
+    08/11/2026 · El botón «Recepciones» de la pantalla de inventario trae
+    `?pestana=recepciones` para abrir directo «Recepciones por recibir».
   */
   const [searchParams, setSearchParams] = useSearchParams()
   const [pestana, setPestana] = useState<Pestana>(() =>
-    searchParams.get('pestana') === 'recepciones' ? 'recepciones' : 'pendientes',
+    vistaInicial ?? (searchParams.get('pestana') === 'recepciones' ? 'recepciones' : 'pendientes'),
   )
+  useEffect(() => {
+    if (vistaInicial) setPestana(vistaInicial)
+  }, [vistaInicial])
   const [busca, setBusca] = useState('')
   const [buscaRev, setBuscaRev] = useState('')
   const [selId, setSelId] = useState<number | null>(null)
@@ -129,17 +137,27 @@ export function SolicitudesAlmacenPage() {
 
   return (
     <div>
-      <PageHeader
-        title="📋 Solicitudes de Pedido"
-        description="El almacén general confirma qué tiene de cada solicitud antes de que llegue a Compras, y recibe la mercancía de las órdenes de compra."
-        actions={
-          !soloTelefono && puedeAccion(ACCION_TELEFONO_SOLICITUDES) ? (
-            <Link to="/app/solicitudes-pedido/telefono">
-              <Button variant="ghost">📱 Vista de teléfono</Button>
-            </Link>
-          ) : null
-        }
-      />
+      {!embebido ? (
+        <PageHeader
+          title="Solicitudes de Pedido · Revisión y Recepciones"
+          description="El almacén general confirma qué tiene de cada solicitud antes de que llegue a Compras, y recibe la mercancía de las órdenes de compra."
+          actions={
+            !soloTelefono && puedeAccion(ACCION_TELEFONO_SOLICITUDES) ? (
+              <Link to="/app/solicitudes-pedido/telefono">
+                <Button variant="ghost">Vista de teléfono</Button>
+              </Link>
+            ) : null
+          }
+        />
+      ) : !soloTelefono && puedeAccion(ACCION_TELEFONO_SOLICITUDES) ? (
+        <div className="mb-3 flex justify-end">
+          <Link to="/app/solicitudes-pedido/telefono">
+            <Button variant="ghost" size="sm">
+              Vista de teléfono
+            </Button>
+          </Link>
+        </div>
+      ) : null}
 
       {error ? (
         <Card className="border-danger mb-4 border">
@@ -147,38 +165,40 @@ export function SolicitudesAlmacenPage() {
         </Card>
       ) : null}
 
-      <div role="tablist" aria-label="Solicitudes de pedido" className="mb-4 flex flex-wrap gap-1.5">
-        {(
-          [
-            ['pendientes', `🕒 Por revisar (${pendientes.length})`],
-            ['revisadas', `✅ Revisadas (${revisadas.length})`],
-            ['recepciones', `📥 Recepciones por recibir (${porRecibir.length})`],
-          ] as const
-        ).map(([p, label]) => (
-          <button
-            key={p}
-            type="button"
-            role="tab"
-            aria-selected={pestana === p}
-            onClick={() => {
-              setPestana(p)
-              setSearchParams((actuales) => {
-                const siguientes = new URLSearchParams(actuales)
-                if (p === 'recepciones') siguientes.set('pestana', p)
-                else siguientes.delete('pestana')
-                siguientes.delete('historico')
-                return siguientes
-              }, { replace: true })
-            }}
-            className={cn(
-              'rounded-[8px] px-3 py-1.5 text-sm font-medium transition-colors',
-              pestana === p ? 'bg-royal-600/12 text-royal-700 dark:text-royal-300' : 'text-ink/60 hover:bg-ink/5',
-            )}
-          >
-            {label}
-          </button>
-        ))}
-      </div>
+      {vistaInicial === 'recepciones' ? null : (
+        <div role="tablist" aria-label="Solicitudes de pedido" className="mb-4 flex flex-wrap gap-1.5">
+          {(
+            [
+              ['pendientes', `Por revisar (${pendientes.length})`],
+              ['revisadas', `Revisadas (${revisadas.length})`],
+              ...(embebido ? [] : ([['recepciones', `Recepciones por recibir (${porRecibir.length})`]] as const)),
+            ] as const
+          ).map(([p, label]) => (
+            <button
+              key={p}
+              type="button"
+              role="tab"
+              aria-selected={pestana === p}
+              onClick={() => {
+                setPestana(p)
+                setSearchParams((actuales) => {
+                  const siguientes = new URLSearchParams(actuales)
+                  if (p === 'recepciones') siguientes.set('pestana', p)
+                  else siguientes.delete('pestana')
+                  siguientes.delete('historico')
+                  return siguientes
+                }, { replace: true })
+              }}
+              className={cn(
+                'rounded-[8px] px-3 py-1.5 text-sm font-medium transition-colors',
+                pestana === p ? 'bg-royal-600/12 text-royal-700 dark:text-royal-300' : 'text-ink/60 hover:bg-ink/5',
+              )}
+            >
+              {label}
+            </button>
+          ))}
+        </div>
+      )}
 
       {pestana === 'recepciones' ? (
         <RecepcionesPorRecibir

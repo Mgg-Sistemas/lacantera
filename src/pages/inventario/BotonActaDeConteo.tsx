@@ -35,12 +35,16 @@ export function BotonActaDeConteo({
   filtro,
   renglones,
   variant = 'ghost',
+  modoMenu = false,
+  onDisparar,
 }: {
   /** El almacén que se está mirando; nulo es toda la empresa. */
   sitio: string | null
   /** Lo que está filtrado, dicho con palabras. */
   filtro: string | null
   variant?: 'ghost' | 'outline'
+  modoMenu?: boolean
+  onDisparar?: () => void
   renglones: RenglonParaActa[]
 }) {
   const { data: empresa } = useEmpresa()
@@ -78,15 +82,30 @@ export function BotonActaDeConteo({
 
   return (
     <>
-      <Button
-        variant={variant}
-        size="sm"
-        title="Imprimir el acta para contar a mano lo que se está viendo"
-        disabled={renglones.length === 0 || armando}
-        onClick={() => void imprimir()}
-      >
-        {armando ? 'Generando…' : 'Acta de conteo físico'}
-      </Button>
+      {modoMenu ? (
+        <button
+          type="button"
+          className="hover:bg-ink/5 text-ink/85 flex w-full items-center justify-between rounded-md px-3 py-2 text-left text-xs font-medium disabled:opacity-45"
+          title="Imprimir el acta para contar a mano lo que se está viendo"
+          disabled={renglones.length === 0 || armando}
+          onClick={() => {
+            onDisparar?.()
+            void imprimir()
+          }}
+        >
+          <span>{armando ? 'Generando acta…' : 'Acta de conteo físico'}</span>
+        </button>
+      ) : (
+        <Button
+          variant={variant}
+          size="sm"
+          title="Imprimir el acta para contar a mano lo que se está viendo"
+          disabled={renglones.length === 0 || armando}
+          onClick={() => void imprimir()}
+        >
+          {armando ? 'Generando…' : 'Acta de conteo físico'}
+        </Button>
+      )}
       <Visor
         abierto={acta !== null}
         onCerrar={() => setActa(null)}

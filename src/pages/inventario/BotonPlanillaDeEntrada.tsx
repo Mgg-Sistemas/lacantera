@@ -29,7 +29,15 @@ import { useSesion } from '@/lib/sesion'
   Solo lee: no escribe nada en la base.
 */
 
-export function BotonPlanillaDeEntrada({ variant = 'ghost' }: { variant?: 'ghost' | 'outline' } = {}) {
+export function BotonPlanillaDeEntrada({
+  variant = 'ghost',
+  modoMenu = false,
+  onDisparar,
+}: {
+  variant?: 'ghost' | 'outline'
+  modoMenu?: boolean
+  onDisparar?: () => void
+} = {}) {
   const { data: almacenes } = useAlmacenes()
   const { data: unidades } = useUnidades()
   const { data: categorias } = useCategoriasDeInventario()
@@ -88,17 +96,32 @@ export function BotonPlanillaDeEntrada({ variant = 'ghost' }: { variant?: 'ghost
 
   return (
     <>
-      <Button
-        variant={variant}
-        size="sm"
-        title="Imprimir una planilla en blanco para anotar a mano lo que entra al almacén"
-        onClick={() => {
-          setFalla(null)
-          setAbierto(true)
-        }}
-      >
-        Planilla de entrada (PDF)
-      </Button>
+      {modoMenu ? (
+        <button
+          type="button"
+          className="hover:bg-ink/5 text-ink/85 flex w-full items-center justify-between rounded-md px-3 py-2 text-left text-xs font-medium"
+          title="Imprimir una planilla en blanco para anotar a mano lo que entra al almacén"
+          onClick={() => {
+            onDisparar?.()
+            setFalla(null)
+            setAbierto(true)
+          }}
+        >
+          <span>Planilla de entrada (PDF)</span>
+        </button>
+      ) : (
+        <Button
+          variant={variant}
+          size="sm"
+          title="Imprimir una planilla en blanco para anotar a mano lo que entra al almacén"
+          onClick={() => {
+            setFalla(null)
+            setAbierto(true)
+          }}
+        >
+          Planilla de entrada (PDF)
+        </Button>
+      )}
 
       <Modal
         abierto={abierto}
