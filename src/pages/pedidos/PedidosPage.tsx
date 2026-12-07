@@ -681,7 +681,13 @@ function Pagina({ permisos, pedidos }: { permisos: PermisosPedidos; pedidos: Ret
 
       {modal.kind === 'categorias' ? <CategoriasModal onClose={() => setModal({ kind: 'none' })} /> : null}
 
-      {modal.kind === 'reporte' ? <ReporteComprasModal ordenes={ordenes} onClose={() => setModal({ kind: 'none' })} /> : null}
+      {modal.kind === 'reporte' ? (
+        <ReporteComprasModal
+          ordenes={ordenes}
+          onCierreDiario={() => setModal({ kind: 'cierre' })}
+          onClose={() => setModal({ kind: 'none' })}
+        />
+      ) : null}
       {modal.kind === 'cierre' ? <CierreDiarioModal onClose={() => setModal({ kind: 'none' })} /> : null}
 
       {modal.kind === 'create' || (modal.kind === 'edit' && modal.orden.clase !== 'servicio') ? (
