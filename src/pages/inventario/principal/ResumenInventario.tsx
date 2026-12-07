@@ -1,4 +1,5 @@
 import { useMemo, useState } from 'react'
+import { Landmark, PackageOpen, Warehouse } from 'lucide-react'
 import { Button } from '@/components/ui/Button'
 import { Card } from '@/components/ui/Card'
 import { Input } from '@/components/ui/Input'
@@ -7,18 +8,19 @@ import { Cargando, ErrorDeCarga } from '@/components/ui/Estado'
 import { Visor } from '@/components/Visor'
 import { useArticulos } from '@/lib/api/catalogo'
 import type { Articulo } from '@/lib/api/catalogo'
-import { useExistencias } from '@/lib/api/inventario'
+import { esContainer, useAlmacenes, useExistencias } from '@/lib/api/inventario'
 import { useMovimientosDelResumen } from '@/lib/api/inventarioPrincipal'
 import type { MovimientoDelResumen } from '@/lib/api/inventarioPrincipal'
 import { hoyEnCaracas } from '@/lib/api/tasas'
 import { empresaDelPapel, useEmpresa } from '@/lib/api/empresa'
 import { useSesion } from '@/lib/sesion'
+import { detalleDeDueno, esAjeno, LA_CASA } from '@/lib/deQuien'
 import { armarResumenInventarioPdf } from '@/lib/ficha/inventarioMggPdf'
 import type { ArchivoArmado } from '@/lib/ficha/armado'
 import { mensajeDe, toast } from '@/lib/avisosFlotantes'
 import { dolares, enteros } from '@/lib/formato'
 import { cn } from '@/lib/cn'
-import { FUERA, cantidad, fechaCorta, filaDeValorGeneral, filaUsable } from './comun'
+import { FUERA, cantidad, fechaCorta, filaUsable } from './comun'
 
 /*
   📊 «RESUMEN DE INVENTARIO» (fase 4 de «Almacén e Inventario como MGG»,
@@ -76,26 +78,33 @@ export function ResumenInventario({
   const [armando, setArmando] = useState(false)
 
   const existenciasQ = useExistencias(almacenId)
+  const { data: almacenesTodos } = useAlmacenes()
   const articulosQ = useArticulos(false)
   const movsQ = useMovimientosDelResumen(desde, hasta, desde <= hasta)
   const { data: empresa } = useEmpresa()
   const { nombre: yo } = useSesion()
 
+  const duenoDeAlmacen = useMemo(
+    () => new Map((almacenesTodos ?? []).map((a) => [a.id, a.propietario || LA_CASA])),
+    [almacenesTodos],
+  )
   const existencias = useMemo(() => (existenciasQ.data ?? []).filter(filaUsable), [existenciasQ.data])
   const existenciasGenerales = useMemo(
-    () => (almacenId ? existencias : existencias.filter(filaDeValorGeneral)),
-    [existencias, almacenId],
+    () => (almacenId ? existencias : existencias.filter((e) => !esAjeno(duenoDeAlmacen.get(e.almacen_id)))),
+    [existencias, almacenId, duenoDeAlmacen],
   )
-  const existenciasContainers = useMemo(
-    () => (almacenId ? [] : existencias.filter((e) => e.almacen_tipo === 'CONTAINER')),
-    [existencias, almacenId],
+  const existenciasIndependientes = useMemo(
+    () => (almacenId ? [] : existencias.filter((e) => esAjeno(duenoDeAlmacen.get(e.almacen_id)))),
+    [existencias, almacenId, duenoDeAlmacen],
   )
-  const viendoSoloContainer = Boolean(almacenId && existencias.length > 0 && existencias.every((e) => e.almacen_tipo === 'CONTAINER'))
+  const almacenUnicoEsIndep = Boolean(
+    almacenId && existencias.length > 0 && esAjeno(duenoDeAlmacen.get(almacenId)),
+  )
   const veValor = existencias.some((e) => e.valor_usd !== null)
-  // Regla de La Cantera: en inventario general los CONTAINER NO suman al valor $.
+  // Regla de La Cantera: en inventario general los containers y sitios de terceros NO suman al valor $.
   const valorTotal = existenciasGenerales.reduce((s, e) => s + Number(e.valor_usd ?? 0), 0)
 
-  // ------------------------------------------------- total por depósito
+  // ------------------------------------------------- total por almacén (La Cantera)
   const porAlmacen = useMemo(() => {
     const m = new Map<number, { nombre: string; productos: number; unidades: number; valor: number }>()
     for (const e of existenciasGenerales) {
@@ -109,23 +118,45 @@ export function ResumenInventario({
     return [...m.entries()].sort((a, b) => b[1].valor - a[1].valor || a[1].nombre.localeCompare(b[1].nombre, 'es'))
   }, [existenciasGenerales])
 
-  // ------------------------------------------------- containers aparte (no suman al $)
-  const porContainer = useMemo(() => {
-    const m = new Map<number, { nombre: string; productos: number; unidades: number; valor: number }>()
-    for (const e of existenciasContainers) {
+  // ------------------------------------------------- terceros y containers independientes
+  const porIndependiente = useMemo(() => {
+    const m = new Map<
+      number,
+      {
+        nombre: string
+        productos: number
+        unidades: number
+        valor: number
+        propietario: string
+        esContainer: boolean
+      }
+    >()
+    for (const e of existenciasIndependientes) {
       if (Number(e.existencia) <= 0) continue
-      const a = m.get(e.almacen_id) ?? { nombre: e.almacen, productos: 0, unidades: 0, valor: 0 }
+      const propietario = duenoDeAlmacen.get(e.almacen_id) ?? LA_CASA
+      const a = m.get(e.almacen_id) ?? {
+        nombre: e.almacen,
+        productos: 0,
+        unidades: 0,
+        valor: 0,
+        propietario,
+        esContainer: esContainer(e.almacen_tipo),
+      }
       a.productos += 1
       a.unidades += Number(e.existencia)
       a.valor += Number(e.valor_usd ?? 0)
       m.set(e.almacen_id, a)
     }
     return [...m.entries()].sort((a, b) => a[1].nombre.localeCompare(b[1].nombre, 'es'))
-  }, [existenciasContainers])
+  }, [existenciasIndependientes, duenoDeAlmacen])
 
   // ------------------------------------------------ los tres grupos
   const grupos = useMemo(() => {
-    const movs = (movsQ.data ?? []).filter((m) => !FUERA.includes(m.almacen?.tipo ?? '') && (!almacenId || m.almacen_id === almacenId))
+    const movs = (movsQ.data ?? []).filter((m) => {
+      if (FUERA.includes(m.almacen?.tipo ?? '')) return false
+      if (almacenId) return m.almacen_id === almacenId
+      return !esAjeno(duenoDeAlmacen.get(m.almacen_id))
+    })
     const fila = (m: MovimientoDelResumen): Fila => ({
       articuloId: m.articulo_id,
       fecha: m.fecha,
@@ -167,7 +198,7 @@ export function ResumenInventario({
       })
       .sort((x, y) => y.fecha.localeCompare(x.fecha))
     return { nuevos, salidas, traslados }
-  }, [movsQ.data, articulosQ.data, desde, hasta, veValor, almacenId])
+  }, [movsQ.data, articulosQ.data, desde, hasta, veValor, almacenId, duenoDeAlmacen])
 
   const totalDe = (f: Fila[]) => (veValor ? f.reduce((s, x) => s + (x.valor ?? 0), 0) : null)
   const TITULO: Record<Grupo, string> = { nuevos: 'Productos nuevos', salidas: 'Salidas', traslados: 'Traslados' }
@@ -205,8 +236,8 @@ export function ResumenInventario({
 
   const grupoSel = verGrupo ? grupos[verGrupo] : null
   const almacenSel =
-    porAlmacen.find(([id]) => id === verAlmacen) ?? porContainer.find(([id]) => id === verAlmacen)
-  const selEsContainer = porContainer.some(([id]) => id === verAlmacen)
+    porAlmacen.find(([id]) => id === verAlmacen) ?? porIndependiente.find(([id]) => id === verAlmacen)
+  const selIndep = porIndependiente.find(([id]) => id === verAlmacen)?.[1]
   const productosDeAlmacen = existencias
     .filter((e) => e.almacen_id === verAlmacen && Number(e.existencia) > 0)
     .sort((a, b) => Number(b.valor_usd ?? 0) - Number(a.valor_usd ?? 0) || a.articulo.localeCompare(b.articulo, 'es'))
@@ -217,7 +248,7 @@ export function ResumenInventario({
         abierto
         ancho="xl"
         onCerrar={onCerrar}
-        titulo="📊 Resumen de Inventario"
+        titulo="Resumen de Inventario"
         acciones={
           <>
             <Button variant="ghost" onClick={onCerrar}>
@@ -254,14 +285,14 @@ export function ResumenInventario({
         {/* ---------------------------------------------------- KPIs */}
         <div className="mb-4 grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
           <KpiResumen
-            label={viendoSoloContainer ? 'VALOR EN CONTAINER (REF.)' : 'VALOR INVENTARIO GENERAL'}
+            label={almacenUnicoEsIndep ? 'VALOR EN SITIO INDEPENDIENTE (REF.)' : 'VALOR INVENTARIO LA CANTERA'}
             valor={veValor ? dolares(valorTotal) : '—'}
             sub={
-              viendoSoloContainer
-                ? 'No suma al valor $ general'
-                : porContainer.length > 0
-                  ? `${enteros(porAlmacen.length)} depósito(s) · excluye ${enteros(porContainer.length)} container(s)`
-                  : `${enteros(porAlmacen.length)} depósito(s)`
+              almacenUnicoEsIndep
+                ? 'No suma al inventario propio de La Cantera'
+                : porIndependiente.length > 0
+                  ? `${enteros(porAlmacen.length)} almacén(es) · excluye ${enteros(porIndependiente.length)} tercero/container`
+                  : `${enteros(porAlmacen.length)} almacén(es)`
             }
           />
           {(['nuevos', 'salidas', 'traslados'] as Grupo[]).map((g) => (
@@ -334,10 +365,10 @@ export function ResumenInventario({
           </Card>
         ) : null}
 
-        {/* -------------------------------------- total por depósito */}
+        {/* -------------------------------------- total por almacén */}
         <Card>
           <p className="text-ink/85 mb-2 font-semibold">
-            {almacenId ? 'Detalle del depósito' : 'Total por depósito (Inventario General)'}
+            {almacenId ? 'Detalle del sitio' : 'Total por almacén (La Cantera)'}
           </p>
           {existenciasQ.isPending ? <Cargando /> : null}
           {existenciasQ.error ? <ErrorDeCarga error={existenciasQ.error} /> : null}
@@ -345,7 +376,7 @@ export function ResumenInventario({
             <table className="w-full min-w-[420px] text-sm">
               <thead>
                 <tr className="text-ink/45 border-hairline border-b text-left text-xs">
-                  <th className="py-2 pr-3 font-medium">Depósito</th>
+                  <th className="py-2 pr-3 font-medium">Almacén</th>
                   <th className="py-2 pr-3 text-right font-medium">Productos</th>
                   <th className="py-2 pr-3 text-right font-medium">Unidades</th>
                   <th className="py-2 text-right font-medium">Valor</th>
@@ -358,7 +389,12 @@ export function ResumenInventario({
                     className="border-hairline hover:bg-ink/4 cursor-pointer border-b last:border-0"
                     onClick={() => setVerAlmacen(id)}
                   >
-                    <td className="py-2 pr-3">{a.nombre}</td>
+                    <td className="py-2 pr-3">
+                      <span className="inline-flex items-center gap-1.5">
+                        <Warehouse className="text-ink/45 size-3.5 shrink-0" />
+                        {a.nombre}
+                      </span>
+                    </td>
                     <td className="tabular py-2 pr-3 text-right">{enteros(a.productos)}</td>
                     <td className="tabular py-2 pr-3 text-right">{cantidad(a.unidades)}</td>
                     <td className="tabular py-2 text-right">{veValor ? dolares(a.valor) : '—'}</td>
@@ -369,33 +405,47 @@ export function ResumenInventario({
           </div>
         </Card>
 
-        {/* ----------------------------- containers aparte (sin sumar al $) */}
-        {porContainer.length > 0 ? (
-          <Card className="border-warning/40 mt-4 border">
+        {/* ----------------------------- terceros y containers aparte (sin sumar al $) */}
+        {porIndependiente.length > 0 ? (
+          <Card className="border-hairline mt-4 border">
             <div className="mb-2 flex flex-wrap items-baseline justify-between gap-2">
-              <p className="text-ink/85 font-semibold">🚢 Containers</p>
-              <span className="text-warning text-xs font-medium">
-                Excluidos · No suman al valor $ del inventario general
+              <p className="text-ink/85 font-semibold">Terceros / Gobernación y containers independientes</p>
+              <span className="text-ink/55 text-xs">
+                Aislados · No suman al inventario ni valor de La Cantera
               </span>
             </div>
             <div className="overflow-x-auto">
-              <table className="w-full min-w-[420px] text-sm">
+              <table className="w-full min-w-[460px] text-sm">
                 <thead>
                   <tr className="text-ink/45 border-hairline border-b text-left text-xs">
-                    <th className="py-2 pr-3 font-medium">Container</th>
+                    <th className="py-2 pr-3 font-medium">Sitio</th>
+                    <th className="py-2 pr-3 font-medium">Dueño / Tipo</th>
                     <th className="py-2 pr-3 text-right font-medium">Productos</th>
                     <th className="py-2 pr-3 text-right font-medium">Unidades</th>
                     <th className="py-2 text-right font-medium">Valor referencial</th>
                   </tr>
                 </thead>
                 <tbody>
-                  {porContainer.map(([id, a]) => (
+                  {porIndependiente.map(([id, a]) => (
                     <tr
                       key={id}
                       className="border-hairline hover:bg-ink/4 cursor-pointer border-b last:border-0"
                       onClick={() => setVerAlmacen(id)}
                     >
-                      <td className="py-2 pr-3">🚢 {a.nombre}</td>
+                      <td className="py-2 pr-3">
+                        <span className="inline-flex items-center gap-1.5">
+                          {esAjeno(a.propietario) ? (
+                            <Landmark className="text-warning size-3.5 shrink-0" />
+                          ) : (
+                            <PackageOpen className="text-royal-600 size-3.5 shrink-0" />
+                          )}
+                          {a.nombre}
+                        </span>
+                      </td>
+                      <td className="text-ink/60 py-2 pr-3 text-xs">
+                        {esAjeno(a.propietario) ? detalleDeDueno(a.propietario) : 'La Cantera'}
+                        {a.esContainer ? ' · Container' : ''}
+                      </td>
                       <td className="tabular py-2 pr-3 text-right">{enteros(a.productos)}</td>
                       <td className="tabular py-2 pr-3 text-right">{cantidad(a.unidades)}</td>
                       <td className="text-ink/65 tabular py-2 text-right">{veValor ? dolares(a.valor) : '—'}</td>
@@ -408,15 +458,17 @@ export function ResumenInventario({
         ) : null}
       </Modal>
 
-      {/* ------------------------------------------- 📦 un almacén */}
+      {/* ------------------------------------------- un almacén */}
       {almacenSel ? (
         <Modal
           abierto
           ancho="lg"
           onCerrar={() => setVerAlmacen(null)}
-          titulo={`${selEsContainer ? '🚢' : '📦'} ${almacenSel[1].nombre}`}
+          titulo={almacenSel[1].nombre}
           descripcion={
-            selEsContainer ? 'Container independiente: su valor en $ no suma al inventario general.' : undefined
+            selIndep
+              ? `${esAjeno(selIndep.propietario) ? `Stock de ${detalleDeDueno(selIndep.propietario)}` : 'Container'} · Independiente del inventario general de La Cantera.`
+              : undefined
           }
           acciones={<Button onClick={() => setVerAlmacen(null)}>Cerrar</Button>}
         >

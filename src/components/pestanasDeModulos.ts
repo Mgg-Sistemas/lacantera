@@ -54,7 +54,7 @@ export const PESTANAS_SALIDAS: Pestana[] = [
  * clic, no a tres menús.
  */
 export const PESTANAS_SITIOS: Pestana[] = [
-  { etiqueta: 'Depósitos y containers', a: '/app/inventario/almacenes' },
+  { etiqueta: 'Almacenes y sitios', a: '/app/inventario/almacenes' },
   { etiqueta: 'Talleres', a: '/app/inventario/talleres' },
   { etiqueta: 'Dueños del material', a: '/app/inventario/duenos' },
 ]

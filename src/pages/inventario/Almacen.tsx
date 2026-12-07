@@ -1,5 +1,8 @@
 import { useMemo, useState } from 'react'
 import { Link, Navigate, useNavigate, useSearchParams } from 'react-router'
+import { Landmark, PackageOpen, Warehouse } from 'lucide-react'
+import { DeQuienEs } from '@/components/DeQuienEs'
+import { detalleDeDueno, esAjeno } from '@/lib/deQuien'
 import { Button } from '@/components/ui/Button'
 import { Input } from '@/components/ui/Input'
 import { Select } from '@/components/ui/Select'
@@ -43,7 +46,7 @@ import { FormTraslado } from './telefono/FormTraslado'
 import { PorRetornar } from './telefono/PorRetornar'
 import { ReporteStock } from './telefono/ReporteStock'
 import { HistoricoSalidas, HistoricoTraslados } from './telefono/Historicos'
-import { iconoDeposito, rutaDeAlmacen } from './depositos'
+import { rutaDeAlmacen } from './depositos'
 
 /*
   INVENTARIO, EN EL TELÉFONO.
@@ -360,12 +363,28 @@ export function Almacen() {
     <div className="mx-auto max-w-lg pt-4 pb-10">
       <header className="flex items-start justify-between gap-3">
         <div className="min-w-0">
-          <h1 className="text-ink/90 text-2xl font-semibold">
-            {almacen ? `${iconoDeposito(almacen.nombre, almacen.tipo)} ${almacen.nombre}` : '📦 Inventario y Depósitos'}
-          </h1>
-          {almacen && esContainer(almacen.tipo) ? (
-            <p className="text-warning mt-0.5 text-xs font-medium">
-              🚢 Container · No suma al valor $ del inventario general
+          <div className="flex flex-wrap items-center gap-2">
+            <h1 className="text-ink/90 flex items-center gap-2 text-2xl font-semibold">
+              {almacen ? (
+                esAjeno(almacen.propietario) ? (
+                  <Landmark className="text-warning size-5 shrink-0" />
+                ) : esContainer(almacen.tipo) ? (
+                  <PackageOpen className="text-royal-600 size-5 shrink-0" />
+                ) : (
+                  <Warehouse className="text-ink/60 size-5 shrink-0" />
+                )
+              ) : (
+                <Warehouse className="text-ink/60 size-5 shrink-0" />
+              )}
+              {almacen ? almacen.nombre : 'Inventario y Almacenes'}
+            </h1>
+            {almacen ? <DeQuienEs propietario={almacen.propietario} /> : null}
+          </div>
+          {almacen && (esContainer(almacen.tipo) || esAjeno(almacen.propietario)) ? (
+            <p className="text-ink/60 mt-0.5 text-xs font-medium">
+              {esAjeno(almacen.propietario)
+                ? `Stock de ${detalleDeDueno(almacen.propietario)} · Opera independiente de La Cantera`
+                : 'Container · Opera independiente del inventario general'}
             </p>
           ) : null}
           {quien ? <p className="text-ink/55 mt-0.5 text-sm">{quien}</p> : null}
@@ -377,16 +396,17 @@ export function Almacen() {
             className="shrink-0"
             onClick={() => void navegar(almacen ? rutaDeAlmacen(almacen.id) : '/app/inventario')}
           >
-            🖥 Módulo completo
+            Módulo completo
           </Button>
         ) : null}
       </header>
 
-      {/* Selector táctil rápido de depósitos y containers (estilo Golden Touch) */}
+      {/* Selector táctil rápido de almacenes, containers y terceros */}
       {visibles.length > 1 && paso === 'inicio' ? (
         <div className="mt-3 flex gap-1.5 overflow-x-auto pb-1">
           {visibles.map((a) => {
             const activo = almacen?.id === a.id
+            const tercero = esAjeno(a.propietario)
             const cont = esContainer(a.tipo)
             return (
               <button
@@ -394,17 +414,22 @@ export function Almacen() {
                 type="button"
                 onClick={() => elegirAlmacen(String(a.id))}
                 className={cn(
-                  'shrink-0 rounded-full border px-3 py-1.5 text-xs font-medium whitespace-nowrap transition-colors',
+                  'inline-flex shrink-0 items-center gap-1.5 rounded-full border px-3 py-1.5 text-xs font-medium whitespace-nowrap transition-colors',
                   activo
-                    ? cont
-                      ? 'border-warning bg-warning text-white font-semibold'
-                      : 'border-royal-600 bg-royal-600 text-white font-semibold'
-                    : cont
-                      ? 'border-warning/60 text-warning bg-surface hover:bg-warning-soft'
+                    ? 'border-royal-600 bg-royal-600 text-white font-semibold'
+                    : tercero
+                      ? 'border-warning/35 text-ink/80 bg-warning-soft/50 hover:bg-warning-soft'
                       : 'border-hairline text-ink/75 bg-surface hover:bg-ink/4',
                 )}
               >
-                {iconoDeposito(a.nombre, a.tipo)} {a.nombre}
+                {tercero ? (
+                  <Landmark className="size-3.5 shrink-0" />
+                ) : cont ? (
+                  <PackageOpen className="size-3.5 shrink-0" />
+                ) : (
+                  <Warehouse className="size-3.5 shrink-0" />
+                )}
+                {a.nombre}
               </button>
             )
           })}
@@ -438,16 +463,22 @@ export function Almacen() {
 
       {visibles.length > 0 ? (
         <div className="mt-4">
-          <Select
-            label="Depósito / Container"
-            value={almacen ? String(almacen.id) : ''}
+          <SelectBuscable
+            label="Almacén o sitio"
+            valor={almacen ? String(almacen.id) : ''}
             disabled={paso !== 'inicio'}
-            onChange={(e) => elegirAlmacen(e.target.value)}
+            onCambio={elegirAlmacen}
             opciones={visibles.map((a) => ({
               valor: String(a.id),
-              etiqueta: `${iconoDeposito(a.nombre, a.tipo)} ${a.nombre}${esContainer(a.tipo) ? ' (Container · no suma al $ general)' : ''}`,
+              etiqueta: a.nombre,
+              detalle: [
+                esContainer(a.tipo) ? 'Container' : null,
+                esAjeno(a.propietario) ? detalleDeDueno(a.propietario) : 'La Cantera',
+              ]
+                .filter(Boolean)
+                .join(' · '),
             }))}
-            hint={paso !== 'inicio' ? 'Para cambiar de depósito, vuelve al inicio.' : undefined}
+            hint={paso !== 'inicio' ? 'Para cambiar de almacén, vuelve al inicio.' : undefined}
           />
         </div>
       ) : null}
@@ -681,6 +712,7 @@ export function Almacen() {
       {paso === 'reporte' && almacen ? (
         <ReporteStock
           almacen={almacen}
+          existencias={existenciasQ.data ?? []}
           quien={quien}
           empresa={empresaNombre}
           etiquetaCategoria={etiquetaCategoria}

@@ -13,6 +13,8 @@ import { Input } from '@/components/ui/Input'
 import { Interruptor } from '@/components/ui/Interruptor'
 import { Modal } from '@/components/ui/Modal'
 import { Select } from '@/components/ui/Select'
+import { SelectBuscable } from '@/components/ui/SelectBuscable'
+import { DeQuienEs } from '@/components/DeQuienEs'
 import { Textarea } from '@/components/ui/Textarea'
 import { OtrasPresentaciones } from '@/components/OtrasPresentaciones'
 import { Cargando, ErrorDeCarga, Vacio } from '@/components/ui/Estado'
@@ -28,6 +30,7 @@ import {
   useMarcarCategoriaDeCocina,
   useRenumerarArticulo,
   useCrearArticulo,
+  useCrearArticuloConExistencia,
   useEditarArticulo,
   usePresentacionesDeArticulo,
   useEliminarArticulo,
@@ -36,8 +39,9 @@ import {
 } from '@/lib/api/catalogo'
 import type { Articulo } from '@/lib/api/catalogo'
 import { useMisPermisos } from '@/lib/api/usuarios'
-import { useAlmacenes, useMovimientos, useRegistrarEntradas } from '@/lib/api/inventario'
+import { useAlmacenes, useMovimientos, useRegistrarEntradas, esContainer } from '@/lib/api/inventario'
 import { useGuardarFichaDeArticulo } from '@/lib/api/catalogo'
+import { detalleDeDueno, esAjeno } from '@/lib/deQuien'
 import { CamposFichaMgg } from './CamposFichaMgg'
 import { fichaParaGuardar, fichaVacia, umbralValido } from './fichaMgg'
 import { fecha } from '@/lib/formato'
@@ -649,7 +653,13 @@ export function GestionDeCategorias() {
  * abre encima de sí misma y, al cerrarlo, sigue donde estaba. El Catálogo lo
  * usa igual.
  */
-export function ModalArticuloNuevo({ onCerrar }: { onCerrar: () => void }) {
+export function ModalArticuloNuevo({
+  onCerrar,
+  almacenInicialId = null,
+}: {
+  onCerrar: () => void
+  almacenInicialId?: number | null
+}) {
   const { data } = useArticulos(false)
   const { data: unidades } = useUnidades()
   const { data: presentaciones } = usePresentaciones()
@@ -661,21 +671,39 @@ export function ModalArticuloNuevo({ onCerrar }: { onCerrar: () => void }) {
     [data],
   )
   const crear = useCrearArticulo()
+  const crearConExistencia = useCrearArticuloConExistencia()
   const editar = useEditarArticulo()
   /*
-    COMO EL «+ NUEVO PRODUCTO» DE MGG (11/11/2026): la ficha completa y, si ya
-    hay, el stock inicial con su almacén y su costo, de una vez. Es lo mismo que
-    hace el teléfono: crear el artículo y luego su entrada.
+    ALTA EN 1 PASO (producto + existencia inicial en el almacén elegido):
+    Si el usuario está dentro de un almacén o container (ej. Gobernación),
+    viene preseleccionado y todo lo que entre hereda el dueño de ese sitio.
   */
   const guardarFicha = useGuardarFichaDeArticulo()
   const entradaInicial = useRegistrarEntradas()
   const { data: almacenesStock } = useAlmacenes()
   const [ficha, setFicha] = useState(fichaVacia)
-  const [stockIni, setStockIni] = useState({ almacen: '', cantidad: '', costo: '', comprobado: false })
+  const almacenPredef = useMemo(
+    () => (almacenInicialId ? (almacenesStock ?? []).find((a) => a.id === almacenInicialId) ?? null : null),
+    [almacenesStock, almacenInicialId],
+  )
+  const [stockIni, setStockIni] = useState(() => ({
+    almacen: almacenInicialId ? String(almacenInicialId) : '',
+    cantidad: '',
+    costo: '',
+    comprobado: false,
+    sinValor: false,
+  }))
   const [avisoStock, setAvisoStock] = useState<string | null>(null)
+  const almacenSel = useMemo(
+    () => (stockIni.almacen ? (almacenesStock ?? []).find((a) => String(a.id) === stockIni.almacen) ?? null : null),
+    [almacenesStock, stockIni.almacen],
+  )
+  const esTerceroSinCostoAuto = Boolean(almacenSel && (esAjeno(almacenSel.propietario) || almacenSel.admite_sin_costo))
+  const sinValorEfectivo = stockIni.sinValor || (esTerceroSinCostoAuto && !(Number(stockIni.costo) > 0))
   const cantIni = Number(stockIni.cantidad) || 0
   const costoIni = Number(stockIni.costo) || 0
-  const stockIncompleto = cantIni > 0 && (!stockIni.almacen || !(costoIni > 0) || !stockIni.comprobado)
+  const stockIncompleto =
+    cantIni > 0 && (!stockIni.almacen || (!sinValorEfectivo && (!(costoIni > 0) || !stockIni.comprobado)))
   const categorias = useCategoriasDeInventario()
   const opcionesCategoria = opcionesDeCategoria(categorias.data)
   const prefijoDeCategoria = (codigo: string) =>
@@ -772,6 +800,7 @@ export function ModalArticuloNuevo({ onCerrar }: { onCerrar: () => void }) {
               <Button
                 disabled={
                   crear.isPending ||
+                  crearConExistencia.isPending ||
                   editar.isPending ||
                   guardarFicha.isPending ||
                   entradaInicial.isPending ||
@@ -786,59 +815,78 @@ export function ModalArticuloNuevo({ onCerrar }: { onCerrar: () => void }) {
                   const datos = {
                     ...form,
                     stock_minimo: Number(form.stock_minimo) || 0,
-                    /*
-                      Con presentaciones declaradas manda LA TABLA, no la foto.
-                      `articulos.presentacion` es el reflejo de la de por
-                      defecto y lo mantiene la base; devolverle un valor viejo
-                      es como se deshace un cambio sin que nadie lo vea.
-                    */
                     presentacion: laDeDefecto
                       ? laDeDefecto.presentacion
                       : form.presentacion || null,
                     marca: form.marca.trim() || null,
                     numero_parte: form.numero_parte.trim() || null,
-                    // Sin presentación no viaja el número: la base rechaza
-                    // decir cuántas trae algo que no dice en qué viene.
                     unidades_por_presentacion: laDeDefecto
                       ? Number(laDeDefecto.unidades)
                       : form.presentacion && Number(form.unidades_por_presentacion) > 0
                         ? Number(form.unidades_por_presentacion)
                         : null,
-                    // Vacío significa «no lo sé», y lo que no se manda no se
-                    // pisa: la base se queda con lo que ya tenía.
                     densidad_ton_m3: Number(form.densidad_ton_m3) > 0
                       ? Number(form.densidad_ton_m3)
                       : null,
                     motivo_densidad: cambiaDensidad ? form.motivo_densidad.trim() : null,
                   }
                   if (form.id) {
-                    // La ficha de MGG de uno que ya existe se corrige en «Corregir» (ModalEditarArticulo).
                     await editar.mutateAsync(datos)
                     onCerrar()
                     return
                   }
+                  const fichaData = fichaParaGuardar(ficha)
+                  const idAlm = cantIni > 0 ? Number(stockIni.almacen) : null
+                  const motivoEntrada = sinValorEfectivo
+                    ? `Stock inicial sin costo de compra (${detalleDeDueno(almacenSel?.propietario)})`
+                    : 'Stock inicial al dar de alta el producto'
+                  try {
+                    await crearConExistencia.mutateAsync({
+                      ...datos,
+                      ...fichaData,
+                      almacen_id: idAlm,
+                      cantidad: cantIni,
+                      costo: sinValorEfectivo ? 0 : costoIni,
+                      costo_confirmado: stockIni.comprobado || sinValorEfectivo,
+                      sin_valor: sinValorEfectivo,
+                      motivo_entrada: motivoEntrada,
+                    })
+                    onCerrar()
+                    return
+                  } catch (e) {
+                    const msg = e instanceof Error ? e.message : String(e)
+                    // Respaldo compatible mientras no se ejecute el SQL del RPC atómico.
+                    const faltaRpc =
+                      msg.includes('crear_articulo_con_existencia') ||
+                      msg.includes('Could not find the function') ||
+                      msg.includes('PGRST202')
+                    if (!faltaRpc) {
+                      setAvisoStock(msg)
+                      return
+                    }
+                  }
                   const id = await crear.mutateAsync(datos)
-                  await guardarFicha.mutateAsync({ id, ...fichaParaGuardar(ficha) })
-                  if (cantIni > 0) {
+                  await guardarFicha.mutateAsync({ id, ...fichaData })
+                  if (cantIni > 0 && idAlm) {
                     try {
                       await entradaInicial.mutateAsync({
-                        almacen_id: Number(stockIni.almacen),
+                        almacen_id: idAlm,
                         renglones: [
                           {
-                            almacen_id: Number(stockIni.almacen),
+                            almacen_id: idAlm,
                             articulo_id: id,
                             cantidad: cantIni,
-                            costo: costoIni,
+                            costo: sinValorEfectivo ? 0 : costoIni,
                             moneda: 'USD',
-                            confirmado: stockIni.comprobado,
-                            sin_valor: false,
+                            confirmado: stockIni.comprobado || sinValorEfectivo,
+                            sin_valor: sinValorEfectivo,
+                            propietario: almacenSel?.propietario ?? 'LACANTERA',
                           },
                         ],
-                        motivo: 'Stock inicial al dar de alta el producto',
+                        motivo: motivoEntrada,
                         referencia: null,
                       })
                     } catch (e) {
-                      // El artículo ya existe: volver a «Guardar» lo crearía dos veces.
                       setAvisoStock(
                         `El producto quedó creado pero sin stock (${e instanceof Error ? e.message : 'error'}). Cárgale la cantidad con «Movimiento › Entrada».`,
                       )
@@ -848,7 +896,7 @@ export function ModalArticuloNuevo({ onCerrar }: { onCerrar: () => void }) {
                   onCerrar()
                 }}
               >
-                {crear.isPending || editar.isPending ? 'Guardando…' : 'Guardar'}
+                {crear.isPending || crearConExistencia.isPending || editar.isPending ? 'Guardando…' : 'Guardar'}
               </Button>
             </>
           }
@@ -900,22 +948,16 @@ export function ModalArticuloNuevo({ onCerrar }: { onCerrar: () => void }) {
                 onConfirmar={(v) => setForm((f) => (f ? { ...f, confirmado: v } : f))}
               />
             </div>
-            <Select
+            <SelectBuscable
               label="Categoría"
-              value={form.categoria}
-              onChange={(e) =>
+              valor={form.categoria}
+              onCambio={(val) =>
                 setForm({
                   ...form,
-                  categoria: e.target.value,
-                  inventariable: e.target.value !== 'SERVICIO',
-                  // La categoria decide por defecto, y se puede desmarcar. Un
-                  // repuesto y una herramienta vuelven arreglados del taller; un
-                  // lubricante o un producto se gastan.
-                  reparable: ['HERRAMIENTA', 'REPUESTO'].includes(e.target.value),
-                  // Al cambiar de categoría se propone el modo que le toca. Si
-                  // ya se había elegido a mano se respeta: cambiarlo por debajo
-                  // sería deshacer una decisión de quien está mirando.
-                  modo_entrega: form.id ? form.modo_entrega : modoDe(e.target.value),
+                  categoria: val,
+                  inventariable: val !== 'SERVICIO',
+                  reparable: ['HERRAMIENTA', 'REPUESTO'].includes(val),
+                  modo_entrega: form.id ? form.modo_entrega : modoDe(val),
                 })
               }
               opciones={opcionesCategoria}
@@ -955,10 +997,10 @@ export function ModalArticuloNuevo({ onCerrar }: { onCerrar: () => void }) {
                 {renumerar.error ? <ErrorDeCarga error={renumerar.error} className="mt-2" /> : null}
               </div>
             ) : null}
-            <Select
+            <SelectBuscable
               label="Unidad"
-              value={form.unidad}
-              onChange={(e) => setForm({ ...form, unidad: e.target.value })}
+              valor={form.unidad}
+              onCambio={(val) => setForm({ ...form, unidad: val })}
               opciones={(unidades ?? []).map((u) => ({ valor: u.codigo, etiqueta: u.nombre }))}
             />
 
@@ -1213,14 +1255,35 @@ export function ModalArticuloNuevo({ onCerrar }: { onCerrar: () => void }) {
 
             {!form.id ? (
               <div className="sm:col-span-2">
-                <div className="text-ink/55 mb-2 text-xs font-semibold tracking-wide uppercase">Stock inicial</div>
+                <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
+                  <span className="text-ink/55 text-xs font-semibold tracking-wide uppercase">
+                    Stock inicial (1 solo paso)
+                  </span>
+                  {almacenSel ? <DeQuienEs propietario={almacenSel.propietario} /> : null}
+                </div>
+                {almacenPredef && stockIni.almacen === String(almacenPredef.id) ? (
+                  <p className="text-ink/65 mb-2 text-xs">
+                    Preseleccionado por el sitio activo: <strong>{almacenPredef.nombre}</strong>. Todo lo ingresado aquí
+                    pertenecerá a <strong>{detalleDeDueno(almacenPredef.propietario)}</strong>.
+                  </p>
+                ) : null}
                 <div className="grid gap-4 sm:grid-cols-3">
-                  <Select
-                    label="Almacén"
+                  <SelectBuscable
+                    label="Almacén / Taller / Container"
                     vacio="Elegir…"
-                    value={stockIni.almacen}
-                    onChange={(e) => setStockIni({ ...stockIni, almacen: e.target.value, comprobado: false })}
-                    opciones={(almacenesStock ?? []).map((a) => ({ valor: String(a.id), etiqueta: a.nombre }))}
+                    valor={stockIni.almacen}
+                    onCambio={(v) => setStockIni({ ...stockIni, almacen: v, comprobado: false, sinValor: false })}
+                    opciones={(almacenesStock ?? []).map((a) => ({
+                      valor: String(a.id),
+                      codigo: a.codigo,
+                      nombre: a.nombre,
+                      detalle: [
+                        esContainer(a.tipo) ? 'Container' : a.tipo === 'TALLER' ? 'Taller' : null,
+                        detalleDeDueno(a.propietario),
+                      ]
+                        .filter(Boolean)
+                        .join(' · '),
+                    }))}
                   />
                   <Input
                     limite={{ maxDecimales: 4, sinNegativos: true }}
@@ -1234,25 +1297,52 @@ export function ModalArticuloNuevo({ onCerrar }: { onCerrar: () => void }) {
                   />
                   <Input
                     limite={{ maxDecimales: 4, sinNegativos: true }}
-                    label={`Costo c/u (USD)${cantIni > 0 ? ' *' : ''}`}
+                    label={`Costo c/u (USD)${cantIni > 0 && !sinValorEfectivo ? ' *' : ''}`}
                     type="number"
                     inputMode="decimal"
-                    placeholder={cantIni > 0 ? 'Obligatorio' : '0'}
-                    value={stockIni.costo}
+                    disabled={stockIni.sinValor}
+                    placeholder={sinValorEfectivo ? 'Sin costo' : cantIni > 0 ? 'Obligatorio' : '0'}
+                    value={stockIni.sinValor ? '' : stockIni.costo}
                     onChange={(e) => setStockIni({ ...stockIni, costo: e.target.value, comprobado: false })}
                   />
                 </div>
-                {cantIni > 0 && costoIni > 0 ? (
-                  <label className="text-ink/70 mt-2 flex cursor-pointer items-center gap-2 text-xs">
-                    <input
-                      type="checkbox"
-                      className="accent-royal-600 size-4"
-                      checked={stockIni.comprobado}
-                      onChange={(e) => setStockIni({ ...stockIni, comprobado: e.target.checked })}
-                    />
-                    Comprobé el costo: {cantIni} {form.unidad || ''} a {costoIni} USD c/u. Es la referencia de lo que
-                    entre después.
-                  </label>
+                {cantIni > 0 && stockIni.almacen ? (
+                  <div className="mt-2 space-y-1.5">
+                    {almacenSel ? (
+                      <p className="text-ink/60 text-xs">
+                        Dueño asignado al ingresar:{' '}
+                        <strong>{detalleDeDueno(almacenSel.propietario)}</strong>.
+                      </p>
+                    ) : null}
+                    <label className="text-ink/75 flex cursor-pointer items-center gap-2 text-xs">
+                      <input
+                        type="checkbox"
+                        className="accent-royal-600 size-3.5"
+                        checked={sinValorEfectivo}
+                        onChange={(e) =>
+                          setStockIni({
+                            ...stockIni,
+                            sinValor: e.target.checked,
+                            costo: e.target.checked ? '' : stockIni.costo,
+                            comprobado: false,
+                          })
+                        }
+                      />
+                      Ingresar sin costo de compra (material de tercero, Gobernación o donado)
+                    </label>
+                    {!sinValorEfectivo && costoIni > 0 ? (
+                      <label className="text-ink/70 flex cursor-pointer items-center gap-2 text-xs">
+                        <input
+                          type="checkbox"
+                          className="accent-royal-600 size-4"
+                          checked={stockIni.comprobado}
+                          onChange={(e) => setStockIni({ ...stockIni, comprobado: e.target.checked })}
+                        />
+                        Comprobé el costo: {cantIni} {form.unidad || ''} a {costoIni} USD c/u. Es la referencia de lo
+                        que entre después.
+                      </label>
+                    ) : null}
+                  </div>
                 ) : null}
                 {avisoStock ? <p className="text-danger mt-2 text-sm">{avisoStock}</p> : null}
               </div>
@@ -1261,12 +1351,12 @@ export function ModalArticuloNuevo({ onCerrar }: { onCerrar: () => void }) {
             {/* Lo que faltaba: el formulario no decía si esto se le puede
                 entregar a alguien, y por eso Asignaciones ofrecía gasolina
                 «hasta que la devuelva». */}
-            <Select
+            <SelectBuscable
               label="Modo de entrega"
               className="sm:col-span-2"
               hint={MODOS_ENTREGA.find((m) => m.valor === form.modo_entrega)?.ayuda}
-              value={form.modo_entrega}
-              onChange={(e) => setForm({ ...form, modo_entrega: e.target.value })}
+              valor={form.modo_entrega}
+              onCambio={(val) => setForm({ ...form, modo_entrega: val })}
               opciones={MODOS_ENTREGA.map((m) => ({ valor: m.valor, etiqueta: m.etiqueta }))}
             />
           </div>
@@ -1354,15 +1444,16 @@ export function ModalArticuloNuevo({ onCerrar }: { onCerrar: () => void }) {
             va creyendo que el sistema no distingue. Así que se dice dónde está.
           */}
           {form.inventariable ? (
-            <p className="border-hairline text-ink/50 mt-4 rounded-lg border border-dashed px-3 py-2 text-xs leading-relaxed">
-              <span className="text-ink/70 font-medium">De quién es no se dice aquí.</span> Se dice
-              al darle entrada, eligiendo el almacén. Los dueños y sus almacenes se administran
-              en{' '}
+            <p className="border-hairline text-ink/55 mt-4 rounded-lg border border-dashed px-3 py-2 text-xs leading-relaxed">
+              <span className="text-ink/75 font-medium">Propiedad ligada al almacén.</span>{' '}
+              {cantIni > 0 && almacenSel
+                ? `Al guardar, la existencia inicial ingresará a nombre de ${detalleDeDueno(almacenSel.propietario)}.`
+                : 'Al ingresar existencia en cualquier almacén o container, el stock hereda automáticamente el dueño de ese sitio.'}{' '}
               <Link
                 to="/app/inventario/duenos"
                 className="text-royal-700 dark:text-royal-300 underline underline-offset-2"
               >
-                Dueños del material
+                Administrar dueños
               </Link>
               .
             </p>

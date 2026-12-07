@@ -1,22 +1,34 @@
 import {
   almacenesDeInventario,
-  iconoDeposito,
   rutaTelefonoDeposito,
-  separarDepositosYContainers,
 } from './depositos'
 import { CrearDepositoModal } from './CrearDepositoModal'
 import { ResumenInventario } from './principal/ResumenInventario'
 import { useEffect, useMemo, useState } from 'react'
 import { Link, useNavigate, useSearchParams } from 'react-router'
-import { Boxes, ChevronDown, Search } from 'lucide-react'
+import {
+  Boxes,
+  ChevronDown,
+  FileText,
+  Landmark,
+  PackageOpen,
+  Pencil,
+  Plus,
+  Search,
+  SlidersHorizontal,
+  Smartphone,
+  Warehouse,
+  Wrench,
+} from 'lucide-react'
 import { Pestanas } from '@/components/Pestanas'
 import { PESTANAS_MATERIAL } from '@/components/pestanasDeModulos'
+import { DeQuienEs } from '@/components/DeQuienEs'
 import { Card } from '@/components/ui/Card'
 import { Button } from '@/components/ui/Button'
 import { Chip } from '@/components/ui/Chip'
 import { Input } from '@/components/ui/Input'
 import { Modal } from '@/components/ui/Modal'
-import { Select } from '@/components/ui/Select'
+import { Segmento } from '@/components/ui/Segmento'
 import { SelectBuscable } from '@/components/ui/SelectBuscable'
 import { Textarea } from '@/components/ui/Textarea'
 import { Cargando, ErrorDeCarga, Vacio } from '@/components/ui/Estado'
@@ -40,7 +52,7 @@ import { usePorRecibir } from '@/lib/api/pedidos'
 import { useMisAcciones, useMisPermisos } from '@/lib/api/usuarios'
 import { hoyEnCaracas } from '@/lib/api/tasas'
 import { descargarPlantilla } from '@/lib/hojas/plantilla'
-import { LA_CASA, detalleDeDueno } from '@/lib/deQuien'
+import { LA_CASA, detalleDeDueno, esAjeno } from '@/lib/deQuien'
 import { dolares, enteros } from '@/lib/formato'
 import { cn } from '@/lib/cn'
 import { useNotaDeTraslado } from '@/pages/salidas/NotaDeTraslado'
@@ -66,6 +78,7 @@ import { CategoriasYMedidas } from './principal/CategoriasYMedidas'
 import { Deshabilitados } from './principal/Deshabilitados'
 import { ExportarInventario } from './principal/ExportarInventario'
 import { ImportarExcel } from './principal/ImportarExcel'
+import { ModalReporteAlmacen } from './almacenes/ModalReporteAlmacen'
 import { Movimiento } from './principal/Movimiento'
 import { Mover } from './principal/Mover'
 import { SinCosto } from './principal/SinCosto'
@@ -194,6 +207,11 @@ export function InventarioPrincipal() {
     return siguientes
   })
   const [dueno, setDueno] = useState(() => parametros.get('dueno') ?? '')
+  const [alcancePropiedad, setAlcancePropiedad] = useState<'propios' | 'terceros' | 'todos'>(() => {
+    const d = parametros.get('dueno')
+    if (d && d !== LA_CASA) return 'terceros'
+    return 'propios'
+  })
   const [clase, setClase] = useState<'' | AbcClass>('')
   const [filtroStock, setFiltroStock] = useState<FiltroStock>(() => {
     const s = parametros.get('stock')
@@ -232,7 +250,16 @@ export function InventarioPrincipal() {
   const [categoriasAbiertas, setCategoriasAbiertas] = useState(false)
   // Los modales de la cabecera (GT / MGG).
   const [cabecera, setCabecera] = useState<
-    '' | 'exportar' | 'importar' | 'sinCosto' | 'deshabilitados' | 'nuevo' | 'resumen' | 'nuevoDeposito'
+    | ''
+    | 'exportar'
+    | 'reporteAlmacen'
+    | 'importar'
+    | 'sinCosto'
+    | 'deshabilitados'
+    | 'nuevo'
+    | 'resumen'
+    | 'nuevoDeposito'
+    | 'editarDeposito'
   >('')
 
   // «Ver dónde está» usa el modal de siempre (`ModalesDeExistencias`), que pide la fila total.
@@ -253,28 +280,42 @@ export function InventarioPrincipal() {
     return ids
   }, [todosLosAlmacenes, existenciasQ.data])
 
-  /** IDs de todos los sitios tipo CONTAINER: no suman al valor $ del inventario general. */
-  const idsContainers = useMemo(() => {
+  /** IDs de todos los sitios de terceros (p. ej. Gobernación). */
+  const idsAjenos = useMemo(() => {
     const ids = new Set<number>()
-    for (const a of todosLosAlmacenes ?? []) if (esContainer(a.tipo)) ids.add(a.id)
-    for (const e of existenciasQ.data ?? []) if (esContainer(e.almacen_tipo)) ids.add(e.almacen_id)
+    for (const a of todosLosAlmacenes ?? []) if (esAjeno(a.propietario)) ids.add(a.id)
     return ids
-  }, [todosLosAlmacenes, existenciasQ.data])
+  }, [todosLosAlmacenes])
 
   const almacenesUsables = useMemo(
     () => almacenesDeInventario(almacenes ?? []),
     [almacenes],
   )
-  const { depositos: depositosGenerales, containers: listaContainers } = useMemo(
-    () => separarDepositosYContainers(almacenesUsables),
+  const almacenesPropios = useMemo(
+    () => almacenesUsables.filter((a) => !esAjeno(a.propietario) && !esContainer(a.tipo)),
     [almacenesUsables],
   )
+  const almacenesTerceros = useMemo(
+    () => almacenesUsables.filter((a) => esAjeno(a.propietario)),
+    [almacenesUsables],
+  )
+  const containersPropios = useMemo(
+    () => almacenesUsables.filter((a) => !esAjeno(a.propietario) && esContainer(a.tipo)),
+    [almacenesUsables],
+  )
+  const almacenesDePills = useMemo(() => {
+    if (alcancePropiedad === 'terceros') return almacenesTerceros
+    if (alcancePropiedad === 'todos') return almacenesUsables
+    return [...almacenesPropios, ...containersPropios]
+  }, [alcancePropiedad, almacenesPropios, containersPropios, almacenesTerceros, almacenesUsables])
+
   const almacenActual = useMemo(
     () => (almacenSel ? (todosLosAlmacenes ?? almacenesUsables).find((a) => String(a.id) === almacenSel) ?? null : null),
     [almacenSel, todosLosAlmacenes, almacenesUsables],
   )
   const enGeneral = !almacenSel
   const enContainer = !!almacenActual && esContainer(almacenActual.tipo)
+  const enTercero = (!!almacenActual && esAjeno(almacenActual.propietario)) || (!almacenSel && alcancePropiedad === 'terceros')
 
   const nombreDeDueno = (codigo?: string | null) =>
     (propietarios ?? []).find((d) => d.codigo === codigo)?.nombre ?? codigo ?? undefined
@@ -296,9 +337,13 @@ export function InventarioPrincipal() {
         tocaCombustible.add(e.articulo_id)
         continue
       }
-      // En Inventario General los CONTAINER no suman ni entran al valor $ general.
-      // Cuando se abre un Container concreto (`almacenSel`), se ven solo sus filas.
-      if (!almacenSel && idsContainers.has(e.almacen_id)) continue
+      if (!almacenSel) {
+        if (alcancePropiedad === 'propios') {
+          if (idsAjenos.has(e.almacen_id)) continue
+        } else if (alcancePropiedad === 'terceros') {
+          if (!idsAjenos.has(e.almacen_id) && Number(e.existencia_ajena ?? 0) <= 0) continue
+        }
+      }
       const lista = filasPorArticulo.get(e.articulo_id) ?? []
       lista.push(e)
       filasPorArticulo.set(e.articulo_id, lista)
@@ -306,32 +351,21 @@ export function InventarioPrincipal() {
 
     const base: ProductoBase[] = []
     for (const a of articulosQ.data ?? []) {
-      /*
-        Un producto deshabilitado NO aparece (regla de MGG): vive en «🗄
-        PRODUCTOS DESHABILITADOS». Tampoco lo que no lleva existencias
-        (servicios) ni el combustible: el artículo que solo vive en el tanque
-        se quedaría aquí en cero, como si faltara.
-      */
       if (!a.activo || !a.inventariable || a.categoria === 'COMBUSTIBLE') continue
       const todas = filasPorArticulo.get(a.id) ?? []
       if (todas.length === 0 && tocaCombustible.has(a.id)) continue
 
       const filas = almacenSel ? todas.filter((f) => String(f.almacen_id) === almacenSel) : todas
-      // Mirando un almacén, solo lo que ha pasado por él (como MGG en una sede).
-      if (almacenSel && filas.length === 0) continue
+      if ((almacenSel || alcancePropiedad === 'terceros') && filas.length === 0) continue
 
-      /*
-        EL DUEÑO, PROPIO DE LA CANTERA.
-
-        `v_existencias` trae por fila lo propio, lo ajeno y la lista de dueños.
-        Con «La Cantera» se toma lo propio; con otro dueño, lo ajeno de las
-        filas donde él está. Es exacto mientras haya un solo dueño de afuera
-        (hoy, la gobernación); con dos en el mismo sitio sumaría los dos.
-      */
       const cuantoDe = (f: Existencia) => {
-        if (!dueno) return Number(f.existencia)
-        if (dueno === LA_CASA) return Number(f.existencia_propia ?? 0)
-        return (f.duenos ?? []).includes(dueno) ? Number(f.existencia_ajena ?? 0) : 0
+        if (dueno) {
+          if (dueno === LA_CASA) return Number(f.existencia_propia ?? 0)
+          return (f.duenos ?? []).includes(dueno) ? Number(f.existencia_ajena ?? 0) : 0
+        }
+        if (!almacenSel && alcancePropiedad === 'propios') return Number(f.existencia_propia ?? 0)
+        if (!almacenSel && alcancePropiedad === 'terceros') return Number(f.existencia_ajena ?? 0)
+        return Number(f.existencia)
       }
 
       let stock = 0
@@ -356,7 +390,7 @@ export function InventarioPrincipal() {
           valorado += Math.max(0, aqui - sv)
         }
       }
-      if (dueno && stock <= 0) continue
+      if ((dueno || alcancePropiedad === 'terceros') && stock <= 0) continue
 
       const unaSola = filas.length === 1 ? filas[0] : null
       const precio = !hayValor
@@ -367,16 +401,8 @@ export function InventarioPrincipal() {
             ? Number(unaSola.costo_promedio_usd)
             : null
 
-      /*
-        LA ALERTA ES DE LO PROPIO.
-
-        «Bajo el mínimo» es una señal de COMPRA, y solo se compra lo propio
-        (regla del Tablero): lo de la gobernación ni enciende ni apaga la
-        alerta. Mirando a otro dueño, o un sitio donde todo es ajeno, no se
-        alerta (mínimo 0 = no se alerta, ver `restock.ts`).
-      */
       const minimo = Number(a.stock_minimo) || 0
-      const todoAjeno = !dueno && propio === 0 && ajeno > 0
+      const todoAjeno = (!dueno && propio === 0 && ajeno > 0) || enTercero
       const alertable = dueno ? dueno === LA_CASA : !todoAjeno
       const stockAlerta = dueno ? stock : propio
 
@@ -399,7 +425,16 @@ export function InventarioPrincipal() {
       })
     }
     return decorate(base)
-  }, [articulosQ.data, existenciasQ.data, idsFuera, idsContainers, almacenSel, dueno])
+  }, [
+    articulosQ.data,
+    existenciasQ.data,
+    idsFuera,
+    idsAjenos,
+    almacenSel,
+    dueno,
+    alcancePropiedad,
+    enTercero,
+  ])
 
   const filtrados = useMemo(() => {
     const q = texto.trim().toLowerCase()
@@ -462,17 +497,19 @@ export function InventarioPrincipal() {
   const movHoy = (movimientosHoy.data ?? []).filter((m) => {
     if (idsFuera.has(m.almacen_id)) return false
     if (almacenSel) return String(m.almacen_id) === almacenSel
-    return !idsContainers.has(m.almacen_id)
+    if (alcancePropiedad === 'propios') return !idsAjenos.has(m.almacen_id)
+    if (alcancePropiedad === 'terceros') return idsAjenos.has(m.almacen_id)
+    return true
   }).length
   const sinCosto = productosScope.filter((p) => p.sinValorar > 0).length
   const deshabilitados = (articulosQ.data ?? []).filter((a) => !a.activo && a.inventariable).length
   const recepciones = porRecibir.data?.length ?? 0
 
   const nombreAlmacenSel = almacenActual?.nombre
-  const iconoActual = almacenActual ? iconoDeposito(almacenActual.nombre, almacenActual.tipo) : '📦'
-  const stockLabel = `Stock en ${nombreAlmacenSel ?? 'inventario general'}${
-    dueno ? ` · de ${nombreDeDueno(dueno)}` : ''
-  }`
+  const stockLabel = `Stock en ${
+    nombreAlmacenSel ??
+    (alcancePropiedad === 'terceros' ? 'Terceros / Gobernación' : 'inventario general')
+  }${dueno ? ` · ${nombreDeDueno(dueno)}` : ''}`
 
   // ------------------------------------------------------------ acciones
   /*
@@ -590,89 +627,140 @@ export function InventarioPrincipal() {
 
   return (
     <>
-      {/* ------------------------------------------------ cabecera estilo GT */}
+      {/* ------------------------------------------------ cabecera estilo Tierra */}
       <div className="border-hairline mb-6 border-b pt-6 pb-5">
-        <div className="flex flex-wrap items-center gap-2.5">
-          <h1 className="text-ink/90 text-2xl font-semibold tracking-tight">
-            {enGeneral ? '📦 Inventario general' : `${iconoActual} ${nombreAlmacenSel ?? 'Depósito'}`}
-          </h1>
-          {enContainer ? <Chip tone="warning">CONTAINER · No suma al valor $ general</Chip> : null}
+        <div className="flex flex-wrap items-start justify-between gap-3">
+          <div>
+            <div className="flex flex-wrap items-center gap-2.5">
+              {enTercero ? (
+                <Landmark className="text-warning size-6 shrink-0" />
+              ) : (
+                <Warehouse className="text-royal-600 size-6 shrink-0" />
+              )}
+              <h1 className="text-ink/90 text-2xl font-semibold tracking-tight">
+                {!enGeneral
+                  ? nombreAlmacenSel ?? 'Almacén'
+                  : alcancePropiedad === 'terceros'
+                    ? 'Inventario de terceros · Gobernación'
+                    : alcancePropiedad === 'todos'
+                      ? 'Inventario completo'
+                      : 'Inventario general · La Cantera'}
+              </h1>
+              {almacenActual ? <DeQuienEs propietario={almacenActual.propietario} /> : null}
+              {enContainer ? <Chip tone="neutral">Container · Independiente</Chip> : null}
+            </div>
+            <p className="text-ink/55 mt-1 text-sm">
+              {almacenActual && (esAjeno(almacenActual.propietario) || enContainer) ? (
+                <>
+                  Sitio independiente: sus entradas, salidas y reportes no alteran el inventario ni el valor de La Cantera.{' '}
+                </>
+              ) : alcancePropiedad === 'terceros' && enGeneral ? (
+                <>
+                  Almacenes, containers e ítems de Gobernación / terceros bajo custodia, 100 % independientes de La Cantera.{' '}
+                </>
+              ) : (
+                <>
+                  Existencias y catálogo propio de La Cantera (excluye sitios de terceros).{' '}
+                </>
+              )}
+              <span className="text-ink/40">Política ABC · A 120% · B 100% · C 80%</span>
+            </p>
+          </div>
+
+          {(propietarios ?? []).length > 1 ? (
+            <Segmento
+              valor={alcancePropiedad}
+              onCambio={(v) => {
+                const modo = v as 'propios' | 'terceros' | 'todos'
+                setAlcancePropiedad(modo)
+                setAlmacenSel('')
+                setDueno('')
+              }}
+              opciones={[
+                { valor: 'propios', etiqueta: 'La Cantera' },
+                { valor: 'terceros', etiqueta: 'Gobernación / Terceros' },
+                { valor: 'todos', etiqueta: 'Todos' },
+              ]}
+            />
+          ) : null}
         </div>
-        <p className="text-ink/55 mt-1 text-base">
-          {enContainer ? (
-            <>
-              Depósito Container independiente: lleva su propio stock y movimientos.{' '}
-              <strong>No suma al valor $ del inventario general.</strong>{' '}
-            </>
-          ) : nombreAlmacenSel ? (
-            'Existencias y movimientos del depósito. '
-          ) : (
-            <>
-              Catálogo y existencias de La Cantera
-              {listaContainers.length > 0 ? ' (excluye Containers del valor $)' : ''}.{' '}
-            </>
-          )}
-          <span className="text-ink/40">Política ABC · A 120% · B 100% · C 80% del stock mínimo</span>
-        </p>
 
         <nav
-          aria-label="Depósitos y Containers del inventario"
-          className="mt-4 flex flex-wrap items-stretch gap-2 [&_button]:min-h-10 [&_button]:focus-visible:outline-2 [&_button]:focus-visible:outline-offset-2 [&_button]:focus-visible:outline-tierra-600"
+          aria-label="Almacenes y sitios del inventario"
+          className="mt-4 flex flex-wrap items-center gap-1.5"
         >
-          <Button
-            variant={almacenSel ? 'outline' : 'primary'}
-            size="sm"
-            aria-pressed={!almacenSel}
-            onClick={() => setAlmacenSel('')}
-          >
-            📦 Inventario general
-          </Button>
-          {depositosGenerales.map((almacen) => (
+          {almacenesUsables.length > 1 ? (
             <Button
-              key={almacen.id}
+              variant={almacenSel ? 'outline' : 'primary'}
               size="sm"
-              aria-pressed={almacenSel === String(almacen.id)}
-              variant={almacenSel === String(almacen.id) ? 'primary' : 'outline'}
-              onClick={() => setAlmacenSel(String(almacen.id))}
+              aria-pressed={!almacenSel}
+              onClick={() => setAlmacenSel('')}
             >
-              {iconoDeposito(almacen.nombre, almacen.tipo)} {almacen.nombre}
+              {alcancePropiedad === 'terceros' ? 'Todos los terceros' : 'General'}
             </Button>
-          ))}
-          {listaContainers.map((almacen) => {
+          ) : null}
+          {almacenesDePills.map((almacen) => {
             const activo = almacenSel === String(almacen.id)
+            const tercero = esAjeno(almacen.propietario)
+            const esTaller = almacen.tipo === 'TALLER'
+            const esCont = esContainer(almacen.tipo)
             return (
               <Button
                 key={almacen.id}
                 size="sm"
                 aria-pressed={activo}
                 variant={activo ? 'primary' : 'outline'}
-                className={activo ? undefined : 'border-warning/60 text-warning hover:bg-warning-soft'}
-                title={`Container ${almacen.nombre} (no suma al valor $ del inventario general)`}
+                icon={
+                  tercero ? (
+                    <Landmark className="size-3.5 text-warning" />
+                  ) : esTaller ? (
+                    <Wrench className="size-3.5" />
+                  ) : esCont ? (
+                    <PackageOpen className="size-3.5" />
+                  ) : (
+                    <Warehouse className="size-3.5" />
+                  )
+                }
                 onClick={() => setAlmacenSel(String(almacen.id))}
               >
-                🚢 {almacen.nombre}
+                {almacen.nombre}
               </Button>
             )
           })}
           {(escribe || puedeAccion('INVENTARIO.GUARDAR_ALMACEN')) && (
-            <Button
-              variant="outline"
-              size="sm"
-              className="border-dashed text-tierra-700 dark:text-tierra-300"
-              title="Crear un nuevo depósito o Container independiente"
-              onClick={() => setCabecera('nuevoDeposito')}
-            >
-              + Crear depósito
-            </Button>
+            <>
+              {almacenActual ? (
+                <Button
+                  variant="ghost"
+                  size="sm"
+                  icon={<Pencil className="size-3.5" />}
+                  title={`Editar «${almacenActual.nombre}» (nombre, dueño, tipo, responsable…)`}
+                  onClick={() => setCabecera('editarDeposito')}
+                >
+                  Editar sitio
+                </Button>
+              ) : null}
+              <Button
+                variant="ghost"
+                size="sm"
+                icon={<Plus className="size-3.5" />}
+                title="Crear un nuevo almacén o container"
+                onClick={() => setCabecera('nuevoDeposito')}
+              >
+                Nuevo sitio
+              </Button>
+            </>
           )}
         </nav>
 
-        <div className="mt-4 grid grid-cols-[repeat(auto-fit,minmax(min(100%,13rem),1fr))] gap-2 [&_button]:h-full [&_button]:min-h-10 [&_button]:w-full [&_button]:justify-start [&_button]:gap-2 [&_button]:whitespace-normal [&_button]:text-left [&_button]:leading-snug [&_button]:py-2 [&_button]:focus-visible:outline-2 [&_button]:focus-visible:outline-offset-2 [&_button]:focus-visible:outline-tierra-600">
+        <div className="mt-4 grid grid-cols-[repeat(auto-fit,minmax(min(100%,13rem),1fr))] gap-2 [&_button]:h-full [&_button]:min-h-10 [&_button]:w-full [&_button]:justify-start [&_button]:gap-2 [&_button]:whitespace-normal [&_button]:text-left [&_button]:leading-snug [&_button]:py-2">
           <Link
             to={rutaTelefonoDeposito(almacenActual?.id)}
-            title="Inventario y Depósitos con botones grandes para el teléfono: producto nuevo, entrada, salida, traslado y WhatsApp"
+            title="Inventario y Almacenes en vista rápida de teléfono"
           >
-            <Button variant="outline" size="sm">📱 Vista teléfono</Button>
+            <Button variant="outline" size="sm" icon={<Smartphone className="size-3.5" />}>
+              Vista teléfono
+            </Button>
           </Link>
           {/* La cola de recepciones vive en «Solicitudes de pedido» desde la
               fase 5b de compras: el botón lleva allí, no la duplica. */}
@@ -794,8 +882,29 @@ export function InventarioPrincipal() {
           <Link to="/app/solicitudes-pedido?pestana=recepciones&historico=1">
             <Button variant="outline" size="sm">Histórico de recepciones</Button>
           </Link>
-          <Button variant="outline" size="sm" title="Exportar inventario filtrado" onClick={() => setCabecera('exportar')}>
-            ↓ Exportar
+          {almacenActual ? (
+            <Button
+              variant="outline"
+              size="sm"
+              title={`Generar reporte exclusivo de ${almacenActual.nombre}`}
+              onClick={() => setCabecera('reporteAlmacen')}
+            >
+              <FileText className="mr-1.5 size-4" />
+              Reporte del almacén
+            </Button>
+          ) : null}
+          <Button
+            variant="outline"
+            size="sm"
+            title={
+              enGeneral
+                ? 'Abrir reporte dinámico configurable para todos los almacenes'
+                : 'Abrir reporte dinámico multi-almacén'
+            }
+            onClick={() => setCabecera('exportar')}
+          >
+            <SlidersHorizontal className="mr-1.5 size-4" />
+            Reporte Dinámico
           </Button>
           {escribe ? (
             // 09/11/2026: la ventana se abre aquí mismo. Antes llevaba al
@@ -823,17 +932,25 @@ export function InventarioPrincipal() {
               pie={enGeneral ? 'SKUs en inventario general' : `SKUs en ${nombreAlmacenSel ?? 'este depósito'}`}
             />
             <Kpi
-              icono={enContainer ? '🚢' : '$'}
-              label={enContainer ? 'Valor en este Container' : 'Valor del inventario'}
+              icono={enTercero ? '🏛' : '$'}
+              label={
+                enTercero
+                  ? 'Valor bajo custodia'
+                  : enContainer
+                    ? 'Valor en container'
+                    : alcancePropiedad === 'todos' && enGeneral
+                      ? 'Valor consolidado visible'
+                      : 'Valor del inventario propio'
+              }
               valor={veValor ? dolares(kpis.valor) : '—'}
               pie={
                 !veValor
                   ? 'Sin permiso para ver el valor'
-                  : enContainer
-                    ? 'Referencial · NO suma al valor $ general'
-                    : enGeneral && listaContainers.length > 0
-                      ? `stock × precio · excluye ${listaContainers.length} container${listaContainers.length === 1 ? '' : 's'}`
-                      : 'stock × precio'
+                  : enTercero
+                    ? 'Independiente · No suma a La Cantera'
+                    : enContainer
+                      ? 'Container independiente'
+                      : 'Solo inventario propio (La Cantera)'
               }
             />
             <Kpi
@@ -884,47 +1001,57 @@ export function InventarioPrincipal() {
                 onCambio={setCats}
               />
               <SelectBuscable
-                label="Depósito / Container"
-                vacio="Inventario general (sin containers)"
+                label="Almacén / Container"
+                vacio={alcancePropiedad === 'terceros' ? 'Todos los terceros' : 'Inventario general'}
                 valor={almacenSel}
                 onCambio={setAlmacenSel}
                 opciones={almacenesUsables.map((a) => ({
                   valor: String(a.id),
-                  etiqueta: `${iconoDeposito(a.nombre, a.tipo)} ${a.nombre}${
-                    esContainer(a.tipo) ? ' · Container' : a.tipo === 'TALLER' ? ' · taller' : ''
-                  }`,
+                  codigo: a.codigo,
+                  nombre: a.nombre,
                   detalle: esContainer(a.tipo)
-                    ? 'No suma al valor $ general'
+                    ? [
+                        'Container',
+                        detalleDeDueno(a.propietario, nombreDeDueno(a.propietario)),
+                      ]
+                        .filter(Boolean)
+                        .join(' · ')
                     : detalleDeDueno(a.propietario, nombreDeDueno(a.propietario)),
                 }))}
               />
-              {/* Propio de La Cantera: MGG no tiene dueños. Solo si hay más
-                  de uno; con uno solo no separa nada. */}
               {(propietarios ?? []).length > 1 ? (
-                <Select
-                  label="Dueño"
-                  vacio="De todos"
-                  value={dueno}
-                  onChange={(e) => setDueno(e.target.value)}
-                  opciones={(propietarios ?? []).map((d) => ({ valor: d.codigo, etiqueta: d.nombre }))}
+                <SelectBuscable
+                  label="Dueño del material"
+                  vacio="Según alcance arriba"
+                  valor={dueno}
+                  onCambio={(v) => {
+                    setDueno(v)
+                    if (v === LA_CASA) setAlcancePropiedad('propios')
+                    else if (v) setAlcancePropiedad('terceros')
+                  }}
+                  opciones={(propietarios ?? []).map((d) => ({
+                    valor: d.codigo,
+                    nombre: d.nombre,
+                    detalle: d.es_la_casa ? 'Propio' : 'Tercero / ente externo',
+                  }))}
                 />
               ) : null}
-              <Select
+              <SelectBuscable
                 label="Clase ABC"
                 vacio="Todas las clases"
-                value={clase}
-                onChange={(e) => setClase(e.target.value as '' | AbcClass)}
+                valor={clase}
+                onCambio={(v) => setClase(v as '' | AbcClass)}
                 opciones={[
                   { valor: 'A', etiqueta: 'Clase A' },
                   { valor: 'B', etiqueta: 'Clase B' },
                   { valor: 'C', etiqueta: 'Clase C' },
                 ]}
               />
-              <Select
+              <SelectBuscable
                 label="Stock"
                 vacio="Todo el stock"
-                value={filtroStock}
-                onChange={(e) => setFiltroStock(e.target.value as FiltroStock)}
+                valor={filtroStock}
+                onCambio={(v) => setFiltroStock(v as FiltroStock)}
                 opciones={[
                   { valor: 'critico', etiqueta: 'Crítico' },
                   { valor: 'restock', etiqueta: 'Reabastecer (no crítico)' },
@@ -1215,7 +1342,21 @@ export function InventarioPrincipal() {
       {cabecera === 'exportar' ? (
         <ExportarInventario
           onCerrar={() => setCabecera('')}
-          inicial={{ texto, categorias: cats, almacen: almacenSel }}
+          inicial={{
+            texto,
+            categorias: cats,
+            almacen: almacenSel,
+            alcance: alcancePropiedad,
+            dueno,
+          }}
+        />
+      ) : null}
+      {cabecera === 'reporteAlmacen' && almacenActual ? (
+        <ModalReporteAlmacen
+          almacen={almacenActual}
+          filas={(existenciasQ.data ?? []).filter((e) => e.almacen_id === almacenActual.id)}
+          etiquetaDeCategoria={etiquetaDeCategoria}
+          onCerrar={() => setCabecera('')}
         />
       ) : null}
       {cabecera === 'resumen' && veValor && <ResumenInventario almacenId={Number(almacenSel) || undefined} onCerrar={() => setCabecera('')}
@@ -1230,8 +1371,24 @@ export function InventarioPrincipal() {
           }}
         />
       ) : null}
+      {cabecera === 'editarDeposito' && almacenActual ? (
+        <CrearDepositoModal
+          abierto
+          almacenEditar={almacenActual}
+          existentes={todosLosAlmacenes ?? almacenesUsables}
+          onCerrar={() => setCabecera('')}
+          onCreado={(id) => {
+            setAlmacenSel(String(id))
+          }}
+        />
+      ) : null}
       {cabecera === 'importar' ? <ImportarExcel onCerrar={() => setCabecera('')} /> : null}
-      {cabecera === 'nuevo' ? <ModalArticuloNuevo onCerrar={() => setCabecera('')} /> : null}
+      {cabecera === 'nuevo' ? (
+        <ModalArticuloNuevo
+          almacenInicialId={almacenActual?.id ?? null}
+          onCerrar={() => setCabecera('')}
+        />
+      ) : null}
       {cabecera === 'sinCosto' ? <SinCosto onCerrar={() => setCabecera('')} /> : null}
       {cabecera === 'deshabilitados' ? (
         <Deshabilitados onCerrar={() => setCabecera('')} onVerProducto={verFicha} />

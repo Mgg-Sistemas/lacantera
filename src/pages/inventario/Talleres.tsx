@@ -1,13 +1,16 @@
 import { useMemo, useState } from 'react'
 import { useNavigate } from 'react-router'
-import { Boxes, Tags, Wrench } from 'lucide-react'
+import { Boxes, Search, Tags, Warehouse, Wrench } from 'lucide-react'
 import { PageHeader } from '@/components/PageHeader'
 import { Pestanas } from '@/components/Pestanas'
 import { PESTANAS_SITIOS } from '@/components/pestanasDeModulos'
+import { DeQuienEs } from '@/components/DeQuienEs'
 import { Card } from '@/components/ui/Card'
 import { Button } from '@/components/ui/Button'
 import { Chip } from '@/components/ui/Chip'
+import { Input } from '@/components/ui/Input'
 import { Modal } from '@/components/ui/Modal'
+import { SelectBuscable } from '@/components/ui/SelectBuscable'
 import { Cargando, ErrorDeCarga, Vacio } from '@/components/ui/Estado'
 import { SemaforoMantenimiento } from '@/components/SemaforoMantenimiento'
 import { useAlmacenes, useExistencias } from '@/lib/api/inventario'
@@ -20,11 +23,12 @@ import {
   useTalleres,
   type OrdenDeTaller,
 } from '@/lib/api/maquinaria'
-import { useMisPermisos } from '@/lib/api/usuarios'
+import { useMisAcciones, useMisPermisos } from '@/lib/api/usuarios'
 import { ModalVuelveDelTaller } from './ModalVuelveDelTaller'
 import { Interruptor } from '@/components/ui/Interruptor'
 import { cn } from '@/lib/cn'
 import { dolares, enteros, fecha } from '@/lib/formato'
+import { detalleDeDueno, esAjeno } from '@/lib/deQuien'
 
 /**
  * Los talleres, por lo que tienen y por lo que hacen.
@@ -77,22 +81,39 @@ export function Talleres() {
   const especialidades = useEspecialidades()
   const cola = useOrdenesTaller('ABIERTO')
   const { puede } = useMisPermisos()
+  const { puede: puedeAccion } = useMisAcciones()
   const puedeMandar = puede('MAQUINARIA', 'ESCRITURA')
+  const [busqueda, setBusqueda] = useState('')
 
   const talleres = useMemo(
     () => (almacenes ?? []).filter((a) => a.tipo === 'TALLER'),
     [almacenes],
   )
+  const talleresFiltrados = useMemo(() => {
+    const q = busqueda.trim().toLowerCase()
+    return q
+      ? talleres.filter((t) => `${t.nombre} ${t.codigo} ${t.ubicacion ?? ''}`.toLowerCase().includes(q))
+      : talleres
+  }, [talleres, busqueda])
+
+  const veValor =
+    (existencias ?? []).length > 0
+      ? (existencias ?? []).some((e) => e.valor_usd !== null)
+      : puedeAccion('INVENTARIO.VER_VALORACION')
 
   // Se agrupa aquí y no con una consulta por taller: son pocos talleres y
   // muchas menos idas al servidor que pedir las existencias de cada uno.
   const porTaller = useMemo(() => {
-    const mapa = new Map<number, { articulos: number; valor: number; bajos: number }>()
+    const mapa = new Map<number, { articulos: number; unidades: number; valor: number; bajos: number }>()
     for (const e of existencias ?? []) {
-      const acc = mapa.get(e.almacen_id) ?? { articulos: 0, valor: 0, bajos: 0 }
-      if (Number(e.existencia) !== 0) acc.articulos += 1
-      acc.valor += Number(e.valor_usd)
-      if (Number(e.stock_minimo) > 0 && Number(e.existencia) <= Number(e.stock_minimo)) {
+      const acc = mapa.get(e.almacen_id) ?? { articulos: 0, unidades: 0, valor: 0, bajos: 0 }
+      const st = Number(e.existencia) || 0
+      if (st !== 0) {
+        acc.articulos += 1
+        acc.unidades += st
+      }
+      acc.valor += Number(e.valor_usd) || 0
+      if (Number(e.stock_minimo) > 0 && st <= Number(e.stock_minimo)) {
         acc.bajos += 1
       }
       mapa.set(e.almacen_id, acc)
@@ -100,19 +121,98 @@ export function Talleres() {
     return mapa
   }, [existencias])
 
+  const valorTotalTalleres = useMemo(
+    () => talleres.reduce((s, t) => s + (porTaller.get(t.id)?.valor ?? 0), 0),
+    [talleres, porTaller],
+  )
+  const ordenesAbiertasVisibles = useMemo(() => {
+    const ids = new Set(talleres.map((t) => t.id))
+    return (cola.data ?? []).filter((o) => o.taller_id != null && ids.has(o.taller_id)).length
+  }, [talleres, cola.data])
+
   const cargando = cargandoAlmacenes || cargandoExistencias
 
   return (
     <>
       <PageHeader
         title="Talleres"
-        description="Material asignado a cada taller y su consumo. El detalle por artículo está en «Ver su inventario»."
+        description="Material asignado a cada taller, valor total bajo cargo y órdenes abiertas. Selecciona cualquier taller para ver su detalle."
       />
 
       <Pestanas pestanas={PESTANAS_SITIOS} />
 
       {cargando ? <Cargando /> : null}
       {error ? <ErrorDeCarga error={error} /> : null}
+
+      {!cargando && talleres.length > 0 ? (
+        <>
+          <div className="mb-4 grid gap-3 sm:grid-cols-3">
+            <Card className="border-hairline border p-4">
+              <p className="text-ink/50 text-2xs font-mono tracking-[0.12em] uppercase">
+                Talleres autorizados
+              </p>
+              <p className="text-ink/90 tabular mt-1 text-2xl font-semibold">
+                {enteros(talleres.filter((t) => t.activo).length)}
+              </p>
+              <p className="text-ink/55 mt-1 text-xs">de {enteros(talleres.length)} visibles</p>
+            </Card>
+            <Card className="border-hairline border p-4">
+              <p className="text-info text-2xs font-mono tracking-[0.12em] uppercase">
+                Valor total en talleres
+              </p>
+              <p className="text-royal-700 dark:text-royal-300 tabular mt-1 text-2xl font-semibold">
+                {veValor ? dolares(valorTotalTalleres) : '—'}
+              </p>
+              <p className="text-ink/55 mt-1 text-xs">
+                {veValor ? 'Material en custodia de talleres visibles' : 'Sin permiso de valoración'}
+              </p>
+            </Card>
+            <Card className="border-hairline border p-4">
+              <p className="text-ink/50 text-2xs font-mono tracking-[0.12em] uppercase">
+                Órdenes abiertas
+              </p>
+              <p className="text-ink/90 tabular mt-1 text-2xl font-semibold">
+                {enteros(ordenesAbiertasVisibles)}
+              </p>
+              <p className="text-ink/55 mt-1 text-xs">Equipos y material en reparación</p>
+            </Card>
+          </div>
+
+          <div className="mb-4 grid gap-3 rounded-xl border border-hairline bg-surface p-3 md:grid-cols-2">
+            <Input
+              maxLength={80}
+              label="Buscar taller"
+              icon={<Search />}
+              placeholder="Nombre, código o ubicación…"
+              value={busqueda}
+              onChange={(e) => setBusqueda(e.target.value)}
+            />
+            <SelectBuscable
+              label="Ir directo al inventario de un taller"
+              vacio="Elegir taller…"
+              valor=""
+              onCambio={(id) => {
+                if (id) void navegar(`/app/inventario/almacenes?almacen=${id}`)
+              }}
+              opciones={talleres.map((t) => {
+                const res = porTaller.get(t.id)
+                return {
+                  valor: String(t.id),
+                  codigo: t.codigo,
+                  nombre: t.nombre,
+                  detalle: [
+                    esAjeno(t.propietario) ? detalleDeDueno(t.propietario) : 'La Cantera',
+                    res ? `${res.articulos} prod.` : 'Sin stock',
+                    veValor && res ? dolares(res.valor) : null,
+                  ]
+                    .filter(Boolean)
+                    .join(' · '),
+                }
+              })}
+            />
+          </div>
+        </>
+      ) : null}
 
       {!cargando && talleres.length === 0 ? (
         <Card>
@@ -130,7 +230,7 @@ export function Talleres() {
       ) : null}
 
       <div className="grid gap-4 lg:grid-cols-2">
-        {talleres.map((t) => {
+        {talleresFiltrados.map((t) => {
           const resumen = porTaller.get(t.id)
           const suyas = (maquinas ?? []).filter((m) => m.almacen_id === t.id)
           const urgentes = suyas.filter(
@@ -141,7 +241,10 @@ export function Talleres() {
             <Card key={t.id} className="flex h-full flex-col">
               <div className="flex items-start justify-between gap-3">
                 <div className="min-w-0">
-                  <h2 className="text-ink/90 text-lg font-medium">{t.nombre}</h2>
+                  <div className="flex flex-wrap items-center gap-2">
+                    <h2 className="text-ink/90 text-lg font-medium">{t.nombre}</h2>
+                    <DeQuienEs propietario={t.propietario} />
+                  </div>
                   <p className="text-ink/45 text-2xs font-mono tracking-[0.14em]">{t.codigo}</p>
                 </div>
                 {!t.activo ? <Chip tone="neutral">Cerrado</Chip> : null}
@@ -263,11 +366,22 @@ export function Talleres() {
                   con aire de dato: se dice que no ha recibido nada. */}
               <div className="border-hairline mt-4 rounded-[6px] border p-3">
                 <p className="text-ink/55 text-xs">Material asignado</p>
-                {resumen ? (
+                {resumen && resumen.articulos > 0 ? (
                   <p className="text-ink/85 mt-1 text-sm">
-                    <span className="tabular font-semibold">{resumen.articulos}</span> artículo
+                    <span className="tabular font-semibold">{enteros(resumen.articulos)}</span> artículo
                     {resumen.articulos === 1 ? '' : 's'} ·{' '}
-                    <span className="tabular font-semibold">{dolares(resumen.valor)}</span>
+                    <span className="tabular font-semibold">
+                      {Number.isInteger(resumen.unidades)
+                        ? enteros(resumen.unidades)
+                        : resumen.unidades.toLocaleString('es-VE', { maximumFractionDigits: 2 })}
+                    </span>{' '}
+                    und.
+                    {veValor ? (
+                      <>
+                        {' · '}
+                        <span className="tabular font-semibold">{dolares(resumen.valor)}</span>
+                      </>
+                    ) : null}
                     {resumen.bajos > 0 ? (
                       <Chip tone="warning" className="ml-2">
                         {resumen.bajos} bajo mínimo
@@ -317,14 +431,22 @@ export function Talleres() {
                 <Button
                   size="sm"
                   variant="soft"
-                  icon={<Boxes />}
+                  icon={<Warehouse />}
                   onClick={() => navegar(`/app/inventario/almacenes?almacen=${t.id}`)}
                 >
-                  Ver su inventario
+                  Detalle y reporte
                 </Button>
                 <Button
                   size="sm"
                   variant="outline"
+                  icon={<Boxes />}
+                  onClick={() => navegar(`/app/inventario?almacen=${t.id}`)}
+                >
+                  Abrir en Inventario
+                </Button>
+                <Button
+                  size="sm"
+                  variant="ghost"
                   icon={<Wrench />}
                   onClick={() => setVerReparaciones({ id: t.id, nombre: t.nombre })}
                 >

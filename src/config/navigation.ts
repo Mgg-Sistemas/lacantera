@@ -644,7 +644,7 @@ export const navigation: NavSection[] = [
         children: [
           // 08/11/2026: ya no es el Tablero, es la pantalla de inventario de MGG.
           { label: 'Inventario general', to: '/app/inventario' },
-          { label: 'Depósitos y containers', to: '/app/inventario/almacenes' },
+          { label: 'Almacenes y sitios', to: '/app/inventario/almacenes' },
           // El almacén general revisa cada solicitud de pedido antes de Compras.
           { label: 'Solicitudes de pedido', to: '/app/solicitudes-pedido' },
         ],

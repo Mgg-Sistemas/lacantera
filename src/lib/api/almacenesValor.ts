@@ -264,3 +264,33 @@ export function valorContainersDeAlmacenes(
     .filter((a) => a.activo && a.tipo === 'CONTAINER')
     .reduce((s, a) => s + (valores.get(a.id) ?? VALOR_VACIO).valor, 0)
 }
+
+/** Suma el valor $ de los almacenes/sitios cuyo dueño es La Cantera (cualquier tipo, excepto fuera de valor). */
+export function valorPropiosDeAlmacenes(
+  almacenes: Array<{ id: number; tipo: string; activo: boolean; propietario?: string | null }>,
+  valores: Map<number, ValorDeAlmacen>,
+): number {
+  return almacenes
+    .filter(
+      (a) =>
+        a.activo &&
+        (a.propietario ?? 'LACANTERA') === 'LACANTERA' &&
+        !FUERA_DE_VALORES.includes(a.tipo),
+    )
+    .reduce((s, a) => s + (valores.get(a.id) ?? VALOR_VACIO).valor, 0)
+}
+
+/** Suma el valor $ bajo custodia de almacenes/containers de terceros (p. ej. Gobernación). */
+export function valorTercerosDeAlmacenes(
+  almacenes: Array<{ id: number; tipo: string; activo: boolean; propietario?: string | null }>,
+  valores: Map<number, ValorDeAlmacen>,
+): number {
+  return almacenes
+    .filter(
+      (a) =>
+        a.activo &&
+        (a.propietario ?? 'LACANTERA') !== 'LACANTERA' &&
+        !FUERA_DE_VALORES.includes(a.tipo),
+    )
+    .reduce((s, a) => s + (valores.get(a.id) ?? VALOR_VACIO).valor, 0)
+}

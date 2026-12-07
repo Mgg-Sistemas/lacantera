@@ -1,6 +1,6 @@
 import { useMemo, useState } from 'react'
 import { useNavigate } from 'react-router'
-import { Search, Warehouse } from 'lucide-react'
+import { ArrowLeft, Landmark, PackageOpen, Pencil, Search, Warehouse } from 'lucide-react'
 import { DeQuienEs } from '@/components/DeQuienEs'
 import { Visor } from '@/components/Visor'
 import { Button } from '@/components/ui/Button'
@@ -9,7 +9,7 @@ import { Chip } from '@/components/ui/Chip'
 import { Input } from '@/components/ui/Input'
 import { Modal } from '@/components/ui/Modal'
 import { Segmento } from '@/components/ui/Segmento'
-import { Select } from '@/components/ui/Select'
+import { SelectBuscable } from '@/components/ui/SelectBuscable'
 import { ErrorDeCarga, Vacio } from '@/components/ui/Estado'
 import { estadisticasDeAlmacen, useMovimientosDeAlmacen } from '@/lib/api/almacenesValor'
 import type { EstadisticaDeProducto } from '@/lib/api/almacenesValor'
@@ -20,7 +20,7 @@ import type { Almacen, Existencia } from '@/lib/api/inventario'
 import { useEmpresa } from '@/lib/api/empresa'
 import { useMisAcciones, useMisPermisos } from '@/lib/api/usuarios'
 import { hoyEnCaracas } from '@/lib/api/tasas'
-import { LA_CASA } from '@/lib/deQuien'
+import { esAjeno, LA_CASA } from '@/lib/deQuien'
 import type { ArchivoArmado } from '@/lib/ficha/armado'
 import { armarReporteAlmacen, hojaReporteAlmacen } from '@/lib/ficha/reporteAlmacen'
 import { dolares } from '@/lib/formato'
@@ -74,6 +74,7 @@ export function DetalleAlmacen({
   escribe,
   onVolver,
   onConsumo,
+  onEditar,
 }: {
   almacen: Almacen
   /** Las filas de `v_existencias` de este almacén. */
@@ -82,6 +83,7 @@ export function DetalleAlmacen({
   escribe: boolean
   onVolver: () => void
   onConsumo: () => void
+  onEditar?: () => void
 }) {
   const navegar = useNavigate()
   const hoy = hoyEnCaracas()
@@ -241,20 +243,37 @@ export function DetalleAlmacen({
       {/* ---------------------------------------------------- cabecera */}
       <div className="mb-4 flex flex-wrap items-center gap-x-3 gap-y-2">
         <Button variant="ghost" size="sm" onClick={onVolver}>
-          ← Volver a depósitos
+          <ArrowLeft className="mr-1.5 size-4" />
+          Volver a almacenes
         </Button>
-        <h2 className="text-ink/90 text-xl font-semibold tracking-tight">
-          {esContainer(almacen.tipo) ? '🚢' : '▣'} {almacen.nombre}
+        <h2 className="text-ink/90 flex items-center gap-2 text-xl font-semibold tracking-tight">
+          {esAjeno(almacen.propietario) ? (
+            <Landmark className="text-warning size-5" />
+          ) : esContainer(almacen.tipo) ? (
+            <PackageOpen className="text-royal-600 size-5" />
+          ) : (
+            <Warehouse className="text-ink/55 size-5" />
+          )}
+          {almacen.nombre}
         </h2>
-        {esContainer(almacen.tipo) ? (
-          <Chip tone="warning">Container · No suma al valor $ general</Chip>
-        ) : null}
+        {esContainer(almacen.tipo) ? <Chip tone="neutral">Container · Independiente</Chip> : null}
         <DeQuienEs propietario={almacen.propietario} />
         <span className="text-ink/55 font-mono text-sm">
-          {veValor ? `${dolares(valor)}${esContainer(almacen.tipo) ? ' (ref.)' : ''} · ` : ''}
+          {veValor ? `${dolares(valor)}${esContainer(almacen.tipo) || esAjeno(almacen.propietario) ? ' (ref.)' : ''} · ` : ''}
           {productos(conExistencia.length)}
         </span>
         <div className="flex w-full flex-wrap gap-2 sm:ml-auto sm:w-auto">
+          {escribe && onEditar ? (
+            <Button
+              variant="outline"
+              size="sm"
+              title="Editar nombre, dueño, tipo o responsable de este sitio"
+              onClick={onEditar}
+            >
+              <Pencil className="mr-1.5 size-3.5" />
+              Editar sitio
+            </Button>
+          ) : null}
           {escribe ? (
             <Button
               variant="ghost"
@@ -355,20 +374,20 @@ export function DetalleAlmacen({
             value={texto}
             onChange={(e) => setTexto(e.target.value)}
           />
-          <Select
+          <SelectBuscable
             label="Categoría"
             vacio="Todas"
-            value={categoria}
-            onChange={(e) => setCategoria(e.target.value)}
+            valor={categoria}
+            onCambio={setCategoria}
             opciones={categorias.map((c) => ({ valor: c, etiqueta: etiquetaDeCategoria(c) }))}
           />
           {/* Solo si hay más de un dueño registrado; con uno solo no separa nada. */}
           {(propietarios ?? []).length > 1 ? (
-            <Select
+            <SelectBuscable
               label="Dueño"
               vacio="De todos"
-              value={dueno}
-              onChange={(e) => setDueno(e.target.value)}
+              valor={dueno}
+              onCambio={setDueno}
               opciones={(propietarios ?? []).map((d) => ({ valor: d.codigo, etiqueta: d.nombre }))}
             />
           ) : null}

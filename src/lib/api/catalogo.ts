@@ -583,6 +583,80 @@ export function useCrearArticulo() {
 }
 
 /**
+ * Crea un artículo en el catálogo, guarda su ficha técnica y (si se indica
+ * cantidad > 0) registra su existencia inicial en 1 transacción atómica,
+ * heredando automáticamente el dueño del almacén destino.
+ */
+export function useCrearArticuloConExistencia() {
+  const qc = useQueryClient()
+  return useMutation({
+    mutationFn: (a: {
+      codigo: string
+      nombre: string
+      categoria: string
+      unidad: string
+      descripcion?: string
+      inventariable?: boolean
+      reparable?: boolean
+      stock_minimo?: number
+      modo_entrega?: string
+      presentacion?: string | null
+      unidades_por_presentacion?: number | null
+      marca?: string | null
+      numero_parte?: string | null
+      confirmado?: boolean
+      densidad_ton_m3?: number | null
+      ubicacion_fisica?: string | null
+      alias?: string | null
+      modelo?: string | null
+      fabricante?: string | null
+      color?: string | null
+      restock_pct?: number | null
+      almacen_id?: number | null
+      cantidad?: number
+      costo?: number
+      costo_confirmado?: boolean
+      sin_valor?: boolean
+      motivo_entrada?: string | null
+    }) =>
+      rpc<number>('crear_articulo_con_existencia', {
+        p_codigo: a.codigo,
+        p_nombre: a.nombre,
+        p_categoria: a.categoria,
+        p_unidad: a.unidad,
+        p_descripcion: a.descripcion ?? null,
+        p_inventariable: a.inventariable ?? true,
+        p_stock_minimo: a.stock_minimo ?? 0,
+        p_modo_entrega: a.modo_entrega ?? null,
+        p_reparable: a.reparable ?? null,
+        p_presentacion: a.presentacion || null,
+        p_unidades_por_presentacion: a.unidades_por_presentacion ?? null,
+        p_marca: a.marca || null,
+        p_numero_parte: a.numero_parte || null,
+        p_confirmado: a.confirmado ?? false,
+        p_densidad_ton_m3: a.densidad_ton_m3 ?? null,
+        p_ubicacion_fisica: a.ubicacion_fisica || null,
+        p_alias: a.alias || null,
+        p_modelo: a.modelo || null,
+        p_fabricante: a.fabricante || null,
+        p_color: a.color || null,
+        p_restock_pct: a.restock_pct ?? null,
+        p_almacen_id: a.almacen_id ?? null,
+        p_cantidad: a.cantidad ?? 0,
+        p_costo: a.costo ?? 0,
+        p_costo_confirmado: a.costo_confirmado ?? false,
+        p_sin_valor: a.sin_valor ?? false,
+        p_motivo_entrada: a.motivo_entrada ?? null,
+      }),
+    onSuccess: () => {
+      void qc.invalidateQueries({ queryKey: ['articulos'] })
+      void qc.invalidateQueries({ queryKey: ['existencias'] })
+      void qc.invalidateQueries({ queryKey: ['movimientos'] })
+    },
+  })
+}
+
+/**
  * El código que la base le puso a un artículo recién creado.
  *
  * 08/11/2026: `crear_articulo` devuelve solo el id, y el «Producto nuevo» del

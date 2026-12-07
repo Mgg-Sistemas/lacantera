@@ -1,6 +1,16 @@
 import { useEffect, useMemo, useState } from 'react'
 import { useNavigate, useSearchParams } from 'react-router'
-import { Plus, Warehouse } from 'lucide-react'
+import {
+  BarChart3,
+  FileText,
+  Landmark,
+  PackageOpen,
+  Pencil,
+  Plus,
+  Search,
+  Warehouse,
+  Wrench,
+} from 'lucide-react'
 import { PageHeader } from '@/components/PageHeader'
 import { Pestanas } from '@/components/Pestanas'
 import { PESTANAS_SITIOS } from '@/components/pestanasDeModulos'
@@ -12,7 +22,6 @@ import { Chip } from '@/components/ui/Chip'
 import { Input } from '@/components/ui/Input'
 import { Modal } from '@/components/ui/Modal'
 import { Segmento } from '@/components/ui/Segmento'
-import { Select } from '@/components/ui/Select'
 import { SelectBuscable } from '@/components/ui/SelectBuscable'
 import { Cargando, ErrorDeCarga, Vacio } from '@/components/ui/Estado'
 import {
@@ -27,12 +36,14 @@ import {
   usePropietarios,
 } from '@/lib/api/inventario'
 import type { Almacen, Existencia } from '@/lib/api/inventario'
+import { esAjeno } from '@/lib/deQuien'
 import {
   FUERA_DE_VALORES,
   VALOR_VACIO,
   useQueImpideDesactivarAlmacen,
   valorContainersDeAlmacenes,
-  valorGeneralDeAlmacenes,
+  valorPropiosDeAlmacenes,
+  valorTercerosDeAlmacenes,
   valoresPorAlmacen,
 } from '@/lib/api/almacenesValor'
 import { useCategoriasDeInventario } from '@/lib/api/catalogo'
@@ -48,7 +59,7 @@ import { DetalleAlmacen } from './almacenes/DetalleAlmacen'
 import { ModalConsumoAlmacen } from './almacenes/ModalConsumoAlmacen'
 import { ModalReporteAlmacen } from './almacenes/ModalReporteAlmacen'
 import { cantidad, guardarVista, leerVista, productos, renglonesDeReporte } from './almacenes/comun'
-import { iconoDeposito, rutaDeAlmacen } from './depositos'
+import { rutaDeAlmacen } from './depositos'
 
 /*
   ▣ ALMACENES COMO MGG (fase 6, 08/11/2026)
@@ -127,6 +138,11 @@ export function Almacenes() {
     setVistaEstado(v)
     guardarVista(CLAVE_VISTA, v)
   }
+  const [filtroPropiedad, setFiltroPropiedad] = useState<'todos' | 'propios' | 'terceros'>('todos')
+  const [filtroTipo, setFiltroTipo] = useState<'todos' | 'ALMACEN' | 'TALLER' | 'CONTAINER' | 'PATIO'>('todos')
+  const [busqueda, setBusqueda] = useState('')
+  const [filtroDueno, setFiltroDueno] = useState('')
+  const [tituloGeneralPdf, setTituloGeneralPdf] = useState('Reporte de inventario')
   const [reporteDe, setReporteDe] = useState<Almacen | null>(null)
   const [consumoDe, setConsumoDe] = useState<Almacen | null>(null)
   const [desactivando, setDesactivando] = useState<Almacen | null>(null)
@@ -190,33 +206,101 @@ export function Almacenes() {
     [existenciasQ.data],
   )
   const valores = useMemo(() => valoresPorAlmacen(existencias), [existencias])
+  const bajoMinimoPorAlmacen = useMemo(() => {
+    const m = new Map<number, number>()
+    for (const e of existencias) {
+      const min = Number(e.stock_minimo) || 0
+      const ex = Number(e.existencia) || 0
+      if (min > 0 && ex <= min) m.set(e.almacen_id, (m.get(e.almacen_id) ?? 0) + 1)
+    }
+    return m
+  }, [existencias])
   const filasDe = (id: number): Existencia[] => existencias.filter((e) => e.almacen_id === id)
   /*
     El valor llega NULO a quien no tiene INVENTARIO.VER_VALORACION (la vista lo
     anula en la base). Sin valor visible, «VALOR TOTAL» dice «—» y no $ 0,00.
   */
-  const veValor = existencias.length === 0 || existencias.some((e) => e.valor_usd !== null)
+  const veValor =
+    existencias.length === 0
+      ? puedeAccion('INVENTARIO.VER_VALORACION')
+      : existencias.some((e) => e.valor_usd !== null)
 
-  const kanban = useMemo(
+  const kanbanBase = useMemo(
     () =>
       enArbol((data ?? []).filter((a) => !fuera(a)))
         .map((x) => x.a)
         .sort((a, b) => Number(b.activo) - Number(a.activo)),
     [data],
   )
+  const kanban = useMemo(() => {
+    const q = busqueda.trim().toLowerCase()
+    return kanbanBase.filter((a) => {
+      if (filtroDueno && (a.propietario ?? 'LACANTERA') !== filtroDueno) return false
+      if (!filtroDueno) {
+        if (filtroPropiedad === 'propios' && esAjeno(a.propietario)) return false
+        if (filtroPropiedad === 'terceros' && !esAjeno(a.propietario)) return false
+      }
+      if (filtroTipo !== 'todos' && a.tipo !== filtroTipo) return false
+      if (q && !`${a.nombre} ${a.codigo} ${a.ubicacion ?? ''}`.toLowerCase().includes(q)) return false
+      return true
+    })
+  }, [kanbanBase, filtroPropiedad, filtroDueno, filtroTipo, busqueda])
+  const listaFiltrada = useMemo(() => {
+    const q = busqueda.trim().toLowerCase()
+    return enArbol(
+      (data ?? []).filter((a) => {
+        if (filtroDueno && (a.propietario ?? 'LACANTERA') !== filtroDueno) return false
+        if (!filtroDueno) {
+          if (filtroPropiedad === 'propios' && esAjeno(a.propietario)) return false
+          if (filtroPropiedad === 'terceros' && !esAjeno(a.propietario)) return false
+        }
+        if (filtroTipo !== 'todos' && a.tipo !== filtroTipo) return false
+        if (q && !`${a.nombre} ${a.codigo} ${a.ubicacion ?? ''}`.toLowerCase().includes(q)) return false
+        return true
+      }),
+    )
+  }, [data, filtroPropiedad, filtroDueno, filtroTipo, busqueda])
+
   const tanques = (data ?? []).filter(fuera).length
-  const cantidadContainers = kanban.filter((a) => a.activo && esContainer(a.tipo)).length
-  // Regla de La Cantera: los CONTAINER NO suman al valor $ del inventario general.
-  const valorTotal = valorGeneralDeAlmacenes(kanban, valores)
-  const valorContainers = valorContainersDeAlmacenes(kanban, valores)
+  const sitiosMaterial = useMemo(() => kanbanBase.filter((a) => a.activo && conMaterial(a)), [kanbanBase])
+  const cantidadPropios = sitiosMaterial.filter((a) => !esAjeno(a.propietario)).length
+  const cantidadTerceros = sitiosMaterial.filter((a) => esAjeno(a.propietario)).length
+  const talleresActivos = sitiosMaterial.filter((a) => a.tipo === 'TALLER')
+  const cantidadContainers = sitiosMaterial.filter((a) => esContainer(a.tipo)).length
+  const valorPropios = valorPropiosDeAlmacenes(kanbanBase, valores)
+  const valorTerceros = valorTercerosDeAlmacenes(kanbanBase, valores)
+  const valorContainers = valorContainersDeAlmacenes(kanbanBase, valores)
+  const valorTalleres = talleresActivos.reduce((s, a) => s + (valores.get(a.id) ?? VALOR_VACIO).valor, 0)
+  const resumenSeleccion = useMemo(() => {
+    let items = 0
+    let unidades = 0
+    let valor = 0
+    for (const a of kanban) {
+      if (!conMaterial(a)) continue
+      const v = valores.get(a.id) ?? VALOR_VACIO
+      items += v.items
+      unidades += v.unidades
+      valor += v.valor
+    }
+    return { sitios: kanban.length, items, unidades, valor }
+  }, [kanban, valores])
+  const opcionesTipo = useMemo(
+    () => [
+      { valor: 'todos', etiqueta: 'Todos' },
+      ...(kanbanBase.some((a) => a.tipo === 'ALMACEN') ? [{ valor: 'ALMACEN', etiqueta: 'Almacenes' }] : []),
+      ...(kanbanBase.some((a) => a.tipo === 'TALLER') ? [{ valor: 'TALLER', etiqueta: 'Talleres' }] : []),
+      ...(kanbanBase.some((a) => a.tipo === 'CONTAINER') ? [{ valor: 'CONTAINER', etiqueta: 'Containers' }] : []),
+      ...(kanbanBase.some((a) => a.tipo === 'PATIO') ? [{ valor: 'PATIO', etiqueta: 'Patios' }] : []),
+    ],
+    [kanbanBase],
+  )
 
   // ----------------------------------------------------------- acciones
   const seleccionado = (data ?? []).find((a) => String(a.id) === params.get('almacen')) ?? null
 
-  /** Tocar un almacén: su detalle; un taller, Talleres; combustible, su formulario. */
+  /** Tocar un almacén o taller abre su detalle (existencias, valor y reporte); combustible abre su ficha. */
   const abrirAlmacen = (a: Almacen) => {
-    if (a.tipo === 'TALLER') void navegar('/app/inventario/talleres')
-    else if (fuera(a)) {
+    if (fuera(a)) {
       if (escribe) abrir(a)
     } else setParams({ almacen: String(a.id) })
   }
@@ -237,19 +321,30 @@ export function Almacenes() {
       trabajos_a_la_vez: a.trabajos_a_la_vez ?? null,
     })
 
-  const reporteGeneral = async () => {
+  const reporteGeneral = async (alcance: 'propios' | 'terceros') => {
     setArmandoGeneral(true)
     setErrorGeneral(null)
     try {
+      const incluidos = kanbanBase.filter((a) => {
+        if (!a.activo || !conMaterial(a)) return false
+        if (alcance === 'terceros') {
+          if (filtroDueno) return (a.propietario ?? 'LACANTERA') === filtroDueno
+          return esAjeno(a.propietario)
+        }
+        return !esAjeno(a.propietario) && !esContainer(a.tipo)
+      })
+      setTituloGeneralPdf(
+        alcance === 'terceros'
+          ? 'Reporte independiente · Terceros / Gobernación'
+          : 'Reporte de inventario propio · La Cantera',
+      )
       setGeneral(
         await armarReporteGeneral({
-          almacenes: kanban
-            .filter((a) => a.activo && conMaterial(a) && !esContainer(a.tipo))
-            .map((a) => ({
-              nombre: a.nombre,
-              codigo: a.codigo,
-              renglones: renglonesDeReporte(filasDe(a.id), etiquetaDeCategoria),
-            })),
+          almacenes: incluidos.map((a) => ({
+            nombre: a.nombre,
+            codigo: a.codigo,
+            renglones: renglonesDeReporte(filasDe(a.id), etiquetaDeCategoria),
+          })),
           empresa: { razonSocial: empresa?.razon_social ?? '', rif: empresa?.rif ?? '' },
           emitidoPor: yo ?? '',
           momento: new Date(),
@@ -266,8 +361,11 @@ export function Almacenes() {
   const acciones = (a: Almacen, conTexto = false) => (
     <div className="flex flex-wrap items-center justify-end gap-1" onClick={(e) => e.stopPropagation()}>
       {conTexto && !fuera(a) ? (
-        <Button variant="ghost" size="sm" onClick={() => abrirAlmacen(a)}
-          title={a.tipo === 'TALLER' ? 'Ver el taller en Talleres' : 'Ver los productos del almacén'}
+        <Button
+          variant="ghost"
+          size="sm"
+          onClick={() => abrirAlmacen(a)}
+          title={a.tipo === 'TALLER' ? 'Ver el taller en Talleres' : 'Ver productos del almacén'}
         >
           Ver
         </Button>
@@ -278,22 +376,36 @@ export function Almacenes() {
             variant="ghost"
             size="sm"
             onClick={() => void navegar(rutaDeAlmacen(a.id))}
-            title="Abrir este depósito en la pantalla de Inventario (modelo GT)"
+            title="Abrir inventario de este almacén"
           >
-            {conTexto ? '📦 Inventario' : '📦'}
+            <PackageOpen className="size-4" />
+            {conTexto ? <span className="ml-1">Inventario</span> : null}
           </Button>
-          <Button variant="ghost" size="sm" onClick={() => setReporteDe(a)} title="Reporte del almacén (Excel/PDF)">
-            {conTexto ? '📄 Reporte' : '📄'}
+          <Button
+            variant="ghost"
+            size="sm"
+            onClick={() => setReporteDe(a)}
+            title="Reporte del almacén (Excel / PDF)"
+          >
+            <FileText className="size-4" />
+            {conTexto ? <span className="ml-1">Reporte</span> : null}
           </Button>
-          <Button variant="ghost" size="sm" onClick={() => setConsumoDe(a)} title="Gráfica de consumo por producto">
-            {conTexto ? '📊 Consumo' : '📊'}
+          <Button
+            variant="ghost"
+            size="sm"
+            onClick={() => setConsumoDe(a)}
+            title="Gráfica de consumo por producto"
+          >
+            <BarChart3 className="size-4" />
+            {conTexto ? <span className="ml-1">Consumo</span> : null}
           </Button>
         </>
       ) : null}
       {escribe ? (
         <>
           <Button variant="ghost" size="sm" onClick={() => abrir(a)} title="Editar">
-            {conTexto ? 'Editar' : '✎'}
+            <Pencil className="size-3.5" />
+            {conTexto ? <span className="ml-1">Editar</span> : null}
           </Button>
           {/* Combustible no se toca: su tanque se apaga desde el formulario, como siempre. */}
           {fuera(a) ? null : a.activo ? (
@@ -323,18 +435,14 @@ export function Almacenes() {
     </div>
   )
 
-  /** Lo de La Cantera que MGG no tiene: tipo, container, recibe compras, dueño, estado. */
+  /** Etiquetas limpias sin ruido: dueño externo primero cuando aplica, tipo neutro si es container. */
   const marcas = (a: Almacen) => (
     <>
-      {esContainer(a.tipo) ? (
-        <Chip tone="warning">Container · No suma al $ general</Chip>
-      ) : (
-        <Chip tone={a.tipo === 'TALLER' ? 'info' : 'neutral'}>{tipoDe(a)}</Chip>
-      )}
-      {a.recibe_compras ? <Chip tone="royal">Recibe compras</Chip> : null}
-      {/* La marca de lo ajeno vive en un solo sitio: se dibuja igual aquí, en
-          existencias, en los traslados y en las máquinas. Ver `DeQuienEs`. */}
       <DeQuienEs propietario={a.propietario} />
+      <Chip tone={a.tipo === 'TALLER' ? 'info' : 'neutral'}>
+        {esContainer(a.tipo) ? 'Container · Independiente' : tipoDe(a)}
+      </Chip>
+      {a.recibe_compras ? <Chip tone="royal">Recibe compras</Chip> : null}
       {a.activo ? null : <Chip tone="neutral">Inactivo</Chip>}
     </>
   )
@@ -342,29 +450,39 @@ export function Almacenes() {
   return (
     <>
       <PageHeader
-        title="▣ Depósitos, almacenes y containers"
-        description="Depósitos, almacenes, patios, talleres y Containers. Los Containers funcionan con inventario independiente y NO suman al valor $ del inventario general."
+        eyebrow="Inventario"
+        title="Almacenes y sitios"
+        description="Gestión de almacenes, patios, talleres y containers. Asigna «Gobernación» u otro dueño para aislar su inventario y reportes sin afectar a La Cantera."
         actions={
-          <>
+          <div className="flex flex-wrap items-center gap-2">
             <Button
-              variant="ghost"
-              title="Descargar un PDF del inventario general por depósitos (sin Containers)"
+              variant="outline"
+              size="sm"
+              icon={<FileText className="size-4" />}
+              title="Descargar PDF solo del inventario propio de La Cantera (excluye terceros y containers)"
               disabled={armandoGeneral || existenciasQ.isPending}
-              onClick={() => void reporteGeneral()}
+              onClick={() => void reporteGeneral('propios')}
             >
-              {armandoGeneral ? 'Generando…' : '📄 Reporte general (PDF)'}
+              {armandoGeneral ? 'Generando…' : 'PDF La Cantera'}
             </Button>
-            {escribe ? (
-              <>
-                <Button variant="outline" onClick={() => abrir(undefined, 'CONTAINER')}>
-                  🚢 Nuevo Container
-                </Button>
-                <Button icon={<Plus />} onClick={() => abrir(undefined, 'ALMACEN')}>
-                  Nuevo depósito
-                </Button>
-              </>
+            {cantidadTerceros > 0 ? (
+              <Button
+                variant="outline"
+                size="sm"
+                icon={<Landmark className="size-4" />}
+                title="Descargar PDF independiente solo de los almacenes y containers de Gobernación / terceros"
+                disabled={armandoGeneral || existenciasQ.isPending}
+                onClick={() => void reporteGeneral('terceros')}
+              >
+                PDF Terceros
+              </Button>
             ) : null}
-          </>
+            {escribe ? (
+              <Button icon={<Plus className="size-4" />} size="sm" onClick={() => abrir(undefined, 'ALMACEN')}>
+                Nuevo almacén / container
+              </Button>
+            ) : null}
+          </div>
         }
       />
 
@@ -388,6 +506,7 @@ export function Almacenes() {
           escribe={escribe}
           onVolver={() => setParams({})}
           onConsumo={() => setConsumoDe(seleccionado)}
+          onEditar={escribe ? () => abrir(seleccionado) : undefined}
         />
       ) : null}
 
@@ -410,65 +529,201 @@ export function Almacenes() {
 
       {!seleccionado && data && data.length > 0 ? (
         <>
-          <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
-            <Segmento
-              valor={vista}
-              onCambio={(v) => setVista(v as Vista)}
-              opciones={[
-                { valor: 'kanban', etiqueta: '▦ Kanban' },
-                { valor: 'lista', etiqueta: '☰ Lista' },
-              ]}
-            />
-            {veValor && !existenciasQ.isPending ? (
-              <p className="text-ink/55 text-sm">
-                <span className="text-2xs font-mono tracking-[0.12em] uppercase">Valor inventario general</span>{' '}
-                <strong className="text-ink/85 tabular">{dolares(valorTotal)}</strong>
-                {cantidadContainers > 0 ? (
-                  <span className="text-warning ml-2 text-xs">
-                    · {enteros(cantidadContainers)} container{cantidadContainers === 1 ? '' : 's'} aparte (
-                    {dolares(valorContainers)}, no suman al general)
-                  </span>
-                ) : null}
+          {/* Tarjetas resumen del valor total calculadas solo sobre los sitios autorizados del usuario */}
+          <div className="mb-4 grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
+            <Card className="border-hairline border p-4">
+              <p className="text-ink/50 text-2xs font-mono tracking-[0.12em] uppercase">
+                Propio · La Cantera
               </p>
+              <p className="text-royal-700 dark:text-royal-300 tabular mt-1 text-2xl font-semibold">
+                {existenciasQ.isPending ? '…' : veValor ? dolares(valorPropios) : `${enteros(cantidadPropios)} sitio(s)`}
+              </p>
+              <p className="text-ink/55 mt-1 text-xs">
+                {veValor ? `${enteros(cantidadPropios)} sitio(s) activos asignados` : 'Sin permiso de valoración'}
+              </p>
+            </Card>
+            {cantidadTerceros > 0 ? (
+              <Card className="border-hairline border p-4">
+                <p className="text-warning text-2xs font-mono tracking-[0.12em] uppercase">
+                  Terceros / Gobernación
+                </p>
+                <p className="text-warning tabular mt-1 text-2xl font-semibold">
+                  {existenciasQ.isPending ? '…' : veValor ? dolares(valorTerceros) : `${enteros(cantidadTerceros)} sitio(s)`}
+                </p>
+                <p className="text-ink/55 mt-1 text-xs">
+                  {enteros(cantidadTerceros)} sitio(s) independientes bajo custodia
+                </p>
+              </Card>
             ) : null}
+            {talleresActivos.length > 0 ? (
+              <Card className="border-hairline border p-4">
+                <p className="text-info text-2xs font-mono tracking-[0.12em] uppercase">
+                  Talleres autorizados
+                </p>
+                <p className="text-ink/90 tabular mt-1 text-2xl font-semibold">
+                  {existenciasQ.isPending
+                    ? '…'
+                    : veValor
+                      ? dolares(valorTalleres)
+                      : `${enteros(talleresActivos.length)} taller(es)`}
+                </p>
+                <p className="text-ink/55 mt-1 text-xs">
+                  {enteros(talleresActivos.length)} taller(es) con material
+                </p>
+              </Card>
+            ) : null}
+            <Card className="border-hairline border p-4">
+              <p className="text-ink/50 text-2xs font-mono tracking-[0.12em] uppercase">
+                En vista actual ({enteros(resumenSeleccion.sitios)})
+              </p>
+              <p className="text-ink/90 tabular mt-1 text-2xl font-semibold">
+                {existenciasQ.isPending
+                  ? '…'
+                  : veValor
+                    ? dolares(resumenSeleccion.valor)
+                    : `${enteros(resumenSeleccion.items)} productos`}
+              </p>
+              <p className="text-ink/55 mt-1 text-xs">
+                {productos(resumenSeleccion.items)} · {cantidad(resumenSeleccion.unidades)} und.
+                {cantidadContainers > 0 && veValor ? ` · ${enteros(cantidadContainers)} container(s) (${dolares(valorContainers)})` : ''}
+              </p>
+            </Card>
+          </div>
+
+          <div className="mb-4 flex flex-col gap-3 rounded-xl border border-hairline bg-surface p-3">
+            <div className="grid gap-3 md:grid-cols-2 xl:grid-cols-4">
+              <Input
+                maxLength={80}
+                label="Buscar almacén o taller"
+                icon={<Search />}
+                placeholder="Nombre, código o ubicación…"
+                value={busqueda}
+                onChange={(e) => setBusqueda(e.target.value)}
+              />
+              <SelectBuscable
+                label="Ir directo a un almacén o taller"
+                vacio="Seleccionar para abrir su detalle…"
+                valor=""
+                onCambio={(id) => {
+                  if (id) setParams({ almacen: id })
+                }}
+                opciones={kanbanBase.filter(conMaterial).map((a) => {
+                  const v = valores.get(a.id) ?? VALOR_VACIO
+                  return {
+                    valor: String(a.id),
+                    codigo: a.codigo,
+                    nombre: a.nombre,
+                    detalle: [
+                      tipoDe(a),
+                      esAjeno(a.propietario) ? 'Tercero' : 'La Cantera',
+                      veValor ? dolares(v.valor) : `${enteros(v.items)} prod.`,
+                    ].join(' · '),
+                  }
+                })}
+              />
+              {(propietarios ?? []).length > 1 ? (
+                <SelectBuscable
+                  label="Dueño del material"
+                  vacio="Cualquier dueño"
+                  valor={filtroDueno}
+                  onCambio={setFiltroDueno}
+                  opciones={(propietarios ?? []).map((d) => ({
+                    valor: d.codigo,
+                    nombre: d.nombre,
+                    detalle: d.es_la_casa ? 'Propio' : 'Tercero / ente externo',
+                  }))}
+                />
+              ) : null}
+              <div className="flex flex-wrap items-end gap-2">
+                <Segmento
+                  valor={vista}
+                  onCambio={(v) => setVista(v as Vista)}
+                  opciones={[
+                    { valor: 'kanban', etiqueta: 'Tarjetas' },
+                    { valor: 'lista', etiqueta: 'Tabla' },
+                  ]}
+                />
+              </div>
+            </div>
+
+            <div className="flex flex-wrap items-center justify-between gap-2 border-t border-hairline pt-2.5">
+              {opcionesTipo.length > 2 ? (
+                <Segmento
+                  valor={filtroTipo}
+                  onCambio={(v) =>
+                    setFiltroTipo(v as 'todos' | 'ALMACEN' | 'TALLER' | 'CONTAINER' | 'PATIO')
+                  }
+                  opciones={opcionesTipo}
+                />
+              ) : (
+                <span />
+              )}
+              {(propietarios ?? []).length > 1 ? (
+                <Segmento
+                  valor={filtroPropiedad}
+                  onCambio={(v) => {
+                    setFiltroPropiedad(v as 'todos' | 'propios' | 'terceros')
+                    setFiltroDueno('')
+                  }}
+                  opciones={[
+                    { valor: 'todos', etiqueta: 'Todos' },
+                    { valor: 'propios', etiqueta: 'Propios · La Cantera' },
+                    {
+                      valor: 'terceros',
+                      etiqueta: `Terceros / Gobernación (${cantidadTerceros})`,
+                    },
+                  ]}
+                />
+              ) : null}
+            </div>
           </div>
 
           {vista === 'kanban' ? (
             /* ------------------------------------------------- kanban */
             <>
-              <div className="grid gap-4 [grid-template-columns:repeat(auto-fill,minmax(260px,1fr))]">
+              <div className="grid gap-4 [grid-template-columns:repeat(auto-fill,minmax(275px,1fr))]">
                 {kanban.map((a) => {
                   const v = valores.get(a.id) ?? VALOR_VACIO
+                  const bajos = bajoMinimoPorAlmacen.get(a.id) ?? 0
                   const taller = a.tipo === 'TALLER'
                   const container = esContainer(a.tipo)
+                  const ajeno = esAjeno(a.propietario)
                   return (
                     <Card
                       key={a.id}
                       onClick={() => abrirAlmacen(a)}
                       title={
                         taller
-                          ? 'Ver el taller en Talleres'
-                          : container
-                            ? 'Ver detalle del Container (no suma al valor $ general)'
-                            : 'Ver detalle del depósito'
+                          ? 'Ver detalle e inventario del taller'
+                          : ajeno
+                            ? 'Sitio independiente de terceros (no afecta inventario de La Cantera)'
+                            : 'Ver detalle del almacén'
                       }
                       className={cn(
                         'hover:shadow-primary relative flex cursor-pointer flex-col overflow-hidden transition-shadow',
                         !a.activo && 'opacity-60',
-                        container && 'border-warning/40 border',
                       )}
                     >
                       <span
                         className={cn(
                           'absolute inset-x-0 top-0 h-[3px]',
-                          container ? 'bg-warning' : taller ? 'bg-info' : 'bg-royal-600',
+                          ajeno ? 'bg-warning' : taller ? 'bg-info' : 'bg-royal-600',
                         )}
                         aria-hidden="true"
                       />
                       <div className="flex flex-wrap items-start justify-between gap-x-2 gap-y-1">
                         <div className="min-w-0">
-                          <p className="text-ink/90 font-semibold">
-                            {a.padre_id ? '↳' : iconoDeposito(a.nombre, a.tipo)} {a.nombre}
+                          <p className="text-ink/90 flex items-center gap-1.5 font-semibold">
+                            {ajeno ? (
+                              <Landmark className="text-warning size-4 shrink-0" />
+                            ) : taller ? (
+                              <Wrench className="text-info size-4 shrink-0" />
+                            ) : (
+                              <Warehouse className="text-royal-600 size-4 shrink-0" />
+                            )}
+                            <span className="truncate">
+                              {a.padre_id ? `↳ ${a.nombre}` : a.nombre}
+                            </span>
                           </p>
                           {a.padre_id && nombreDelAlmacen(a.padre_id) ? (
                             <p className="text-ink/50 text-xs">Sección de {nombreDelAlmacen(a.padre_id)}</p>
@@ -480,18 +735,27 @@ export function Almacenes() {
                         {acciones(a)}
                       </div>
 
-                      <div className="mt-2 flex flex-wrap gap-1.5">{marcas(a)}</div>
+                      <div className="mt-2 flex flex-wrap gap-1.5">
+                        {marcas(a)}
+                        {bajos > 0 ? <Chip tone="warning">{bajos} bajo mín.</Chip> : null}
+                      </div>
 
                       {conMaterial(a) ? (
                         <>
                           <div className="mt-4">
                             <p className="text-ink/45 text-2xs font-mono tracking-[0.12em] uppercase">
-                              {container ? 'Valor referencial (no suma al $ general)' : 'Valor total'}
+                              {ajeno
+                                ? 'Valor bajo custodia'
+                                : container
+                                  ? 'Valor en container'
+                                  : taller
+                                    ? 'Valor asignado al taller'
+                                    : 'Valor total'}
                             </p>
                             <p
                               className={cn(
                                 'tabular text-2xl font-semibold',
-                                container ? 'text-warning' : 'text-royal-700 dark:text-royal-300',
+                                ajeno ? 'text-warning' : 'text-royal-700 dark:text-royal-300',
                               )}
                             >
                               {existenciasQ.isPending ? '…' : veValor ? dolares(v.valor) : '—'}
@@ -505,11 +769,31 @@ export function Almacenes() {
                         <p className="text-ink/45 mt-4 text-sm">No guarda material.</p>
                       )}
 
-                      <p className="text-ink/50 mt-auto pt-3 text-xs">
-                        Responsable:{' '}
-                        {nombreDe(a.responsable_id) ?? <span className="text-ink/35">Sin asignar</span>}
-                        {taller ? <span className="text-info float-right font-medium">Talleres ›</span> : null}
-                      </p>
+                      <div className="text-ink/50 mt-auto flex flex-wrap items-center justify-between gap-2 pt-3 text-xs">
+                        <span className="truncate">
+                          Resp.: {nombreDe(a.responsable_id) ?? <span className="text-ink/35">Sin asignar</span>}
+                        </span>
+                        <div className="flex items-center gap-2" onClick={(e) => e.stopPropagation()}>
+                          {taller ? (
+                            <button
+                              type="button"
+                              className="text-info hover:underline font-medium"
+                              onClick={() => void navegar('/app/inventario/talleres')}
+                            >
+                              Órdenes ›
+                            </button>
+                          ) : null}
+                          {conMaterial(a) ? (
+                            <button
+                              type="button"
+                              className="text-royal-700 dark:text-royal-300 hover:underline font-medium"
+                              onClick={() => void navegar(rutaDeAlmacen(a.id))}
+                            >
+                              Inventario ›
+                            </button>
+                          ) : null}
+                        </div>
+                      </div>
                     </Card>
                   )
                 })}
@@ -544,7 +828,7 @@ export function Almacenes() {
                     </tr>
                   </thead>
                   <tbody>
-                    {enArbol(data).map(({ a, nivel }) => {
+                    {listaFiltrada.map(({ a, nivel }) => {
                       const v = valores.get(a.id) ?? VALOR_VACIO
                       const material = conMaterial(a)
                       return (
@@ -556,11 +840,10 @@ export function Almacenes() {
                           <td className="text-ink/60 px-5 py-3 font-mono text-xs">{a.codigo}</td>
                           <td className="text-ink/85 px-3 py-3 font-medium" style={{ paddingLeft: `${0.75 + nivel * 1.25}rem` }}>
                             {nivel ? <span className="text-ink/40 mr-1">↳</span> : null}
-                            {esContainer(a.tipo) ? '🚢 ' : ''}
                             {a.nombre}
                             {esContainer(a.tipo) ? (
-                              <Chip tone="warning" className="ml-2">
-                                No suma al $ general
+                              <Chip tone="neutral" className="ml-2">
+                                Container
                               </Chip>
                             ) : null}
                             {a.recibe_compras ? (
@@ -631,7 +914,7 @@ export function Almacenes() {
         onCerrar={() => setGeneral(null)}
         blob={general?.blob ?? null}
         nombreArchivo={general?.nombre ?? ''}
-        titulo="Reporte por almacenes"
+        titulo={tituloGeneralPdf}
       />
 
       {asignarPadre.error ? <ErrorDeCarga error={asignarPadre.error} /> : null}
@@ -664,10 +947,11 @@ export function Almacenes() {
                     ...edicion,
                     // El padre no viaja aquí: lo cuelga `asignar_almacen_padre`, abajo.
                     padre_id: undefined,
-                    capacidad: edicion.capacidad || null,
-                    trabajos_a_la_vez: edicion.trabajos_a_la_vez
-                      ? Number(edicion.trabajos_a_la_vez)
-                      : null,
+                    capacidad: edicion.tipo === 'COMBUSTIBLE' ? edicion.capacidad || null : null,
+                    trabajos_a_la_vez:
+                      edicion.tipo === 'TALLER' && edicion.trabajos_a_la_vez
+                        ? Number(edicion.trabajos_a_la_vez)
+                        : null,
                     // Vacío es nadie, y llega como nadie: la base lo escribe tal
                     // cual para que se pueda soltar el cargo.
                     responsable_id: edicion.responsable_id
@@ -708,60 +992,54 @@ export function Almacenes() {
               value={edicion.nombre}
               onChange={(e) => cambiar({ nombre: e.target.value })}
             />
-            <Select
+            <SelectBuscable
               label="Tipo"
-              value={edicion.tipo}
-              onChange={(e) => cambiar({ tipo: e.target.value })}
+              valor={edicion.tipo}
+              onCambio={(v) => cambiar({ tipo: v })}
               // «En camino» lo lleva el sistema y la base no deja crearlo.
-              opciones={TIPOS_ALMACEN.filter((t) => t.valor !== 'TRANSITO')}
+              opciones={TIPOS_ALMACEN.filter((t) => t.valor !== 'TRANSITO').map((t) => ({
+                valor: t.valor,
+                etiqueta: t.etiqueta,
+              }))}
             />
-            {edicion.tipo === 'CONTAINER' ? (
-              <div className="border-warning/40 bg-warning-soft text-ink/80 rounded-card border px-3.5 py-2.5 text-xs sm:col-span-2">
-                🚢 <strong>Container:</strong> lleva su propio inventario (entradas, salidas, traslados y conteos), pero{' '}
-                <strong>NO suma al valor $ del inventario general</strong>.
-              </div>
-            ) : null}
-            {/* SUBALMACENES DE MGG (11/11/2026): una sección, un estante o una
-                pila dentro de otro almacén. La base impide las vueltas. */}
-            <Select
+            <SelectBuscable
               label="Es sección de"
               vacio="Ninguno: es un almacén principal"
               hint="Para un subalmacén: la sección, el estante o la pila dentro de otro."
-              value={edicion.padre_id}
-              onChange={(e) => cambiar({ padre_id: e.target.value })}
+              valor={edicion.padre_id}
+              onCambio={(v) => cambiar({ padre_id: v })}
               opciones={(data ?? [])
                 .filter((x) => x.id !== edicion.id && x.activo && x.tipo !== 'TRANSITO')
                 .map((x) => ({ valor: String(x.id), etiqueta: x.nombre }))}
             />
-
-            {/*
-              DE QUIÉN ES LO QUE SE GUARDA AQUÍ.
-
-              Christopher: «hay elementos, sillas, mesas, equipos, etc. que son
-              de la gobernación, entre los items que tiene a disposición la
-              cantera». El dueño va en el ALMACÉN y no en el artículo: veinte
-              sillas pueden ser ocho de ellos y doce compradas, y marcar el
-              artículo obligaría a inventar dos sillas distintas.
-
-              La base no deja cambiarlo con el almacén lleno —reescribiría de
-              quién es lo que hay dentro sin un asiento que lo explique— y
-              tampoco deja trasladar entre dueños: eso no es mover, es cambiar
-              de dueño, y no lo decide quien carga una silla.
-            */}
-            <Select
-              label="Dueño"
-              value={edicion.propietario}
-              onChange={(e) => cambiar({ propietario: e.target.value })}
+            <SelectBuscable
+              label="Dueño del material"
+              valor={edicion.propietario}
+              onCambio={(v) => cambiar({ propietario: v })}
               hint={
                 edicion.id
-                  ? 'Solo se puede cambiar con el almacén vacío.'
-                  : 'Lo que entre aquí será de este dueño.'
+                  ? 'Solo se puede cambiar cuando el almacén no tiene stock.'
+                  : 'Elige «Gobernación» para mantener su inventario y reportes totalmente independientes.'
               }
               opciones={(propietarios ?? []).map((d) => ({
                 valor: d.codigo,
-                etiqueta: d.nombre,
+                nombre: d.nombre,
+                detalle: d.es_la_casa ? 'Inventario propio de La Cantera' : 'Inventario independiente de terceros',
               }))}
             />
+            {esAjeno(edicion.propietario) || edicion.tipo === 'CONTAINER' ? (
+              <div className="border-hairline bg-canvas text-ink/75 rounded-card border px-3.5 py-2.5 text-xs sm:col-span-2">
+                {esAjeno(edicion.propietario) ? (
+                  <>
+                    <strong>Sitio de terceros:</strong> todo lo que entre o salga de este almacén pertenecerá al dueño seleccionado y se mantendrá separado del inventario propio y balance de La Cantera.
+                  </>
+                ) : (
+                  <>
+                    <strong>Container independiente:</strong> lleva sus propias entradas, salidas, conteos y reportes sin sumarse al valor general.
+                  </>
+                )}
+              </div>
+            ) : null}
             {/*
               QUIÉN RESPONDE POR ESTE SITIO.
 

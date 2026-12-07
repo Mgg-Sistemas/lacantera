@@ -1,15 +1,16 @@
 import { useState } from 'react'
+import { Landmark, Warehouse } from 'lucide-react'
 import { Modal } from '@/components/ui/Modal'
 import { Button } from '@/components/ui/Button'
 import { Input } from '@/components/ui/Input'
-import { Select } from '@/components/ui/Select'
 import { SelectBuscable } from '@/components/ui/SelectBuscable'
 import { ErrorDeCarga } from '@/components/ui/Estado'
 import { useGuardarAlmacen, usePropietarios } from '@/lib/api/inventario'
 import type { Almacen } from '@/lib/api/inventario'
 import { useEmpleados } from '@/lib/api/nomina'
+import { esAjeno } from '@/lib/deQuien'
 import { toast } from '@/lib/avisosFlotantes'
-import { iconoDeposito, normalizarSlug } from './depositos'
+import { normalizarSlug } from './depositos'
 
 type TipoDepositoRapido = 'ALMACEN' | 'CONTAINER' | 'PATIO' | 'TALLER'
 
@@ -19,14 +20,12 @@ interface Props {
   onCreado: (id: number, nombre: string, tipo: string) => void
   existentes: Almacen[]
   tipoInicial?: TipoDepositoRapido
+  almacenEditar?: Almacen | null
 }
 
 /**
- * Crear depósito o Container directamente desde Inventario (estilo Golden Touch).
- *
- * Permite crear un depósito operativo (Almacén, Patio, Taller) o un CONTAINER.
- * Los Containers operan como depósitos independientes (entradas, salidas,
- * traslados y vista de teléfono), pero NO suman al valor $ del inventario general.
+ * Crear o editar un almacén, patio, taller o container directamente desde Inventario con diseño Tierra
+ * y selección explícita del Dueño del material (La Cantera vs Gobernación / terceros).
  */
 export function CrearDepositoModal({
   abierto,
@@ -34,54 +33,72 @@ export function CrearDepositoModal({
   onCreado,
   existentes,
   tipoInicial = 'ALMACEN',
+  almacenEditar = null,
 }: Props) {
   const guardar = useGuardarAlmacen()
   const { data: propietarios } = usePropietarios()
   const { data: empleados } = useEmpleados(true)
 
-  const [nombre, setNombre] = useState('')
-  const [tipo, setTipo] = useState<TipoDepositoRapido>(tipoInicial)
-  const [ubicacion, setUbicacion] = useState('')
-  const [propietario, setPropietario] = useState('LACANTERA')
-  const [responsableId, setResponsableId] = useState('')
+  const editando = Boolean(almacenEditar?.id)
+  const [codigo, setCodigo] = useState(almacenEditar?.codigo ?? '')
+  const [nombre, setNombre] = useState(almacenEditar?.nombre ?? '')
+  const [tipo, setTipo] = useState<TipoDepositoRapido>(
+    ((almacenEditar?.tipo as TipoDepositoRapido | undefined) ?? tipoInicial),
+  )
+  const [ubicacion, setUbicacion] = useState(almacenEditar?.ubicacion ?? '')
+  const [propietario, setPropietario] = useState(almacenEditar?.propietario ?? 'LACANTERA')
+  const [responsableId, setResponsableId] = useState(
+    almacenEditar?.responsable_id ? String(almacenEditar.responsable_id) : '',
+  )
+  const [recibeCompras, setRecibeCompras] = useState(almacenEditar?.recibe_compras ?? false)
+  const [activo, setActivo] = useState(almacenEditar?.activo ?? true)
   const [errorLocal, setErrorLocal] = useState<string | null>(null)
 
   if (!abierto) return null
 
   const esContainer = tipo === 'CONTAINER'
-  const icono = iconoDeposito(nombre || (esContainer ? 'container' : 'deposito'), tipo)
+  const esTercero = esAjeno(propietario)
 
   async function handleGuardar() {
     const n = nombre.trim()
     if (n.length < 2) {
-      setErrorLocal('El nombre del depósito debe tener al menos 2 caracteres.')
+      setErrorLocal('El nombre del almacén debe tener al menos 2 caracteres.')
+      return
+    }
+    if (editando && codigo.trim().length < 2) {
+      setErrorLocal('El código debe tener al menos 2 caracteres.')
       return
     }
     const slug = normalizarSlug(n)
-    if (existentes.some((a) => normalizarSlug(a.nombre) === slug)) {
-      setErrorLocal(`Ya existe un depósito o container llamado «${n}».`)
+    if (existentes.some((a) => a.id !== almacenEditar?.id && normalizarSlug(a.nombre) === slug)) {
+      setErrorLocal(`Ya existe un almacén o container llamado «${n}».`)
       return
     }
 
     setErrorLocal(null)
     try {
       const id = await guardar.mutateAsync({
-        codigo: '',
+        ...(almacenEditar ? { id: almacenEditar.id } : {}),
+        codigo: editando ? codigo.trim().toUpperCase() : '',
         nombre: n,
         tipo,
         ubicacion: ubicacion.trim() || null,
-        recibe_compras: false,
-        activo: true,
+        recibe_compras: recibeCompras,
+        activo,
+        capacidad: null,
+        trabajos_a_la_vez: tipo === 'TALLER' ? almacenEditar?.trabajos_a_la_vez ?? null : null,
         propietario: propietario || 'LACANTERA',
         responsable_id: responsableId ? Number(responsableId) : null,
       })
       toast(
-        esContainer
-          ? `Container «${n}» creado (no suma al valor $ del inventario general).`
-          : `Depósito «${n}» creado con éxito.`,
+        editando
+          ? `Sitio «${n}» actualizado.`
+          : esTercero
+            ? `Sitio «${n}» creado bajo custodia de terceros (independiente de La Cantera).`
+            : `Sitio «${n}» creado con éxito.`,
         'success',
       )
-      onCreado(id, n, tipo)
+      onCreado(almacenEditar?.id ?? id, n, tipo)
       onCerrar()
     } catch {
       // El error de la mutación se muestra abajo con <ErrorDeCarga />.
@@ -93,19 +110,22 @@ export function CrearDepositoModal({
       abierto
       ancho="md"
       onCerrar={onCerrar}
-      titulo={esContainer ? '🚢 Crear nuevo Container' : '➕ Crear nuevo depósito'}
+      titulo={editando ? `Editar · ${almacenEditar?.nombre ?? 'sitio'}` : 'Nuevo almacén o container'}
       descripcion={
-        esContainer
-          ? 'Un Container funciona como depósito independiente con su propio stock, traslados y vista para teléfono, pero NO suma al valor $ del inventario general.'
-          : 'Crea un depósito independiente con su propio stock, existencias, traslados y vista para teléfono.'
+        editando
+          ? 'Actualiza nombre, código, tipo, dueño del material o responsable de este sitio.'
+          : 'Crea un almacén, patio o container independiente. Asigna el dueño para separar material propio de inventario de terceros (ej. Gobernación).'
       }
       acciones={
         <>
           <Button variant="ghost" onClick={onCerrar} disabled={guardar.isPending}>
             Cancelar
           </Button>
-          <Button disabled={guardar.isPending || nombre.trim().length < 2} onClick={() => void handleGuardar()}>
-            {guardar.isPending ? 'Creando…' : esContainer ? 'Crear Container' : 'Crear depósito'}
+          <Button
+            disabled={guardar.isPending || nombre.trim().length < 2 || (editando && codigo.trim().length < 2)}
+            onClick={() => void handleGuardar()}
+          >
+            {guardar.isPending ? 'Guardando…' : editando ? 'Guardar cambios' : 'Crear sitio'}
           </Button>
         </>
       }
@@ -113,17 +133,16 @@ export function CrearDepositoModal({
       <div className="space-y-4">
         {errorLocal ? (
           <div className="border-danger/35 bg-danger-soft text-danger rounded-card border px-3.5 py-2.5 text-sm">
-            ⚠ {errorLocal}
+            {errorLocal}
           </div>
         ) : null}
         {guardar.error ? <ErrorDeCarga error={guardar.error} /> : null}
 
-        {/* Selector rápido Depósito vs Container */}
-        <div className="grid grid-cols-2 gap-2">
+        <div className="grid grid-cols-2 gap-2.5">
           <button
             type="button"
             onClick={() => {
-              setTipo('ALMACEN')
+              setTipo((actual) => (actual === 'CONTAINER' ? 'ALMACEN' : actual))
               setErrorLocal(null)
             }}
             className={`rounded-card border px-3.5 py-3 text-left transition-colors ${
@@ -132,8 +151,13 @@ export function CrearDepositoModal({
                 : 'border-hairline hover:bg-ink/3 text-ink/65'
             }`}
           >
-            <p className="text-sm font-semibold">📦 Depósito general</p>
-            <p className="text-ink/55 mt-0.5 text-xs">Almacén, patio o taller. Suma al valor $ del inventario general.</p>
+            <p className="flex items-center gap-1.5 text-sm font-semibold">
+              <Warehouse className="text-royal-600 size-4" />
+              Almacén / Patio
+            </p>
+            <p className="text-ink/55 mt-1 text-xs">
+              Almacén, patio o taller operativo con su propio stock y responsable.
+            </p>
           </button>
           <button
             type="button"
@@ -143,50 +167,54 @@ export function CrearDepositoModal({
             }}
             className={`rounded-card border px-3.5 py-3 text-left transition-colors ${
               esContainer
-                ? 'border-warning bg-warning-soft text-ink/90'
+                ? 'border-royal-600 bg-royal-600/8 text-ink/90'
                 : 'border-hairline hover:bg-ink/3 text-ink/65'
             }`}
           >
-            <p className="text-sm font-semibold">🚢 Container</p>
-            <p className="text-ink/60 mt-0.5 text-xs">Stock independiente. NO suma al valor $ del inventario general.</p>
+            <p className="flex items-center gap-1.5 text-sm font-semibold">
+              <Landmark className="text-warning size-4" />
+              Container
+            </p>
+            <p className="text-ink/55 mt-1 text-xs">
+              Contenedor físico con stock y reportes propios; aislado si pertenece a terceros.
+            </p>
           </button>
         </div>
 
-        {esContainer ? (
-          <div className="border-warning/40 bg-warning-soft text-ink/80 rounded-card border px-3.5 py-2.5 text-xs">
-            <strong>Regla de Container:</strong> sus entradas, existencias y valor se consultan dentro del propio
-            Container, pero <strong>quedan excluidos del valor $ del inventario general</strong>, del tablero y del panel.
-          </div>
-        ) : null}
-
-        <div className="flex items-end gap-2.5">
-          <span className="pb-2 text-2xl leading-none" aria-hidden>
-            {icono}
-          </span>
-          <div className="flex-1">
+        <div className={editando ? 'grid gap-3 sm:grid-cols-[10rem_1fr]' : undefined}>
+          {editando ? (
             <Input
-              label={esContainer ? 'Nombre del Container *' : 'Nombre del depósito *'}
-              maxLength={120}
-              placeholder={
-                esContainer
-                  ? 'Ej. Container 1, Container Repuestos, Container Obra...'
-                  : 'Ej. Depósito Mina, Depósito Reutilizables, Depósito Herramientas...'
-              }
-              value={nombre}
+              label="Código *"
+              maxLength={20}
+              value={codigo}
               onChange={(e) => {
-                setNombre(e.target.value)
+                setCodigo(e.target.value.toUpperCase())
                 setErrorLocal(null)
               }}
-              autoFocus
             />
-          </div>
+          ) : null}
+          <Input
+            label={esContainer ? 'Nombre del container *' : 'Nombre del almacén *'}
+            maxLength={120}
+            placeholder={
+              esContainer
+                ? 'Ej. Container Gobernación, Container Filtros...'
+                : 'Ej. Almacén Obra Norte, Patio de Repuestos...'
+            }
+            value={nombre}
+            onChange={(e) => {
+              setNombre(e.target.value)
+              setErrorLocal(null)
+            }}
+            autoFocus
+          />
         </div>
 
         {!esContainer ? (
-          <Select
-            label="Tipo de depósito"
-            value={tipo}
-            onChange={(e) => setTipo(e.target.value as TipoDepositoRapido)}
+          <SelectBuscable
+            label="Tipo de sitio"
+            valor={tipo}
+            onCambio={(v) => setTipo((v || 'ALMACEN') as TipoDepositoRapido)}
             opciones={[
               { valor: 'ALMACEN', etiqueta: 'Almacén / Depósito' },
               { valor: 'PATIO', etiqueta: 'Patio de material' },
@@ -195,21 +223,18 @@ export function CrearDepositoModal({
           />
         ) : null}
 
-        <Input
-          label="Ubicación física (opcional)"
-          maxLength={120}
-          placeholder={esContainer ? 'Ej. Patio Norte, Zona de Carga, Container #2...' : 'Ej. Galpón 2, Patio Principal...'}
-          value={ubicacion}
-          onChange={(e) => setUbicacion(e.target.value)}
-        />
-
         <div className="grid gap-3 sm:grid-cols-2">
           {(propietarios ?? []).length > 1 ? (
-            <Select
-              label="Dueño"
-              value={propietario}
-              onChange={(e) => setPropietario(e.target.value)}
-              opciones={(propietarios ?? []).map((d) => ({ valor: d.codigo, etiqueta: d.nombre }))}
+            <SelectBuscable
+              label="Dueño del material"
+              valor={propietario}
+              onCambio={(v) => setPropietario(v || 'LACANTERA')}
+              hint="Elige «Gobernación» para mantener sus ítems e informes aparte."
+              opciones={(propietarios ?? []).map((d) => ({
+                valor: d.codigo,
+                nombre: d.nombre,
+                detalle: d.es_la_casa ? 'Propio (La Cantera)' : 'De terceros (independiente)',
+              }))}
             />
           ) : null}
           <SelectBuscable
@@ -225,6 +250,43 @@ export function CrearDepositoModal({
             }))}
           />
         </div>
+
+        {esTercero ? (
+          <div className="border-warning/35 bg-warning-soft text-ink/85 rounded-card border px-3.5 py-2.5 text-xs leading-relaxed">
+            <strong>Inventario de terceros:</strong> las existencias, entradas, salidas y reportes de este sitio quedan aislados de los almacenes propios de La Cantera.
+          </div>
+        ) : null}
+
+        <Input
+          label="Ubicación física (opcional)"
+          maxLength={120}
+          placeholder="Ej. Área Gobernación, Patio Principal..."
+          value={ubicacion}
+          onChange={(e) => setUbicacion(e.target.value)}
+        />
+
+        {editando ? (
+          <div className="space-y-2 border-t border-hairline pt-3">
+            <label className="text-ink/75 flex cursor-pointer items-center gap-2 text-xs select-none">
+              <input
+                type="checkbox"
+                className="accent-royal-600 size-3.5"
+                checked={recibeCompras}
+                onChange={(e) => setRecibeCompras(e.target.checked)}
+              />
+              Es el almacén propuesto al recibir una compra
+            </label>
+            <label className="text-ink/75 flex cursor-pointer items-center gap-2 text-xs select-none">
+              <input
+                type="checkbox"
+                className="accent-royal-600 size-3.5"
+                checked={activo}
+                onChange={(e) => setActivo(e.target.checked)}
+              />
+              Sitio activo
+            </label>
+          </div>
+        ) : null}
       </div>
     </Modal>
   )

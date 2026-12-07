@@ -1017,6 +1017,8 @@ export interface RenglonDeEntrada {
    * completa.
    */
   sin_valor?: boolean
+  /** Dueño explícito del material que entra; si se omite, la base hereda el del almacén destino. */
+  propietario?: string | null
 }
 
 /** Lo que la base contesta sobre un costo que se está tecleando. */
