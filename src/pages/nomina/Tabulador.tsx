@@ -21,7 +21,7 @@ import {
   useTabulador,
 } from '@/lib/api/tabulador'
 import type { CambioSincronizado, NivelTabulador } from '@/lib/api/tabulador'
-import { useMisRoles } from '@/lib/api/catalogo'
+import { useMisAcciones } from '@/lib/api/usuarios'
 import { dinero } from '@/lib/formato'
 
 const vacio = {
@@ -43,7 +43,7 @@ export function Tabulador() {
   const monedas = useMonedasUsables()
   const { data, isPending, error } = useTabulador()
   const desfase = useDesfase()
-  const { puede } = useMisRoles()
+  const { puede } = useMisAcciones()
   const guardar = useGuardarNivel()
   const eliminar = useEliminarNivel()
   const sincronizar = useSincronizarTabulador()
@@ -52,7 +52,7 @@ export function Tabulador() {
   const [borrando, setBorrando] = useState<NivelTabulador | null>(null)
   const [hecho, setHecho] = useState<CambioSincronizado[] | null>(null)
 
-  const puedeRRHH = puede('RRHH')
+  const puedeRRHH = puede('NOMINA.EDITAR_TABULADOR') || puede('NOMINA.APLICAR_TABULADOR')
   const fuera = desfase.data ?? []
 
   const abrir = (n?: NivelTabulador) =>

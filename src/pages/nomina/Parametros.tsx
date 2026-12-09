@@ -27,7 +27,7 @@ import {
 } from '@/lib/api/nomina'
 import { Interruptor } from '@/components/ui/Interruptor'
 import type { ConceptoDeLey, Parametro } from '@/lib/api/nomina'
-import { useMisRoles } from '@/lib/api/catalogo'
+import { useMisAcciones } from '@/lib/api/usuarios'
 import { fecha } from '@/lib/formato'
 import { hoyEnCaracas } from '@/lib/api/tasas'
 
@@ -85,7 +85,7 @@ function describirCambio(c: { encendidos: string[]; apagados: string[] }): strin
 
 export function Parametros() {
   const { data, isPending, error } = useParametros()
-  const { puede } = useMisRoles()
+  const { puede } = useMisAcciones()
   const guardar = useGuardarParametro()
   const cerrar = useCerrarParametro()
   const eliminar = useEliminarParametro()
@@ -125,7 +125,7 @@ export function Parametros() {
     fuente: string
   }>(null)
 
-  const puedeRRHH = puede('RRHH')
+  const puedeRRHH = puede('NOMINA.EDITAR_PARAMETROS')
 
   // Solo la vigencia viva de cada parámetro; las cerradas quedan detrás, que es
   // donde tienen que estar: sirven para recalcular el pasado, no para leerlas

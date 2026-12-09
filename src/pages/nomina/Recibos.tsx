@@ -20,7 +20,7 @@ import {
 } from '@/lib/api/nomina'
 import type { Periodo, Recibo } from '@/lib/api/nomina'
 import { useFirmas } from '@/lib/api/firmas'
-import { useMisRoles } from '@/lib/api/catalogo'
+import { useMisPermisos } from '@/lib/api/usuarios'
 import { useSesion } from '@/lib/sesion'
 import { armarRecibo, armarRecibos, salariosDelRecibo } from '@/lib/ficha/reciboPdf'
 import { armarInformeDePersonal } from '@/lib/ficha/informePersonalPdf'
@@ -206,8 +206,8 @@ export function Recibos() {
   const { firma } = useFirmaRrhh()
   const { data: firmas } = useFirmas()
   const { nombre } = useSesion()
-  const { puede } = useMisRoles()
-  const puedeRRHH = puede('RRHH')
+  const { puede } = useMisPermisos()
+  const puedeRRHH = puede('NOMINA', 'ESCRITURA')
   const { data: empresa } = useEmpresa()
 
   const periodoId = params.get('periodo') ? Number(params.get('periodo')) : undefined

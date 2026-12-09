@@ -53,12 +53,13 @@ import {
 } from '@/lib/api/nomina'
 import type { Empleado } from '@/lib/api/nomina'
 import { TarjetaFirma } from '@/components/TarjetaFirma'
-import { useMisRoles } from '@/lib/api/catalogo'
+import { useMisAcciones, useMisPermisos, useRoles } from '@/lib/api/usuarios'
+import { resolverPermisosNomina } from '@/lib/permisosNomina'
 import { PapelesDelTrabajador } from './PapelesDelTrabajador'
 import { DatosBancariosPersona } from './DatosBancariosPersona'
 import { CargaFamiliarYSalud } from './CargaFamiliarYSalud'
 import { PrestamosDelTrabajador } from './PrestamosDelTrabajador'
-import { useMisAcciones, useRoles } from '@/lib/api/usuarios'
+import { useMisAcciones, useMisPermisos, useRoles } from '@/lib/api/usuarios'
 import { SelectBuscable } from '@/components/ui/SelectBuscable'
 import { empresaDelPapel, useEmpresa } from '@/lib/api/empresa'
 import { useSesion } from '@/lib/sesion'
@@ -290,7 +291,7 @@ export function FichaTrabajador() {
   const { id } = useParams()
   const { data: eBase, isPending, error } = useEmpleado(id ? Number(id) : undefined)
   const e = eBase ? combinarEmpleadoConExtras(eBase, configBt.extrasPorEmpleado) : eBase
-  const { puede } = useMisRoles()
+  const { puede: puedeModulo } = useMisPermisos()
   const { puede: alcanza } = useMisAcciones()
   const puedeVincular = alcanza('NOMINA.VINCULAR_CUENTA')
 
@@ -432,7 +433,13 @@ export function FichaTrabajador() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [clave])
 
-  const puedeRRHH = puede('RRHH')
+  const {
+    puedeGestionarNomina,
+    puedeEditarEmpleado,
+    puedePonerFotoEmpleado,
+    puedeGuardarFirmaEmpleado,
+  } = resolverPermisosNomina({ puedeModulo, puedeAccion: alcanza })
+  const puedeEntregar = puedeModulo('ASIGNACIONES', 'ESCRITURA') || puedeGestionarNomina
 
   if (isPending) return <Cargando />
   if (error) return <ErrorDeCarga error={error} />
@@ -678,7 +685,7 @@ export function FichaTrabajador() {
           {/* Al lado del estado y no escondido en la ficha: que alguien sea
               eventual cambia si cobra en el ciclo, así que se ve de entrada. */}
           {e.eventual ? <Chip tone="warning">Eventual</Chip> : null}
-          {puedeRRHH && !e.activo ? (
+          {puedeEditarEmpleado && !e.activo ? (
             <Button
               size="sm"
               variant="outline"
@@ -691,7 +698,7 @@ export function FichaTrabajador() {
               Reincorporar
             </Button>
           ) : null}
-          {puedeRRHH ? (
+          {puedeEditarEmpleado ? (
             <Link to={`/app/nomina/personal/${e.id}/editar`}>
               <Button size="sm" variant="outline" icon={<Pencil />}>
                 Editar datos
@@ -749,14 +756,14 @@ export function FichaTrabajador() {
           <EncuadreFoto
             url={foto}
             encuadre={encuadre}
-            editable={puedeRRHH}
+            editable={puedePonerFotoEmpleado}
             guardando={subir.isPending || quitar.isPending}
             onEncuadre={setEncuadre}
             onArchivo={(archivo) => subir.mutate({ empleado_id: e.id, archivo })}
             onQuitar={() => quitar.mutate({ empleado_id: e.id })}
           />
 
-          {puedeRRHH && foto ? (
+          {puedePonerFotoEmpleado && foto ? (
             <div className="mt-4 flex justify-center">
               <Button
                 size="sm"
@@ -834,13 +841,13 @@ export function FichaTrabajador() {
           */}
           <TarjetaFirma
             nombre={`${e.nombres} ${e.apellidos}`}
-            de={{ tipo: 'empleado', id: e.id, puedeEditar: puedeRRHH }}
+            de={{ tipo: 'empleado', id: e.id, puedeEditar: puedeGuardarFirmaEmpleado }}
           />
 
           <TarjetaCarnet
             empleadoId={e.id}
             nombre={`${e.nombres} ${e.apellidos}`}
-            puedeEmitir={puedeRRHH}
+            puedeEmitir={puedeGestionarNomina}
             trabajaAqui={e.fecha_egreso === null}
             fotoParaEmitir={fotoParaEmitir}
             descargar={(cara, codigo) => void exportar(cara, codigo)}
@@ -1090,7 +1097,7 @@ export function FichaTrabajador() {
         lo otro es de su puesto: quien abre una ficha buscando la cédula de
         alguien no debería pasar por los almacenes que tiene a cargo.
       */}
-      <PapelesDelTrabajador empleadoId={e.id} puedeEditar={puedeRRHH} />
+      <PapelesDelTrabajador empleadoId={e.id} puedeEditar={puedeEditarEmpleado} />
 
       {/*
         LA CONDICIÓN DE EVENTUAL, EN SU PROPIA TARJETA.
@@ -1099,7 +1106,7 @@ export function FichaTrabajador() {
         la quincena, y eso no puede cambiarse de refilón mientras se corrige un
         teléfono. Aquí es un gesto deliberado y con su aviso delante.
       */}
-      {puedeRRHH ? (
+      {puedeEditarEmpleado ? (
         <Card className="mt-4">
           <CardHeader
             title="Condición de contratación"
@@ -1127,10 +1134,10 @@ export function FichaTrabajador() {
       {/* Van detrás de los papeles y delante de «de qué responde», por lo
           mismo que dice el comentario de arriba: la carga familiar y la salud
           son de la PERSONA, y lo de más abajo es de su puesto. */}
-      <CargaFamiliarYSalud empleadoId={e.id} puedeEditar={puedeRRHH}
+      <CargaFamiliarYSalud empleadoId={e.id} puedeEditar={puedeEditarEmpleado}
         tieneAlergias={e.tiene_alergias ?? null} detalleAlergias={e.alergias_detalle ?? ''} />
 
-      <PrestamosDelTrabajador empleadoId={e.id} puedeEditar={puedeRRHH} empleado={e} />
+      <PrestamosDelTrabajador empleadoId={e.id} puedeEditar={puedeEditarEmpleado} empleado={e} />
 
       <Card className="mt-4">
         <CardHeader
@@ -1180,7 +1187,7 @@ export function FichaTrabajador() {
           <Card flush key={seccion.clase} className="mt-4">
             <div className="flex flex-wrap items-start justify-between gap-3 px-5 pt-5">
               <CardHeader title={seccion.titulo} subtitle={seccion.subtitulo} />
-              {puede('ALMACEN') || puede('RRHH') ? (
+              {puedeEntregar ? (
                 <Link to={`/app/asignaciones/entregar?empleado=${e.id}`}>
                   <Button size="sm" variant="outline">
                     Entregar
@@ -1268,7 +1275,7 @@ export function FichaTrabajador() {
             title="Incidencias"
             subtitle="Lo que le pasó: enfermedad, lesión en labores, ausencia, conflicto."
           />
-          {puede('RRHH') ? (
+          {puedeEditarEmpleado ? (
             <Button size="sm" variant="outline" onClick={() => setAnotando(true)}>
               Anotar una
             </Button>

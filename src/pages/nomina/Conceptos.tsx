@@ -16,7 +16,7 @@ import {
   useGuardarConceptoNomina,
 } from '@/lib/api/nomina'
 import type { Concepto } from '@/lib/api/nomina'
-import { useMisRoles } from '@/lib/api/catalogo'
+import { useMisPermisos } from '@/lib/api/usuarios'
 import { cn } from '@/lib/cn'
 
 /*
@@ -76,8 +76,8 @@ export function Conceptos() {
   const { data, isPending, error } = useConceptos(false)
   const guardar = useGuardarConceptoNomina()
   const cambiarEstado = useCambiarEstadoConcepto()
-  const { puede } = useMisRoles()
-  const puedeEditar = puede('RRHH')
+  const { puede } = useMisPermisos()
+  const puedeEditar = puede('NOMINA', 'ESCRITURA')
 
   const [edicion, setEdicion] = useState<Edicion | null>(null)
 

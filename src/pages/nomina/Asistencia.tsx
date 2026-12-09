@@ -29,7 +29,7 @@ import type { Empleado, FaltaDelPeriodo, Periodo } from '@/lib/api/nomina'
 import { conceptosDeLeyEn, useParametros } from '@/lib/api/nomina'
 import { VacacionesDelPeriodo } from './VacacionesDelPeriodo'
 import { opcionesDe, useMetodosPago } from '@/lib/api/metodosPago'
-import { useMisRoles } from '@/lib/api/catalogo'
+import { useMisAcciones } from '@/lib/api/usuarios'
 import { comoNumero, dinero, fecha } from '@/lib/formato'
 import { cn } from '@/lib/cn'
 
@@ -387,7 +387,7 @@ export function Asistencia() {
   const monedas = useMonedasUsables()
   const [params, setParams] = useSearchParams()
   const { data: periodos } = usePeriodos()
-  const { puede } = useMisRoles()
+  const { puede } = useMisAcciones()
 
   const periodoId = params.get('periodo') ? Number(params.get('periodo')) : undefined
   const periodo = (periodos ?? []).find((p) => p.id === periodoId)
@@ -444,7 +444,7 @@ export function Asistencia() {
     pagar_en: '',
   })
 
-  const puedeRRHH = puede('RRHH')
+  const puedeRRHH = puede('NOMINA.CARGAR_NOVEDADES')
   const abierto = periodo ? ['BORRADOR', 'CALCULADA'].includes(periodo.estado) : false
 
   /*

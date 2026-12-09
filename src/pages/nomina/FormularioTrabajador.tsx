@@ -24,7 +24,8 @@ import {
   useEmpleados,
   useGuardarEmpleado,
 } from '@/lib/api/nomina'
-import { useMisRoles } from '@/lib/api/catalogo'
+import { useMisAcciones } from '@/lib/api/usuarios'
+import { resolverPermisosNomina } from '@/lib/permisosNomina'
 import { useTabulador } from '@/lib/api/tabulador'
 import { useMetodosPago, opcionesDe } from '@/lib/api/metodosPago'
 import {
@@ -139,7 +140,11 @@ export function FormularioTrabajador() {
   const { data, isPending } = useEmpleados(false)
   const niveles = useTabulador()
   const { data: metodos } = useMetodosPago()
-  const { puede } = useMisRoles()
+  const { puede: puedeAccion, isPending: accionesPendientes } = useMisAcciones()
+  const { puedeEditarEmpleado } = resolverPermisosNomina({
+    puedeModulo: () => false,
+    puedeAccion,
+  })
   const guardar = useGuardarEmpleado()
   const configBt = useConfigBancoTesoro()
   const guardarDatosBancarios = useGuardarDatosBancariosEmpleado()
@@ -223,10 +228,12 @@ export function FormularioTrabajador() {
 
   const cambiar = (c: Partial<Edicion>) => setF((e) => ({ ...e, ...c }))
 
-  if (!puede('RRHH')) {
+  if (accionesPendientes) return <Cargando />
+
+  if (!puedeEditarEmpleado) {
     return (
       <Card>
-        <p className="text-ink/60 text-sm">Las fichas del personal las lleva Recursos Humanos.</p>
+        <p className="text-ink/60 text-sm">No tiene permiso para crear o editar fichas de personal.</p>
       </Card>
     )
   }

@@ -38,7 +38,8 @@ import {
 } from '@/lib/api/nomina'
 import type { ACargoDe, CargasDeEmpleado, Empleado } from '@/lib/api/nomina'
 import { useTabulador } from '@/lib/api/tabulador'
-import { useMisRoles } from '@/lib/api/catalogo'
+import { useMisAcciones, useMisPermisos } from '@/lib/api/usuarios'
+import { resolverPermisosNomina } from '@/lib/permisosNomina'
 import { empresaDelPapel, useEmpresa } from '@/lib/api/empresa'
 import { useSesion } from '@/lib/sesion'
 import { mensajeDe, toast } from '@/lib/avisosFlotantes'
@@ -107,7 +108,8 @@ export function Personal() {
     return c && (c.almacenes > 0 || c.maquinas > 0) ? c : null
   }
   const { nombre } = useSesion()
-  const { puede } = useMisRoles()
+  const { puede: puedeModulo } = useMisPermisos()
+  const { puede: puedeAccion } = useMisAcciones()
   const egresar = useEgresarEmpleado()
   const [armando, setArmando] = useState(false)
   const [preguntandoHuella, setPreguntandoHuella] = useState(false)
@@ -125,18 +127,11 @@ export function Personal() {
   const [saliendo, setSaliendo] = useState<Empleado | null>(null)
   const [egreso, setEgreso] = useState({ fecha: '', motivo: '' })
 
-  const puedeRRHH = puede('RRHH')
-  /*
-    EL DIRECTORIO CON FOTOS, SOLO PARA EL ADMINISTRADOR.
-
-    Se pidió así: una lista con la cara de cada quien es un dato más
-    sensible que la tabla de nombres que ya ve cualquiera con lectura en
-    Nómina, y el sistema no tiene forma de prestar un permiso a una
-    persona puntual sin dárselo también a quien ya es administrador —ver
-    el mismo razonamiento en `eliminar_articulo_duplicado`—, así que el
-    candado real es el rol.
-  */
-  const puedeAdmin = puede('ADMIN')
+  const {
+    puedeDirectorioFotos,
+    puedeEditarEmpleado,
+    puedeDesincorporarEmpleado,
+  } = resolverPermisosNomina({ puedeModulo, puedeAccion })
   const [armandoDirectorio, setArmandoDirectorio] = useState<{
     hechos: number
     total: number
@@ -534,7 +529,7 @@ export function Personal() {
               onClick={() => setReporteAbierto(true)}>
               Descargar datos
             </Button>
-            {puedeAdmin && (
+            {puedeDirectorioFotos && (
               <Button variant="outline" icon={<Images />} disabled={armandoDirectorio !== null || !filtrados.length}
                 onClick={() => void sacarDirectorio(filtrados)}>
                 {armandoDirectorio ? `Cargando fotos… ${armandoDirectorio.hechos}/${armandoDirectorio.total}` : 'Directorio de fotos'}
@@ -554,7 +549,7 @@ export function Personal() {
               }}>
               {generandoCargos ? 'Generando…' : 'Histórico de cargos'}
             </Button>
-            {puedeRRHH && (
+            {puedeEditarEmpleado && (
               <Link to="/app/nomina/personal/nuevo">
                 <Button icon={<Plus />}>Ingresar registro de personal</Button>
               </Link>
@@ -746,7 +741,7 @@ export function Personal() {
             titulo="Sin personal registrado"
             descripcion="Sin trabajadores no se puede calcular una nómina."
             accion={
-              puedeRRHH ? (
+              puedeEditarEmpleado ? (
                 <Link to="/app/nomina/personal/nuevo">
                   <Button icon={<Plus />}>Cargar el primero</Button>
                 </Link>
@@ -902,7 +897,7 @@ export function Personal() {
                             Ficha
                           </Button>
                         </Link>
-                        {puedeRRHH ? (
+                        {puedeEditarEmpleado ? (
                           <Link to={`/app/nomina/personal/${e.id}/editar`}>
                             <Button
                               size="sm"
@@ -915,7 +910,7 @@ export function Personal() {
                         {/* Para quien no está, aquí no va nada: la etiqueta ya
                             está junto a su nombre, y repetirla al final de la
                             fila solo enseñaría lo mismo dos veces. */}
-                        {puedeRRHH && e.activo ? (
+                        {puedeDesincorporarEmpleado && e.activo ? (
                           <Button
                             size="sm"
                             variant="ghost"

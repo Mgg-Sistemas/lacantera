@@ -11,7 +11,7 @@ import { Chip } from '@/components/ui/Chip'
 import { Cargando, ErrorDeCarga, Vacio } from '@/components/ui/Estado'
 import { rpc } from '@/lib/api/rpc'
 import { cargarFoto } from '@/lib/api/nomina'
-import { useMisRoles } from '@/lib/api/catalogo'
+import { useMisPermisos } from '@/lib/api/usuarios'
 import { useEmitirCarnet, fotoParaVerificar } from '@/lib/api/carnets'
 import { fechaHora } from '@/lib/formato'
 
@@ -60,8 +60,8 @@ function useEstadoDeLosCarnets() {
 export function Carnets() {
   const { data, isPending, error, refetch } = useEstadoDeLosCarnets()
   const emitir = useEmitirCarnet()
-  const { puede } = useMisRoles()
-  const puedeEmitir = puede('RRHH') || puede('ADMIN') || puede('GERENTE_GENERAL')
+  const { puede } = useMisPermisos()
+  const puedeEmitir = puede('NOMINA', 'ESCRITURA')
 
   const [yendo, setYendo] = useState<{ hechos: number; total: number; quien: string } | null>(null)
   const [fallos, setFallos] = useState<string[]>([])
