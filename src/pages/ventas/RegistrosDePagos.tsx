@@ -1,8 +1,9 @@
-import { Fragment, useMemo, useState, type ComponentProps } from 'react'
+import { Fragment, useEffect, useMemo, useState, type ComponentProps } from 'react'
 import { useQueryClient } from '@tanstack/react-query'
 import {
   Ban,
   ChevronDown,
+  ChevronLeft,
   ChevronRight,
   Landmark,
   Link2,
@@ -33,6 +34,7 @@ import { usePerfiles } from '@/lib/api/catalogo'
 import { enMayuscula } from '@/lib/texto'
 import { useMiPerfil, useMisAcciones } from '@/lib/api/usuarios'
 import { useMonedasUsables } from '@/lib/api/tasas'
+import { alternarPinEstado, paginarLista, PAGOS_POR_PAGINA } from '@/lib/paginacionPagos'
 import { empresaDelPapel, useEmpresa } from '@/lib/api/empresa'
 import type { ArchivoArmado } from '@/lib/ficha/armado'
 import { armarReportePagos } from '@/lib/ficha/pagosBancariosPdf'
@@ -167,19 +169,23 @@ export function RegistrosDePagos() {
   const [montoDesde, setMontoDesde] = useState('')
   const [montoHasta, setMontoHasta] = useState('')
   const [rango, setRango] = useState<Rango>(SIN_RANGO)
+  const [pagina, setPagina] = useState(1)
   const [abierto, setAbierto] = useState<number | null>(null)
   const [editando, setEditando] = useState<PagoBancario | 'nuevo' | null>(null)
   const [importando, setImportando] = useState(false)
   const [pidiendoReporte, setPidiendoReporte] = useState(false)
   const [reporte, setReporte] = useState<ArchivoArmado | null>(null)
 
-  const filtrados = useMemo(() => {
+  useEffect(() => {
+    setPagina(1)
+  }, [busca, estado, moneda, montoDesde, montoHasta, rango])
+
+  const baseSinEstado = useMemo(() => {
     const aguja = enMayuscula(busca.trim())
     const desde = montoDesde.trim() ? leerMonto(montoDesde) : null
     const hasta = montoHasta.trim() ? leerMonto(montoHasta) : null
     return (data ?? []).filter((p) => {
-      if (estado && p.estado !== estado) return false
-      if (!estado && p.estado === 'ANULADO') return false
+      if (p.estado === 'ANULADO') return false
       if (moneda && p.moneda !== moneda) return false
       if (rango.desde && p.fecha < rango.desde) return false
       if (rango.hasta && p.fecha > rango.hasta) return false
@@ -190,9 +196,36 @@ export function RegistrosDePagos() {
         enMayuscula(x ?? '').includes(aguja),
       )
     })
-  }, [data, busca, estado, moneda, rango, montoDesde, montoHasta, observacionDe])
+  }, [data, busca, moneda, rango, montoDesde, montoHasta, observacionDe])
 
-  const cuenta = (e: EstadoPago) => filtrados.filter((p) => p.estado === e).length
+  const filtrados = useMemo(() => {
+    if (!estado) return baseSinEstado
+    if (estado === 'ANULADO') {
+      const aguja = enMayuscula(busca.trim())
+      const desde = montoDesde.trim() ? leerMonto(montoDesde) : null
+      const hasta = montoHasta.trim() ? leerMonto(montoHasta) : null
+      return (data ?? []).filter((p) => {
+        if (p.estado !== 'ANULADO') return false
+        if (moneda && p.moneda !== moneda) return false
+        if (rango.desde && p.fecha < rango.desde) return false
+        if (rango.hasta && p.fecha > rango.hasta) return false
+        if (desde != null && Number(p.monto) < desde) return false
+        if (hasta != null && Number(p.monto) > hasta) return false
+        if (!aguja) return true
+        return [p.referencia, p.descripcion, p.numeros, p.clientes, observacionDe.get(p.id)?.observacion].some((x) =>
+          enMayuscula(x ?? '').includes(aguja),
+        )
+      })
+    }
+    return baseSinEstado.filter((p) => p.estado === estado)
+  }, [baseSinEstado, data, estado, busca, moneda, rango, montoDesde, montoHasta, observacionDe])
+
+  const paginacion = useMemo(
+    () => paginarLista(filtrados, pagina, PAGOS_POR_PAGINA),
+    [filtrados, pagina],
+  )
+
+  const cuenta = (e: EstadoPago) => baseSinEstado.filter((p) => p.estado === e).length
   const monedasEnLista = Array.from(new Set((data ?? []).map((p) => p.moneda)))
 
   return (
@@ -305,14 +338,46 @@ export function RegistrosDePagos() {
         </Card>
       ) : null}
 
-      {data && filtrados.length > 0 ? (
+      {data && baseSinEstado.length > 0 ? (
         <div className="mb-3 flex flex-wrap gap-2 text-sm">
-          <Chip>{filtrados.length} pagos</Chip>
+          <button
+            type="button"
+            onClick={() => setEstado('')}
+            aria-pressed={estado === ''}
+            className="cursor-pointer rounded-full transition-transform active:scale-95 focus:outline-none"
+          >
+            <Chip
+              className={
+                estado === ''
+                  ? 'ring-2 ring-amber-500/80 ring-offset-1 ring-offset-transparent font-semibold'
+                  : 'opacity-75 hover:opacity-100'
+              }
+            >
+              {baseSinEstado.length} pagos
+            </Chip>
+          </button>
           {(['CUADRA', 'MINIMA', 'DIFERENCIA', 'SIN_NOTAS'] as EstadoPago[]).map((e) =>
             cuenta(e) > 0 ? (
-              <Chip key={e} tone={ESTADOS[e].tono}>
-                {cuenta(e)} {ESTADOS[e].etiqueta.toLowerCase()}
-              </Chip>
+              <button
+                key={e}
+                type="button"
+                onClick={() => setEstado((actual) => alternarPinEstado(actual, e))}
+                aria-pressed={estado === e}
+                className="cursor-pointer rounded-full transition-transform active:scale-95 focus:outline-none"
+              >
+                <Chip
+                  tone={ESTADOS[e].tono}
+                  className={
+                    estado === e
+                      ? 'ring-2 ring-amber-500/80 ring-offset-1 ring-offset-transparent font-semibold'
+                      : estado !== ''
+                        ? 'opacity-65 hover:opacity-100'
+                        : 'hover:opacity-90'
+                  }
+                >
+                  {cuenta(e)} {ESTADOS[e].etiqueta.toLowerCase()}
+                </Chip>
+              </button>
             ) : null,
           )}
         </div>
@@ -347,7 +412,7 @@ export function RegistrosDePagos() {
                 </tr>
               </thead>
               <tbody>
-                {filtrados.map((p) => {
+                {paginacion.items.map((p) => {
                   const esteAbierto = abierto === p.id
                   return (
                     <Fragment key={p.id}>
@@ -423,6 +488,36 @@ export function RegistrosDePagos() {
                 })}
               </tbody>
             </table>
+          </div>
+          <div className="border-hairline flex flex-wrap items-center justify-between gap-3 border-t px-4 py-3 text-xs sm:px-5">
+            <span className="text-ink/60 tabular">
+              Mostrando {paginacion.desdeItem}–{paginacion.hastaItem} de {paginacion.totalItems} pagos
+            </span>
+            {paginacion.totalPaginas > 1 ? (
+              <div className="flex items-center gap-2">
+                <Button
+                  size="sm"
+                  variant="outline"
+                  icon={<ChevronLeft />}
+                  disabled={paginacion.paginaActual <= 1}
+                  onClick={() => setPagina((p) => Math.max(1, p - 1))}
+                >
+                  Anterior
+                </Button>
+                <span className="text-ink/75 tabular px-1.5 font-medium">
+                  Página {paginacion.paginaActual} de {paginacion.totalPaginas}
+                </span>
+                <Button
+                  size="sm"
+                  variant="outline"
+                  disabled={paginacion.paginaActual >= paginacion.totalPaginas}
+                  onClick={() => setPagina((p) => Math.min(paginacion.totalPaginas, p + 1))}
+                >
+                  Siguiente
+                  <ChevronRight className="ml-1 size-4" />
+                </Button>
+              </div>
+            ) : null}
           </div>
         </Card>
       ) : null}
