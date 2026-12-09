@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from 'react'
 import { Camera, Trash2, ZoomIn } from 'lucide-react'
 import { Button } from '@/components/ui/Button'
 import { ErrorDeCarga } from '@/components/ui/Estado'
-import { recorteCss, type Encuadre } from '@/lib/ficha/encuadre'
+import { recorte, recorteCss, type Encuadre } from '@/lib/ficha/encuadre'
 import { cn } from '@/lib/cn'
 
 /** Lo que mide el previo en pantalla. Guarda la proporción del carnet, 24 × 27 mm. */
@@ -44,26 +44,14 @@ export function EncuadreFoto({
   const [error, setError] = useState<string | null>(null)
   const [arrastrando, setArrastrando] = useState(false)
 
-  // Hace falta el tamaño real de la foto para saber cuánto sobra y, con eso,
-  // cuánto se mueve el punto de interés por cada píxel arrastrado.
+  // Reinicia la medida al cambiar la foto para que el nuevo `onLoad` la recalcule.
   useEffect(() => {
-    if (!url) {
-      setMedida(null)
-      return
-    }
-
-    const img = new Image()
-    img.onload = () => setMedida({ w: img.naturalWidth, h: img.naturalHeight })
-    img.src = url
+    setMedida(null)
+    setError(null)
   }, [url])
 
-  const estilo =
-    url && medida
-      ? {
-          backgroundImage: `url(${JSON.stringify(url)})`,
-          ...recorteCss(medida.w, medida.h, PREVIO_ANCHO, PREVIO_ALTO, encuadre),
-        }
-      : undefined
+  const marco =
+    url && medida ? recorte(medida.w, medida.h, PREVIO_ANCHO, PREVIO_ALTO, encuadre) : null
 
   function elegir(archivo: File | undefined) {
     setError(null)
@@ -131,19 +119,51 @@ export function EncuadreFoto({
     <div className="flex flex-col items-center gap-3">
       <div
         onPointerDown={iniciarArrastre}
-        style={{ width: PREVIO_ANCHO, height: PREVIO_ALTO, ...estilo }}
+        style={{ width: PREVIO_ANCHO, height: PREVIO_ALTO }}
         className={cn(
-          'rounded-card border-hairline relative overflow-hidden border bg-[#e2d9d2] bg-no-repeat',
+          'rounded-card border-hairline relative overflow-hidden border bg-[#e2d9d2]',
           editable && url && 'cursor-grab touch-none',
           arrastrando && 'cursor-grabbing',
         )}
       >
-        {!url ? (
+        {url ? (
+          <img
+            src={url}
+            alt="Foto del trabajador"
+            draggable={false}
+            onLoad={(ev) => {
+              const { naturalWidth, naturalHeight } = ev.currentTarget
+              if (naturalWidth > 0 && naturalHeight > 0) {
+                setMedida({ w: naturalWidth, h: naturalHeight })
+              }
+            }}
+            onError={() => {
+              setMedida(null)
+              setError('No se pudo mostrar la foto en este navegador.')
+            }}
+            style={
+              marco
+                ? {
+                    position: 'absolute',
+                    left: marco.dx,
+                    top: marco.dy,
+                    width: marco.ancho,
+                    height: marco.alto,
+                    maxWidth: 'none',
+                  }
+                : undefined
+            }
+            className={cn(
+              'pointer-events-none select-none',
+              !marco && 'h-full w-full object-cover',
+            )}
+          />
+        ) : (
           <div className="text-ink/40 absolute inset-0 grid place-items-center gap-1 text-center">
             <Camera className="mx-auto size-7 opacity-50" />
             <span className="text-xs">Sin foto</span>
           </div>
-        ) : null}
+        )}
 
         {/* La guía de la cara: en un carnet los ojos van más o menos a un tercio
             de arriba. Sin una referencia, cada ficha queda encuadrada distinto. */}

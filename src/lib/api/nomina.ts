@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { supabase } from '@/lib/supabase'
+import { blobADataUrl, decodificarImagen, normalizarBlobImagen } from '@/lib/fotoEmpleado'
 import { desenvolver, rpc } from './rpc'
 import type { PersonaDelInforme } from '@/lib/ficha/informePersonalPdf'
 
@@ -1632,20 +1633,33 @@ export function useFoto(path: string | null | undefined) {
     }
 
     let vigente = true
-    let objeto: string | null = null
 
-    void supabase.storage
-      .from(BUCKET_FOTOS)
-      .download(path)
-      .then(({ data }) => {
-        if (!vigente || !data) return
-        objeto = URL.createObjectURL(data)
-        setUrl(objeto)
-      })
+    const resolver = async () => {
+      try {
+        const { data } = await supabase.storage.from(BUCKET_FOTOS).download(path)
+        if (data) {
+          const dataUrl = await blobADataUrl(normalizarBlobImagen(data, path))
+          if (vigente) setUrl(dataUrl)
+          return
+        }
+      } catch {
+        // Reintenta con URL firmada si download o FileReader falla
+      }
+
+      try {
+        const { data } = await supabase.storage
+          .from(BUCKET_FOTOS)
+          .createSignedUrl(path, VIGENCIA_ENLACE)
+        if (vigente && data?.signedUrl) setUrl(data.signedUrl)
+      } catch {
+        // Sin foto disponible
+      }
+    }
+
+    void resolver()
 
     return () => {
       vigente = false
-      if (objeto) URL.revokeObjectURL(objeto)
     }
   }, [path])
 
@@ -2246,21 +2260,28 @@ export function useRegistrarIncidencia() {
 export async function cargarFoto(path: string | null | undefined): Promise<HTMLImageElement | null> {
   if (!path) return null
 
-  const { data } = await supabase.storage.from(BUCKET_FOTOS).download(path)
-  if (!data) return null
-
-  const objeto = URL.createObjectURL(data)
   try {
-    const img = new Image()
-    img.src = objeto
-    await img.decode()
-    return img
+    const { data } = await supabase.storage.from(BUCKET_FOTOS).download(path)
+    if (data) {
+      const dataUrl = await blobADataUrl(normalizarBlobImagen(data, path))
+      const img = await decodificarImagen(dataUrl)
+      if (img) return img
+    }
+  } catch {
+    // Reintenta con URL firmada si download falla
+  }
+
+  try {
+    const { data } = await supabase.storage
+      .from(BUCKET_FOTOS)
+      .createSignedUrl(path, VIGENCIA_ENLACE)
+    if (data?.signedUrl) {
+      return await decodificarImagen(data.signedUrl, 'anonymous')
+    }
   } catch {
     // Una foto que el navegador no sabe leer no puede impedir que salga el
     // carnet: sale sin ella, y la página de verificación lo dice.
-    return null
-  } finally {
-    // La imagen ya está decodificada en memoria; la URL puede irse.
-    URL.revokeObjectURL(objeto)
   }
+
+  return null
 }
