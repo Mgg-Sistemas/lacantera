@@ -821,7 +821,7 @@ export function FichaTrabajador() {
               </dl>
               {s.titulo === 'Datos bancarios' && (
                 <div className="mt-4">
-                  <DatosBancariosPersona key={e.id} personalId={e.id} canWrite={puedeRRHH} />
+                  <DatosBancariosPersona key={e.id} personalId={e.id} canWrite={puedeEditarEmpleado} />
                 </div>
               )}
             </Card>

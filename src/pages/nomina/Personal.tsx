@@ -129,6 +129,7 @@ export function Personal() {
 
   const {
     puedeDirectorioFotos,
+    puedeGestionarNomina,
     puedeEditarEmpleado,
     puedeDesincorporarEmpleado,
   } = resolverPermisosNomina({ puedeModulo, puedeAccion })
@@ -1029,7 +1030,7 @@ export function Personal() {
       />
 
       {reporteAbierto && <ReporteDinamicoPersonal personal={filtrados} total={data?.length ?? 0}
-        cargas={cargaDe} empresa={empresaDelPapel(empresa).razonSocial} puedeRRHH={puedeRRHH}
+        cargas={cargaDe} empresa={empresaDelPapel(empresa).razonSocial} puedeRRHH={puedeGestionarNomina}
         cerrar={() => setReporteAbierto(false)} abrirCarga={() => {
           setReporteAbierto(false)
           setCargaAbierta(true)
