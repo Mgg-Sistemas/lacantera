@@ -442,6 +442,7 @@ export interface Orden {
   } | null
   renglones: RenglonOrden[]
   instrucciones: InstruccionPago[]
+  papeles?: Array<{ id: number; tipo: string }>
   // Retenciones Compras (G.O. 43.484 y Parámetros)
   retencion_momento?: 'antes_de_pagar' | 'despues_de_pagar' | null
   retencion_iva_pct?: number | null
@@ -513,7 +514,8 @@ export function useComprasDirectas() {
               proveedor:proveedores(id, nombre, rif, metodo_pago_preferido),
               solicitud:solicitudes_pedido!inner(destino, destino_almacen_id, directa, historico_en),
               renglones:orden_renglones(*),
-              instrucciones:instrucciones_pago(*)
+              instrucciones:instrucciones_pago(*),
+              papeles:compras_papeles(id, tipo)
             `,
           )
           .eq('solicitud.directa', true)

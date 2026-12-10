@@ -1,6 +1,6 @@
 import { useMemo, useState } from 'react'
 import { Link } from 'react-router'
-import { ShoppingBag, Truck } from 'lucide-react'
+import { FileUp, Paperclip, ShoppingBag, Truck } from 'lucide-react'
 import { PageHeader } from '@/components/PageHeader'
 import { Pestanas } from '@/components/Pestanas'
 import { PESTANAS_COMPRA_DIRECTA } from '@/components/pestanasDeModulos'
@@ -12,6 +12,7 @@ import { Card } from '@/components/ui/Card'
 import { Chip } from '@/components/ui/Chip'
 import { Select } from '@/components/ui/Select'
 import { Cargando, ErrorDeCarga, Vacio } from '@/components/ui/Estado'
+import { ModalFacturaCompraDirecta } from './ModalFacturaCompraDirecta'
 import { ModalRecepcion } from './ModalRecepcion'
 import { useComprasDirectas } from '@/lib/api/compras'
 import { useMisPermisos } from '@/lib/api/usuarios'
@@ -109,8 +110,11 @@ export function HistorialDirectas() {
     el permiso no es de quien mira las compras, es de quien responde del almacén.
   */
   const [recibiendo, setRecibiendo] = useState<Orden | null>(null)
+  const [ordenFactura, setOrdenFactura] = useState<Orden | null>(null)
   const { puede } = useMisPermisos()
   const puedeRecibir = puede('INVENTARIO', 'ESCRITURA')
+  const puedeCargarFactura = puede('COMPRAS') || puede('ALMACEN')
+  const puedeQuitarFactura = puede('COMPRAS')
 
   /*
     El filtro se aplica aquí y no en la consulta a propósito: son 45 órdenes y
@@ -194,12 +198,14 @@ export function HistorialDirectas() {
                     <th className="px-3 py-3 font-medium">Estatus</th>
                     <th className="px-3 py-3 text-right font-medium">Total</th>
                     <th className="px-3 py-3 font-medium">Material</th>
+                    <th className="px-3 py-3 font-medium">Factura</th>
                     <th className="px-5 py-3 text-right font-medium" />
                   </tr>
                 </thead>
                 <tbody>
                   {filtradas.map((o) => {
                     const e = ESTADOS[o.estado] ?? { texto: o.estado, tono: 'neutral' as const }
+                    const tieneFactura = (o.papeles ?? []).some((p) => p.tipo === 'FACTURA')
                     return (
                       <tr key={o.id} className="border-hairline border-b last:border-0">
                         <td className="px-5 py-3">
@@ -244,19 +250,36 @@ export function HistorialDirectas() {
                             })()
                           )}
                         </td>
+                        <td className="px-3 py-3 text-xs whitespace-nowrap">
+                          <Chip tone={tieneFactura ? 'success' : 'neutral'}>
+                            {tieneFactura ? 'Cargada' : 'Pendiente'}
+                          </Chip>
+                        </td>
                         <td className="px-5 py-3 text-right">
-                          {/* Solo donde tiene sentido: una recibida no se
-                              recibe otra vez, y una cancelada tampoco. */}
-                          {puedeRecibir && !o.recibida_en && PENDIENTES.has(o.estado) ? (
-                            <Button
-                              size="sm"
-                              variant="ghost"
-                              icon={<Truck />}
-                              onClick={() => setRecibiendo(o)}
-                            >
-                              Recibir
-                            </Button>
-                          ) : null}
+                          <div className="inline-flex items-center justify-end gap-1.5">
+                            {tieneFactura || puedeCargarFactura ? (
+                              <Button
+                                size="sm"
+                                variant={tieneFactura ? 'ghost' : 'outline'}
+                                icon={tieneFactura ? <Paperclip /> : <FileUp />}
+                                onClick={() => setOrdenFactura(o)}
+                              >
+                                {tieneFactura ? 'Factura' : 'Subir factura'}
+                              </Button>
+                            ) : null}
+                            {/* Solo donde tiene sentido: una recibida no se
+                                recibe otra vez, y una cancelada tampoco. */}
+                            {puedeRecibir && !o.recibida_en && PENDIENTES.has(o.estado) ? (
+                              <Button
+                                size="sm"
+                                variant="ghost"
+                                icon={<Truck />}
+                                onClick={() => setRecibiendo(o)}
+                              >
+                                Recibir
+                              </Button>
+                            ) : null}
+                          </div>
                         </td>
                       </tr>
                     )
@@ -270,6 +293,16 @@ export function HistorialDirectas() {
 
       {recibiendo ? (
         <ModalRecepcion abierto onCerrar={() => setRecibiendo(null)} orden={recibiendo} />
+      ) : null}
+
+      {ordenFactura ? (
+        <ModalFacturaCompraDirecta
+          abierto
+          onCerrar={() => setOrdenFactura(null)}
+          orden={ordenFactura}
+          puedeCargar={puedeCargarFactura}
+          puedeQuitar={puedeQuitarFactura}
+        />
       ) : null}
 
       {data && filtradas.length === 0 ? (
