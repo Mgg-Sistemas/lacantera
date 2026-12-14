@@ -1,4 +1,5 @@
 import { Fragment, useEffect, useMemo, useState, type ComponentProps } from 'react'
+import { Link } from 'react-router'
 import { useQueryClient } from '@tanstack/react-query'
 import {
   Ban,
@@ -903,10 +904,17 @@ function DetalleDelPago({
               <div key={n.enlace_id} className="border-hairline flex flex-wrap items-center gap-3 px-3 py-2.5">
                 <div className="min-w-[180px] flex-1">
                   <p className="text-ink/85 font-medium">
-                    {n.numero} <span className="text-ink/45 font-normal">· {fecha(n.fecha)}</span>
+                    <Link
+                      to="/app/facturacion/notas"
+                      className="hover:text-tierra-600 dark:hover:text-tierra-300 hover:underline"
+                    >
+                      {n.numero}
+                    </Link>{' '}
+                    <span className="text-ink/45 font-normal">· {fecha(n.fecha)}</span>
                   </p>
                   <p className="text-ink/55 text-xs">
                     {n.cliente ?? 'Sin cliente'} · total {dinero(n.moneda, n.total)}
+                    {n.moneda === 'VES' && n.total_usd ? ` (${dinero('USD', n.total_usd)})` : ''}
                     {n.otros_pagos > 0 ? ` · también en ${n.otros_pagos} pago(s) más` : ''}
                   </p>
                   {cubiertasDeMas.some((c) => c.nota_id === n.nota_id) ? (

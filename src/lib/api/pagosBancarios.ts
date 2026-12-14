@@ -139,13 +139,17 @@ export function useNotasCandidatas(pagoId: number | null, texto: string) {
   })
 }
 
+function invalidarConciliacionYNotas(qc: ReturnType<typeof useQueryClient>) {
+  void qc.invalidateQueries({ queryKey: CLAVE })
+  void qc.invalidateQueries({ queryKey: ['ventas'] })
+  void qc.invalidateQueries({ queryKey: ['cobranza'] })
+}
+
 function useAccionPagos<A, R = unknown>(fn: (args: A) => Promise<R>) {
   const qc = useQueryClient()
   return useMutation({
     mutationFn: fn,
-    onSuccess: () => {
-      void qc.invalidateQueries({ queryKey: CLAVE })
-    },
+    onSuccess: () => invalidarConciliacionYNotas(qc),
   })
 }
 
@@ -306,8 +310,9 @@ export function useSubirComprobantes() {
   const qc = useQueryClient()
   return useMutation({
     mutationFn: (a: { pagoId: number; archivos: File[] }) => subirComprobantes(a.pagoId, a.archivos),
-    // Aunque falle a medias, los que sí entraron tienen que verse.
-    onSettled: () => void qc.invalidateQueries({ queryKey: [...CLAVE, 'comprobantes'] }),
+    // Aunque falle a medias, los que sí entraron tienen que verse y recalcular
+    // la tasa de conversión de las notas asociadas.
+    onSettled: () => invalidarConciliacionYNotas(qc),
   })
 }
 
@@ -316,7 +321,7 @@ export function useQuitarComprobante() {
   return useMutation({
     mutationFn: (q: { id: number; motivo: string }) =>
       rpc<void>('quitar_comprobante_pago', { p_id: q.id, p_motivo: q.motivo }),
-    onSuccess: () => void qc.invalidateQueries({ queryKey: [...CLAVE, 'comprobantes'] }),
+    onSuccess: () => invalidarConciliacionYNotas(qc),
   })
 }
 
