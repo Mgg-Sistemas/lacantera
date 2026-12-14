@@ -23,6 +23,7 @@ import { toast } from '@/shared/ui/Toast';
 import { EmptyState } from '@/shared/ui/EmptyState';
 import { Modal, ConfirmDialog } from '@/shared/ui/Modal';
 import { CompartirWhatsapp } from '@/shared/ui/CompartirWhatsapp';
+import { previewArchivo } from '@/shared/lib/reportePreview';
 import { SearchSelect, SearchCreateSelect, type SearchOption } from '@/shared/ui/SearchSelect';
 import { ExportarDocumentosModal } from './ExportarDocumentosModal';
 import { RenovarDocumentoModal } from './RenovarDocumentoModal';
@@ -158,6 +159,7 @@ const OPCIONES_TIPO_DOC: SearchOption[] = [
   { value: 'rif_socio', label: 'RIF Personal de Socio (SENIAT)', hint: 'SENIAT', group: 'Socios y Representantes', groupIcon: '👥' },
   { value: 'cedula', label: 'Cédula de Identidad Representante Legal', hint: 'Identificación', group: 'Socios y Representantes', groupIcon: '👥' },
   // Tributario y Municipal
+  { value: 'dpp', label: 'DPP · Declaración para la Protección de las Pensiones', hint: 'Declaración', group: 'Tributario y Municipal', groupIcon: '🏛️', keywords: ['dpp', 'declaracion', 'proteccion', 'pensiones'] },
   { value: 'islr', label: 'ISLR · Impuesto Sobre la Renta (Declaración / Pago)', hint: 'SENIAT', group: 'Tributario y Municipal', groupIcon: '🏛️', keywords: ['islr', 'impuesto sobre la renta', 'renta', 'dpj', 'ari', 'forma 99026'] },
   { value: 'iva', label: 'IVA · Impuesto al Valor Agregado (Declaración / Libro)', hint: 'SENIAT', group: 'Tributario y Municipal', groupIcon: '🏛️', keywords: ['iva', 'impuesto al valor agregado', 'valor agregado', 'forma 30', 'libro'] },
   { value: 'igtf', label: 'IGTF · Grandes Transacciones Financieras', hint: 'SENIAT', group: 'Tributario y Municipal', groupIcon: '🏛️', keywords: ['igtf', 'grandes transacciones', 'financieras'] },
@@ -717,7 +719,8 @@ export function DocumentosTab({
         toast('No se pudo generar enlace de visualización.', 'info');
         return;
       }
-      window.open(url, '_blank', 'noopener,noreferrer');
+      const nombre = d.nombre && /\.[a-z0-9]{2,5}$/i.test(d.nombre) ? d.nombre : (d.path.split('/').pop() || d.nombre || 'Documento.pdf');
+      previewArchivo(url, nombre);
     } catch (e) {
       toast(e instanceof Error ? e.message : 'No se pudo abrir el archivo.', 'error');
     }
