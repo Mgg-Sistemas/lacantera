@@ -3,6 +3,7 @@ import type { ArchivoArmado } from '@/lib/ficha/armado'
 import {
   FILA_ALTERNA,
   GRIS,
+  HAIRLINE,
   MARCA,
   ROTULO,
   TINTA,
@@ -396,6 +397,13 @@ export async function armarInventarioExportadoPdf(d: {
 
 /* ──────────────────────────────────────── reporte dinámico general */
 
+export interface FichaPdfInventario {
+  titulo: string
+  subtitulo: string
+  badge: string
+  metricas: Array<{ etiqueta: string; valor: string; sub?: string }>
+}
+
 export async function armarReporteDinamicoInventarioPdf(d: {
   titulo: string
   alcanceLabel: string
@@ -405,6 +413,8 @@ export async function armarReporteDinamicoInventarioPdf(d: {
   columnas: Array<{ titulo: string; ancho: number; alDerecha?: boolean }>
   filas: string[][]
   totales?: string[]
+  formatoPresentacion?: 'tabla' | 'fichas'
+  fichas?: FichaPdfInventario[]
   apaisado?: boolean
   empresa: EmpresaPapel
   emitidoPor: string
@@ -468,6 +478,76 @@ export async function armarReporteDinamicoInventarioPdf(d: {
   const ALTO_RENGLON = 3.2
   let fila = y
 
+  if (d.formatoPresentacion === 'fichas' && d.fichas && d.fichas.length > 0) {
+    const gap = 4
+    const cardW = (util - gap) / 2
+    const cardH = 34
+    let colIdx = 0
+
+    for (const ficha of d.fichas) {
+      if (colIdx === 0 && fila + cardH > abajo) {
+        doc.addPage()
+        fila = arriba
+      }
+      const cx = bordes.izq + colIdx * (cardW + gap)
+      const cy = fila
+
+      doc.setFillColor('#FFFFFF').setDrawColor(HAIRLINE).setLineWidth(0.35)
+      doc.roundedRect(cx, cy, cardW, cardH, 1.8, 1.8, 'FD')
+      // Barra lateral Tierra
+      doc.setFillColor(MARCA)
+      doc.rect(cx, cy + 1.5, 1.4, cardH - 3, 'F')
+
+      // Badge derecha
+      doc.setFont('helvetica', 'bold').setFontSize(6.8)
+      const bw = Math.min(cardW * 0.36, doc.getTextWidth(ficha.badge) + 5)
+      doc.setFillColor(FILA_ALTERNA)
+      doc.roundedRect(cx + cardW - bw - 3, cy + 2.5, bw, 5, 1, 1, 'F')
+      doc.setTextColor(MARCA)
+      doc.text(encajar(doc, ficha.badge, bw - 2, 6.8, 'bold').lineas[0] ?? '', cx + cardW - bw / 2 - 3, cy + 6, {
+        align: 'center',
+      })
+
+      // Título y subtítulo
+      const maxTitW = cardW - bw - 10
+      const titEnc = encajar(doc, ficha.titulo, Math.max(20, maxTitW), 8.6, 'bold')
+      doc.setFont('helvetica', 'bold').setFontSize(titEnc.talla).setTextColor(TINTA)
+      doc.text(titEnc.lineas[0] ?? ficha.titulo, cx + 4, cy + 6.5)
+
+      const subEnc = encajar(doc, ficha.subtitulo, cardW - 8, 6.6, 'normal')
+      doc.setFont('helvetica', 'normal').setFontSize(subEnc.talla).setTextColor(GRIS)
+      doc.text(subEnc.lineas[0] ?? '', cx + 4, cy + 11.2)
+
+      doc.setDrawColor(HAIRLINE).setLineWidth(0.2)
+      doc.line(cx + 3.5, cy + 13.5, cx + cardW - 3.5, cy + 13.5)
+
+      const metricas = ficha.metricas.slice(0, 4)
+      const mCols = Math.min(2, Math.max(1, metricas.length))
+      const mW = (cardW - 8) / mCols
+      metricas.forEach((m, mi) => {
+        const mx = cx + 4 + (mi % mCols) * mW
+        const my = cy + 18 + Math.floor(mi / mCols) * 8.5
+        doc.setFont('helvetica', 'bold').setFontSize(5.5).setTextColor(GRIS)
+        doc.text(m.etiqueta, mx, my)
+        const vEnc = encajar(doc, m.valor, mW - 3, 7.6, 'bold')
+        doc.setFont('helvetica', 'bold').setFontSize(vEnc.talla).setTextColor(ROTULO)
+        doc.text(vEnc.lineas[0] ?? m.valor, mx, my + 3.4)
+        if (m.sub) {
+          const sEnc = encajar(doc, m.sub, mW - 3, 5.4, 'normal')
+          doc.setFont('helvetica', 'normal').setFontSize(5.4).setTextColor(GRIS)
+          doc.text(sEnc.lineas[0] ?? m.sub, mx, my + 6.2)
+        }
+      })
+
+      if (colIdx === 1) {
+        colIdx = 0
+        fila += cardH + gap
+      } else {
+        colIdx = 1
+      }
+    }
+  } else {
+
   const medir = (textos: string[], base: number, estilo: 'bold' | 'normal'): Celda[] =>
     cols.map((_, j) => encajar(doc, textos[j] ?? '', Math.max(4, anchos[j] - 3), base, estilo))
   const altoDe = (celdas: Celda[]) =>
@@ -528,6 +608,7 @@ export async function armarReporteDinamicoInventarioPdf(d: {
     doc.rect(bordes.izq, fila, util, alto, 'F')
     doc.setTextColor(TINTA)
     pintar(celdas, alto, 'bold')
+  }
   }
 
   pieDePagina(

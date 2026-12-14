@@ -259,7 +259,7 @@ const ms = (iso: string): number => {
 }
 
 function esEventoDeTrabajo(e: Movimiento): boolean {
-  return e.tabla !== 'acceso' && e.operacion !== 'DESCONEXION'
+  return e.tabla !== 'acceso' && e.operacion !== 'ACCESO' && e.operacion !== 'DESCONEXION'
 }
 
 function resumirActividadDeSesion(
@@ -623,7 +623,7 @@ export function construirAnaliticaAuditoria(
     }
 
     const bucket = asegurarBucket(m.ocurrido_en)
-    if (m.operacion === 'ACCESO' && m.tabla === 'acceso') {
+    if (m.operacion === 'ACCESO') {
       accesos++
       u.accesos++
       bucket.accesos++

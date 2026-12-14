@@ -114,6 +114,7 @@ export const CAMPOS_REPORTE_COMBUSTIBLE: CampoColumnaCombustible[] = [
   { clave: 'horometro_fin', etiqueta: 'Horóm. Final', anchoPdf: 14, anchoExcel: 14, alineacion: 'right', formato: 'numero' },
   { clave: 'tasa_promedio', etiqueta: 'Tasa Prom. ($/L)', anchoPdf: 15, anchoExcel: 14, alineacion: 'right', formato: 'moneda' },
   { clave: 'ubicacion', etiqueta: 'Destino', anchoPdf: 20, anchoExcel: 20, alineacion: 'left', formato: 'texto' },
+  { clave: 'mes', etiqueta: 'Mes', anchoPdf: 15, anchoExcel: 14, alineacion: 'center', formato: 'texto' },
   { clave: 'fecha', etiqueta: 'Fecha', anchoPdf: 13, anchoExcel: 13, alineacion: 'center', formato: 'texto' },
   { clave: 'hora', etiqueta: 'Hora', anchoPdf: 11, anchoExcel: 11, alineacion: 'center', formato: 'texto' },
   { clave: 'autorizado', etiqueta: 'Autorizado Por', anchoPdf: 18, anchoExcel: 20, alineacion: 'left', formato: 'texto' },
@@ -133,9 +134,10 @@ export const CAMPOS_POR_DEFECTO_POR_MODO: Record<ModoAgrupacionCombustible, stri
 
 /** En un resumen agrupado, la hora, el autorizado o la observación de un solo surtido no significan nada. */
 export function esColumnaAplicableModoCombustible(col: string, modo: ModoAgrupacionCombustible): boolean {
-  if (modo === 'detallado') return true
+  if (modo === 'detallado') return col !== 'mes'
   if (col === 'hora' || col === 'autorizado' || col === 'observacion') return false
-  if (col === 'fecha') return modo === 'dia' || modo === 'mes'
+  if (col === 'mes') return modo === 'mes'
+  if (col === 'fecha') return modo === 'dia'
   if (col === 'horometro_ini' || col === 'horometro_fin' || col === 'equipo') return modo === 'equipo'
   return true
 }
@@ -454,4 +456,212 @@ export function procesarFilasReporte(
   else filas.sort((a, b) => b.litros - a.litros)
 
   return { filas, resumen: resumen(filas.length) }
+}
+
+/* ───────────── Fichas Ejecutivas y WhatsApp (paridad Golden Touch) ───────────── */
+
+export interface MetricaFichaCombustible {
+  clave: string
+  etiqueta: string
+  valor: string
+  sub?: string
+}
+
+const fmtNumVe = (v: number, dec = 2) => v.toLocaleString('es-VE', { minimumFractionDigits: 0, maximumFractionDigits: dec })
+const fmtUsdVe = (v: number) => `$ ${v.toLocaleString('es-VE', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`
+
+/** Métricas dinámicas visibles para cada Ficha Ejecutiva según columnas seleccionadas (máximo 4). */
+export function obtenerMetricasFicha(
+  f: FilaReporteCombustible,
+  columnasClaves: string[],
+  conUsd = true,
+): MetricaFichaCombustible[] {
+  const metricas: MetricaFichaCombustible[] = []
+  const tanqueCorto = f.tanque ? f.tanque.split('(')[0].trim() : 'Tanque'
+
+  for (const c of columnasClaves) {
+    if (!conUsd && (c === 'usd' || c === 'tasa_promedio')) continue
+    switch (c) {
+      case 'litros':
+        metricas.push({
+          clave: 'litros',
+          etiqueta: 'CONSUMO (L)',
+          valor: `${fmtNumVe(f.litros)} L`,
+          sub: `${f.surtidos} despacho(s)`,
+        })
+        break
+      case 'usd':
+        metricas.push({
+          clave: 'usd',
+          etiqueta: 'VALOR ($ USD)',
+          valor: fmtUsdVe(f.usd),
+          sub: f.tasa_promedio > 0 ? `Prom: ${fmtUsdVe(f.tasa_promedio)}/L` : 'Valorizado',
+        })
+        break
+      case 'horas':
+        metricas.push({
+          clave: 'horas',
+          etiqueta: 'HORAS TRAB.',
+          valor: f.horas > 0 ? `${fmtNumVe(f.horas, 1)} h` : '—',
+          sub: f.rendimiento ? `${f.rendimiento.toFixed(1)} L/h` : f.clase === 'vehiculo' ? 'Vehículo' : 'Sin horóm.',
+        })
+        break
+      case 'rendimiento':
+        metricas.push({
+          clave: 'rendimiento',
+          etiqueta: 'REND. (L/h)',
+          valor: f.rendimiento != null && f.rendimiento > 0 ? `${f.rendimiento.toFixed(2)} L/h` : '—',
+          sub: 'Consumo horario',
+        })
+        break
+      case 'pct_tanque':
+        metricas.push({
+          clave: 'pct_tanque',
+          etiqueta: '% DEL TANQUE',
+          valor: `${(f.pct_tanque ?? f.pct_total).toFixed(1)}%`,
+          sub: tanqueCorto,
+        })
+        break
+      case 'pct_capacidad':
+        metricas.push({
+          clave: 'pct_capacidad',
+          etiqueta: '% CAP. FÍSICA',
+          valor: f.pct_capacidad > 0 ? `${f.pct_capacidad.toFixed(1)}%` : '—',
+          sub: f.capacidad_tanque ? `de ${fmtNumVe(f.capacidad_tanque, 0)} L` : 'Nominal',
+        })
+        break
+      case 'pct_total':
+        metricas.push({
+          clave: 'pct_total',
+          etiqueta: '% TOTAL PERÍODO',
+          valor: f.pct_total > 0 ? `${f.pct_total.toFixed(1)}%` : '—',
+        })
+        break
+      case 'surtidos':
+        metricas.push({
+          clave: 'surtidos',
+          etiqueta: 'DESPACHOS',
+          valor: String(f.surtidos),
+          sub: 'Registros',
+        })
+        break
+      case 'tasa_promedio':
+        metricas.push({
+          clave: 'tasa_promedio',
+          etiqueta: 'TASA PROM. ($/L)',
+          valor: f.tasa_promedio > 0 ? `${fmtUsdVe(f.tasa_promedio)}/L` : '—',
+        })
+        break
+      case 'horometro_ini':
+        metricas.push({
+          clave: 'horometro_ini',
+          etiqueta: 'HORÓM. INICIAL',
+          valor: f.horometro_ini != null ? `${fmtNumVe(f.horometro_ini, 1)} h` : '—',
+        })
+        break
+      case 'horometro_fin':
+        metricas.push({
+          clave: 'horometro_fin',
+          etiqueta: 'HORÓM. FINAL',
+          valor: f.horometro_fin != null ? `${fmtNumVe(f.horometro_fin, 1)} h` : '—',
+        })
+        break
+      case 'tanque':
+        metricas.push({ clave: 'tanque', etiqueta: 'TANQUE', valor: tanqueCorto })
+        break
+      case 'empresa':
+        metricas.push({ clave: 'empresa', etiqueta: 'PROPIETARIO', valor: f.empresa || '—' })
+        break
+      case 'tipo':
+        metricas.push({ clave: 'tipo', etiqueta: 'TIPO MÁQUINA', valor: f.tipo || '—' })
+        break
+      case 'ubicacion':
+        metricas.push({ clave: 'ubicacion', etiqueta: 'DESTINO', valor: f.ubicacion || '—' })
+        break
+    }
+    if (metricas.length >= 4) break
+  }
+
+  if (metricas.length === 0) {
+    metricas.push({
+      clave: 'litros',
+      etiqueta: 'CONSUMO (L)',
+      valor: `${fmtNumVe(f.litros)} L`,
+      sub: `${f.surtidos} despacho(s)`,
+    })
+  }
+  return metricas
+}
+
+/** Título, subtítulo y badge coherentes para cada Ficha Ejecutiva de Combustible. */
+export function resolverCabeceraTarjetaCombustible(
+  f: FilaReporteCombustible,
+  agrupacion: ModoAgrupacionCombustible,
+): { titulo: string; subtitulo: string; badge: string } {
+  const titulo =
+    agrupacion === 'dia'
+      ? f.fecha || f.equipo
+      : agrupacion === 'mes'
+        ? f.mes || f.equipo
+        : f.equipo || 'Sin equipo'
+  const partes = [
+    agrupacion !== 'empresa' ? f.empresa : null,
+    agrupacion !== 'tipo' ? f.tipo : null,
+    agrupacion !== 'tanque' ? f.tanque : null,
+    agrupacion === 'detallado' && f.fecha ? `${f.fecha}${f.hora ? ` ${f.hora}` : ''}` : null,
+  ].filter(Boolean)
+  const subtitulo = partes.join(' · ') || 'Combustible'
+  const badge =
+    f.pct_total > 0
+      ? `${f.pct_total.toFixed(1)}% período`
+      : f.pct_capacidad > 0
+        ? `${f.pct_capacidad.toFixed(1)}% cap.`
+        : `${f.surtidos} desp.`
+  return { titulo, subtitulo, badge }
+}
+
+/** Genera resumen ejecutivo de combustible formateado para WhatsApp. */
+export function construirWhatsappCombustible(
+  filas: FilaReporteCombustible[],
+  resumen: ResumenReporteCombustible,
+  meta: {
+    empresa: string
+    titulo: string
+    desde: string
+    hasta: string
+    conUsd: boolean
+    actor?: string | null
+  },
+): string {
+  const lineas: string[] = []
+  lineas.push(`⛽ *${meta.empresa.toUpperCase()}*`)
+  lineas.push(`📋 *${meta.titulo.toUpperCase()}*`)
+  lineas.push(`📅 *Período:* ${meta.desde} al ${meta.hasta}`)
+  if (meta.actor) lineas.push(`👤 *Generado por:* ${meta.actor}`)
+  lineas.push('')
+  lineas.push('📊 *RESUMEN DEL PERÍODO:*')
+  lineas.push(`• *Equipos / registros:* ${resumen.totalEquipos} equipos (${resumen.totalFilas} filas)`)
+  lineas.push(`• *Consumo total:* ${fmtNumVe(resumen.totalLitros)} L (${resumen.totalSurtidos} despachos)`)
+  if (meta.conUsd) {
+    lineas.push(`• *Valorizado USD:* ${fmtUsdVe(resumen.totalUsd)}`)
+    if (resumen.tasaPromedio > 0) lineas.push(`• *Tasa promedio:* ${fmtUsdVe(resumen.tasaPromedio)}/L`)
+  }
+  if (resumen.totalHoras > 0) {
+    lineas.push(`• *Horas operativas:* ${fmtNumVe(resumen.totalHoras, 1)} h · Prom. ${fmtNumVe(resumen.rendimientoPromedio)} L/h`)
+  }
+
+  if (filas.length > 0) {
+    lineas.push('')
+    lineas.push('🏆 *PRINCIPALES CONSUMOS:*')
+    filas.slice(0, 12).forEach((f, idx) => {
+      const usdTxt = meta.conUsd ? ` · *${fmtUsdVe(f.usd)}*` : ''
+      const hrsTxt = f.horas > 0 ? ` · ${fmtNumVe(f.horas, 1)}h` : ''
+      lineas.push(`${idx + 1}. *${f.equipo}* — ${fmtNumVe(f.litros)} L (${f.pct_total.toFixed(1)}%)${hrsTxt}${usdTxt}`)
+    })
+    if (filas.length > 12) {
+      lineas.push(`_…y ${filas.length - 12} registro(s) adicional(es) en el reporte completo._`)
+    }
+  }
+
+  return lineas.join('\n')
 }

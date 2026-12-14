@@ -37,6 +37,7 @@ import { empresaDelPapel, useEmpresa } from '@/lib/api/empresa'
 import { useSesion } from '@/lib/sesion'
 import { armarFichaDeMaquina } from '@/lib/ficha/maquinariaPdf'
 import type { ArchivoArmado } from '@/lib/ficha/armado'
+import { EquipoBitacoraDinamicaModal } from './EquipoBitacoraDinamicaModal'
 
 /*
   LA FICHA DE UNA MÁQUINA
@@ -134,6 +135,7 @@ export function FichaMaquina() {
   const { nombre: quienEmite } = useSesion()
   const [armando, setArmando] = useState(false)
   const [vista, setVista] = useState<ArchivoArmado | null>(null)
+  const [bitacoraAbierta, setBitacoraAbierta] = useState(false)
 
   async function emitirFichaTecnica() {
     if (!maquina) return
@@ -400,6 +402,13 @@ export function FichaMaquina() {
                 <Button
                   variant="outline"
                   size="sm"
+                  onClick={() => setBitacoraAbierta(true)}
+                >
+                  📊 Bitácora dinámica
+                </Button>
+                <Button
+                  variant="outline"
+                  size="sm"
                   icon={<FileDown />}
                   disabled={armando}
                   onClick={() => void emitirFichaTecnica()}
@@ -438,6 +447,16 @@ export function FichaMaquina() {
         titulo={maquina ? `Ficha técnica ${maquina.codigo} — ${maquina.nombre}` : ''}
         descripcion="Todo lo que el sistema sabe del equipo, en una hoja A4."
       />
+
+      {!esNueva && maquina ? (
+        <EquipoBitacoraDinamicaModal
+          abierto={bitacoraAbierta}
+          onCerrar={() => setBitacoraAbierta(false)}
+          maquina={maquina}
+          hechos={historial.data ?? []}
+          cargando={historial.isPending}
+        />
+      ) : null}
 
       {/*
         LAS FOTOS PRIMERO, Y SIN TARJETA DE PERFIL.

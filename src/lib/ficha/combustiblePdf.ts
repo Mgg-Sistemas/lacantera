@@ -4,6 +4,7 @@ import {
   encajar,
   FILA_ALTERNA,
   GRIS,
+  HAIRLINE,
   MARCA,
   membrete,
   pieDePagina,
@@ -52,6 +53,13 @@ export interface SeccionPdf {
   totales?: string[]
 }
 
+export interface FichaPdfCombustible {
+  titulo: string
+  subtitulo: string
+  badge: string
+  metricas: Array<{ etiqueta: string; valor: string; sub?: string }>
+}
+
 export interface DatosPapelCombustible {
   titulo: string
   empresa: EmpresaPapel
@@ -60,9 +68,12 @@ export interface DatosPapelCombustible {
   /** Pares etiqueta · valor bajo el título. */
   resumen?: Array<[string, string]>
   secciones: SeccionPdf[]
+  formatoPresentacion?: 'fichas' | 'tabla'
+  fichas?: FichaPdfCombustible[]
   apaisado?: boolean
   emitidoPor: string
   momento: Date
+  /** Con el que se descarga. */
   nombreArchivo: string
   /** Una nota al final («lo anulado no suma»). */
   nota?: string
@@ -185,7 +196,74 @@ export async function armarPapelCombustible(d: DatosPapelCombustible): Promise<A
     y += lineas.length * 4.2 + 3
   }
 
-  for (const s of d.secciones) y = tablaEn(doc, y, bordes, abajo, arriba, s)
+  if (d.formatoPresentacion === 'fichas' && d.fichas && d.fichas.length > 0) {
+    const util = bordes.der - bordes.izq
+    const gap = 4
+    const cardW = (util - gap) / 2
+    const cardH = 34
+    let colIdx = 0
+
+    for (const f of d.fichas) {
+      if (colIdx === 0 && y + cardH > abajo) {
+        doc.addPage()
+        y = arriba
+      }
+      const cx = bordes.izq + colIdx * (cardW + gap)
+      const cy = y
+
+      doc.setFillColor('#FFFFFF').setDrawColor(HAIRLINE).setLineWidth(0.35)
+      doc.roundedRect(cx, cy, cardW, cardH, 1.8, 1.8, 'FD')
+      doc.setFillColor(MARCA)
+      doc.rect(cx, cy + 1.5, 1.4, cardH - 3, 'F')
+
+      doc.setFont('helvetica', 'bold').setFontSize(6.6)
+      const bw = Math.min(cardW * 0.36, doc.getTextWidth(f.badge) + 5)
+      doc.setFillColor(FILA_ALTERNA)
+      doc.roundedRect(cx + cardW - bw - 3, cy + 2.5, bw, 5, 1, 1, 'F')
+      doc.setTextColor(MARCA)
+      doc.text(encajar(doc, f.badge, bw - 2, 6.6, 'bold').lineas[0] ?? '', cx + cardW - bw / 2 - 3, cy + 6, { align: 'center' })
+
+      const titEnc = encajar(doc, f.titulo, Math.max(20, cardW - bw - 10), 8.5, 'bold')
+      doc.setFont('helvetica', 'bold').setFontSize(titEnc.talla).setTextColor(TINTA)
+      doc.text(titEnc.lineas[0] ?? f.titulo, cx + 4, cy + 6.5)
+
+      const subEnc = encajar(doc, f.subtitulo, cardW - 8, 6.5, 'normal')
+      doc.setFont('helvetica', 'normal').setFontSize(subEnc.talla).setTextColor(GRIS)
+      doc.text(subEnc.lineas[0] ?? '', cx + 4, cy + 11.2)
+
+      doc.setDrawColor(HAIRLINE).setLineWidth(0.2)
+      doc.line(cx + 3.5, cy + 13.5, cx + cardW - 3.5, cy + 13.5)
+
+      const metricas = f.metricas.slice(0, 4)
+      const mCols = Math.min(2, Math.max(1, metricas.length))
+      const mW = (cardW - 8) / mCols
+      metricas.forEach((m, mi) => {
+        const mx = cx + 4 + (mi % mCols) * mW
+        const my = cy + 18 + Math.floor(mi / mCols) * 8.5
+        doc.setFont('helvetica', 'bold').setFontSize(5.5).setTextColor(GRIS)
+        doc.text(m.etiqueta, mx, my)
+        const vEnc = encajar(doc, m.valor, mW - 3, 7.6, 'bold')
+        doc.setFont('helvetica', 'bold').setFontSize(vEnc.talla).setTextColor(ROTULO)
+        doc.text(vEnc.lineas[0] ?? m.valor, mx, my + 3.4)
+        if (m.sub) {
+          const sEnc = encajar(doc, m.sub, mW - 3, 5.4, 'normal')
+          doc.setFont('helvetica', 'normal').setFontSize(5.4).setTextColor(GRIS)
+          doc.text(sEnc.lineas[0] ?? m.sub, mx, my + 6.2)
+        }
+      })
+
+      if (colIdx === 1) {
+        colIdx = 0
+        y += cardH + gap
+      } else {
+        colIdx = 1
+      }
+    }
+    if (colIdx === 1) y += cardH + gap
+    for (const s of d.secciones.slice(1)) y = tablaEn(doc, y, bordes, abajo, arriba, s)
+  } else {
+    for (const s of d.secciones) y = tablaEn(doc, y, bordes, abajo, arriba, s)
+  }
 
   if (d.nota) {
     if (y > abajo - 8) {

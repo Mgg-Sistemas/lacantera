@@ -1,7 +1,12 @@
 import { describe, expect, it } from 'vitest'
 import type { Articulo, CategoriaDeInventario } from '@/lib/api/catalogo'
-import type { Almacen, Existencia, Propietario } from '@/lib/api/inventario'
-import { procesarReporteDinamicoInventario } from './reporteDinamico'
+import type { Almacen, Existencia, Movimiento, Propietario } from '@/lib/api/inventario'
+import {
+  construirFichasEjecutivasInventario,
+  construirWhatsappInventario,
+  procesarReporteDinamicoInventario,
+  procesarReporteMovimientosInventario,
+} from './reporteDinamico'
 
 const ALMACENES: Almacen[] = [
   {
@@ -224,5 +229,105 @@ describe('procesarReporteDinamicoInventario', () => {
     expect(res.resumen.totalAlmacenes).toBe(3)
     expect(res.resumen.totalUnidades).toBe(22)
     expect(res.resumen.totalValorUsd).toBe(220)
+  })
+
+  it('procesa movimientos del período por tipo, construye fichas ejecutivas y oculta dinero sin permiso', () => {
+    const movimientos: Movimiento[] = [
+      {
+        id: 1,
+        numero: 'MOV-1',
+        fecha: '2026-12-02',
+        tipo: 'ENTRADA_COMPRA',
+        signo: 1,
+        almacen_id: 1,
+        articulo_id: 10,
+        cantidad: '5',
+        unidad: 'UND',
+        costo_usd: '10',
+        valor_usd: '50',
+        orden_id: null,
+        nota: null,
+        nota_salida: null,
+        registrado_por: 'Ana',
+        registrado_en: '2026-12-02T10:00:00Z',
+        almacen: { nombre: 'Almacén General' },
+        articulo: { codigo: 'SKU-10', nombre: 'Filtro hidráulico' },
+        orden: null,
+        aviso_costo: null,
+        cantidad_capturada: null,
+        unidad_capturada: null,
+        suelto_capturado: null,
+        propietario: 'LACANTERA',
+      },
+      {
+        id: 2,
+        numero: 'MOV-2',
+        fecha: '2026-12-03',
+        tipo: 'SALIDA_CONSUMO',
+        signo: -1,
+        almacen_id: 1,
+        articulo_id: 10,
+        cantidad: '2',
+        unidad: 'UND',
+        costo_usd: '10',
+        valor_usd: '20',
+        orden_id: null,
+        nota: 'Excavadora 01',
+        nota_salida: 'NS-10',
+        registrado_por: 'Ana',
+        registrado_en: '2026-12-03T11:00:00Z',
+        almacen: { nombre: 'Almacén General' },
+        articulo: { codigo: 'SKU-10', nombre: 'Filtro hidráulico' },
+        orden: null,
+        aviso_costo: null,
+        cantidad_capturada: null,
+        unidad_capturada: null,
+        suelto_capturado: null,
+        propietario: 'LACANTERA',
+      },
+    ]
+
+    const resMov = procesarReporteMovimientosInventario({
+      movimientos,
+      articulos: ARTICULOS,
+      almacenes: ALMACENES,
+      propietarios: PROPIETARIOS,
+      categorias: CATEGORIAS,
+      filtro: {
+        texto: '',
+        alcance: 'propios',
+        almacenIds: [],
+        duenos: [],
+        categorias: [],
+        unidad: '',
+        tiposMov: [],
+        desde: '2026-12-01',
+        hasta: '2026-12-08',
+      },
+      modo: 'tipo',
+      orden: 'valor_desc',
+      veValor: false,
+    })
+
+    expect(resMov.filas).toHaveLength(2)
+    expect(resMov.resumen.movimientos?.entradas).toBe(5)
+    expect(resMov.resumen.movimientos?.consumo).toBe(2)
+    expect(resMov.resumen.totalValorUsd).toBeNull()
+
+    const fichas = construirFichasEjecutivasInventario(resMov.filas, ['tipo_mov', 'cantidad', 'valor_usd'], 'movimientos')
+    expect(fichas).toHaveLength(2)
+    expect(fichas[0].metricas.some((m) => m.etiqueta === 'VALOR USD')).toBe(false)
+
+    const wsp = construirWhatsappInventario(resMov, {
+      empresa: 'La Cantera',
+      ambito: 'movimientos',
+      dimensionLabel: 'Por Tipo',
+      alcanceLabel: 'La Cantera',
+      criterio: 'Todos',
+      desde: '2026-12-01',
+      hasta: '2026-12-08',
+    })
+    expect(wsp).toContain('MOVIMIENTOS DE INVENTARIO')
+    expect(wsp).not.toContain('Valorizado total')
   })
 })

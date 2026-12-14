@@ -2,6 +2,7 @@ import { useMemo, useState } from 'react'
 import { Visor } from '@/components/Visor'
 import { Button } from '@/components/ui/Button'
 import { Cargando, ErrorDeCarga } from '@/components/ui/Estado'
+import { FechaCalendario } from '@/components/ui/FechaCalendario'
 import { Modal } from '@/components/ui/Modal'
 import { Segmento } from '@/components/ui/Segmento'
 import { useLibroTanque } from '@/lib/api/combustible'
@@ -11,10 +12,13 @@ import { armarPapelCombustible } from '@/lib/ficha/combustiblePdf'
 import {
   CAMPOS_POR_DEFECTO_POR_MODO,
   CAMPOS_REPORTE_COMBUSTIBLE,
+  construirWhatsappCombustible,
   enriquecerMovimientos,
   esColumnaAplicableModoCombustible,
   filtrarMovimientos,
+  obtenerMetricasFicha,
   procesarFilasReporte,
+  resolverCabeceraTarjetaCombustible,
   type BaseTasaUsd,
   type FilaReporteCombustible,
   type ModoAgrupacionCombustible,
@@ -22,10 +26,12 @@ import {
 import { hoyIsoVE, obtenerPresetRango, restarDiasIso } from '@/lib/combustible/reporteExistenciasCorte'
 import type { TanqueGt } from '@/lib/combustible/tipos'
 import { useSesion } from '@/lib/sesion'
-import { bajarArchivo, escribirXlsx } from '@/lib/xlsx'
+import { bajarArchivo } from '@/lib/xlsx'
 import { cn } from '@/lib/cn'
+import { toast } from '@/lib/avisosFlotantes'
+import { ModalWhatsappCompra } from '@/pages/compras/ModalWhatsappCompra'
 import { fichasDeMaquinas, lt, useEmpresaPapel, usePermisosCombustible, usd } from './comun'
-import { Cifra, MiniInput, Pastilla } from './piezas'
+import { Cifra, Pastilla } from './piezas'
 
 /*
   📄 DESCARGAR REPORTE DE COMBUSTIBLE (Golden Touch, ExportarCombustibleModal y
@@ -86,6 +92,10 @@ function ListaFiltro({
   sel: string[]
   onCambio: (s: string[]) => void
 }) {
+  const [busca, setBusca] = useState('')
+  const q = busca.trim().toLowerCase()
+  const visibles = q ? opciones.filter((o) => o.etiqueta.toLowerCase().includes(q)) : opciones
+
   const marcado = (v: string) => sel.length === 0 || sel.includes(v)
   const alterna = (v: string) => {
     const base = sel.length === 0 ? opciones.map((o) => o.valor) : sel.filter((x) => x !== NINGUNO)
@@ -105,9 +115,18 @@ function ListaFiltro({
           </button>
         </span>
       </div>
-      {!opciones.length ? <p className="text-ink/45 text-xs">Sin datos en el período.</p> : null}
+      {opciones.length > 5 ? (
+        <input
+          type="search"
+          value={busca}
+          onChange={(e) => setBusca(e.target.value)}
+          placeholder="Buscar…"
+          className="border-hairline bg-surface text-ink mb-1.5 w-full rounded border px-2 py-1 text-xs focus:outline-none"
+        />
+      ) : null}
+      {!visibles.length ? <p className="text-ink/45 text-xs">Sin coincidencias en el período.</p> : null}
       <div className="flex max-h-28 flex-wrap gap-1 overflow-y-auto">
-        {opciones.map((o) => (
+        {visibles.map((o) => (
           <Pastilla key={o.valor} activa={marcado(o.valor)} onClick={() => alterna(o.valor)}>
             {o.etiqueta}
           </Pastilla>
@@ -141,6 +160,7 @@ export function ExportarCombustibleModal({
   const [incluirUsd, setIncluirUsd] = useState(p.veValor)
   const [baseTasa, setBaseTasa] = useState<BaseTasaUsd>('historica')
   const [ordenarPor, setOrdenarPor] = useState<'usd' | 'litros' | 'horas'>(p.veValor ? 'usd' : 'litros')
+  const [formatoPresentacion, setFormatoPresentacion] = useState<'fichas' | 'tabla'>('fichas')
   const [orientacion, setOrientacion] = useState<'landscape' | 'portrait'>('landscape')
   const [empresasSel, setEmpresasSel] = useState<string[]>([])
   const [tiposSel, setTiposSel] = useState<string[]>([])
@@ -150,6 +170,7 @@ export function ExportarCombustibleModal({
   const [equiposSel, setEquiposSel] = useState<string[]>([])
   const [pdf, setPdf] = useState<ArchivoArmado | null>(null)
   const [errorPdf, setErrorPdf] = useState<string | null>(null)
+  const [verWhatsapp, setVerWhatsapp] = useState(false)
 
   const conUsd = p.veValor && incluirUsd
   const libro = useLibroTanque({ desde, hasta, porPagina: 20000 }, !!desde && !!hasta && desde <= hasta)
@@ -195,16 +216,28 @@ export function ExportarCombustibleModal({
     setColumnas(CAMPOS_POR_DEFECTO_POR_MODO[m])
   }
   const alternaColumna = (c: string) => setColumnas((cs) => (cs.includes(c) ? cs.filter((x) => x !== c) : [...cs, c]))
-  const disponibles = [
-    ...(agrupacion === 'mes' ? ['mes'] : []),
-    ...CAMPOS_REPORTE_COMBUSTIBLE.map((c) => c.clave),
-  ].filter((c) => esColumnaAplicableModoCombustible(c, agrupacion) && (conUsd || !DE_DINERO.includes(c)))
+  const disponibles = CAMPOS_REPORTE_COMBUSTIBLE.map((c) => c.clave).filter(
+    (c) => esColumnaAplicableModoCombustible(c, agrupacion) && (conUsd || !DE_DINERO.includes(c)),
+  )
 
   const nombreArchivo = (ext: string) => `reporte-combustible-${agrupacion}-${desde}-${hasta}.${ext}`
 
   const verPdf = async () => {
     setErrorPdf(null)
     try {
+      const fichasPdf =
+        formatoPresentacion === 'fichas'
+          ? filas.map((f) => {
+              const cab = resolverCabeceraTarjetaCombustible(f, agrupacion)
+              return {
+                titulo: cab.titulo,
+                subtitulo: cab.subtitulo,
+                badge: cab.badge,
+                metricas: obtenerMetricasFicha(f, visibles, conUsd),
+              }
+            })
+          : undefined
+
       setPdf(
         await armarPapelCombustible({
           titulo,
@@ -212,6 +245,7 @@ export function ExportarCombustibleModal({
           datos: [
             ['Período', periodo],
             ['Agrupado', MODOS.find((m) => m.id === agrupacion)?.label ?? ''],
+            ['Presentación', formatoPresentacion === 'fichas' ? 'Fichas Ejecutivas' : 'Tabla'],
           ],
           resumen: [
             ['Equipos', String(resumen.totalEquipos)],
@@ -244,7 +278,9 @@ export function ExportarCombustibleModal({
                 ]
               : []),
           ],
-          apaisado: orientacion === 'landscape',
+          formatoPresentacion,
+          fichas: fichasPdf,
+          apaisado: formatoPresentacion === 'tabla' && orientacion === 'landscape',
           emitidoPor: yo ?? '',
           momento: new Date(),
           nombreArchivo: nombreArchivo('pdf'),
@@ -261,21 +297,52 @@ export function ExportarCombustibleModal({
     return typeof v === 'number' ? v : v == null ? '' : String(v)
   }
 
-  const bajarExcel = () =>
-    bajarArchivo(
-      escribirXlsx({
-        nombre: 'Combustible',
-        columnas: visibles.map((c) => ({ titulo: campo(c).etiqueta, ancho: campo(c).anchoExcel })),
-        filas: [
-          ...filas.map((f) => visibles.map((c) => valorCrudo(f, c))),
-          [],
-          visibles.map((c, i) =>
-            i === 0 ? 'TOTALES' : c === 'litros' ? resumen.totalLitros : c === 'usd' ? resumen.totalUsd : c === 'horas' ? resumen.totalHoras : c === 'surtidos' ? resumen.totalSurtidos : '',
-          ),
-        ],
-      }),
-      nombreArchivo('xlsx'),
-    )
+  const bajarExcel = async () => {
+    try {
+      const ExcelJS = await import('exceljs')
+      const wb = new ExcelJS.Workbook()
+      wb.creator = empresa.razonSocial
+      wb.created = new Date()
+
+      const wsRes = wb.addWorksheet('Resumen')
+      wsRes.columns = [{ width: 30 }, { width: 34 }]
+      wsRes.addRow([empresa.razonSocial.toUpperCase(), titulo.toUpperCase()])
+      wsRes.getRow(1).font = { bold: true, color: { argb: 'FF8C2F1F' }, size: 12 }
+      wsRes.addRow(['Período', periodo])
+      wsRes.addRow(['Equipos en reporte', resumen.totalEquipos])
+      wsRes.addRow(['Consumo total (L)', resumen.totalLitros])
+      if (conUsd) wsRes.addRow(['Valorizado ($ USD)', resumen.totalUsd])
+      wsRes.addRow(['Horas trabajadas', resumen.totalHoras])
+      wsRes.addRow(['Despachos', resumen.totalSurtidos])
+      wsRes.addRow(['Rendimiento promedio (L/h)', resumen.rendimientoPromedio])
+
+      const wsDet = wb.addWorksheet('Combustible')
+      wsDet.columns = visibles.map((c) => ({ header: campo(c).etiqueta, key: c, width: Math.max(12, campo(c).anchoExcel) }))
+      const hRow = wsDet.getRow(1)
+      hRow.font = { bold: true, color: { argb: 'FFFFFFFF' } }
+      hRow.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FF8C2F1F' } }
+
+      for (const f of filas) {
+        const obj: Record<string, unknown> = {}
+        for (const c of visibles) obj[c] = valorCrudo(f, c)
+        wsDet.addRow(obj)
+      }
+      wsDet.addRow(
+        visibles.map((c, i) =>
+          i === 0 ? 'TOTALES' : c === 'litros' ? resumen.totalLitros : c === 'usd' ? resumen.totalUsd : c === 'horas' ? resumen.totalHoras : c === 'surtidos' ? resumen.totalSurtidos : '',
+        ),
+      ).font = { bold: true }
+
+      const buf = await wb.xlsx.writeBuffer()
+      bajarArchivo(
+        new Blob([buf], { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' }),
+        nombreArchivo('xlsx'),
+      )
+      toast('Excel de combustible descargado.', 'success')
+    } catch (e) {
+      toast(e instanceof Error ? e.message : 'No se pudo generar el Excel', 'error')
+    }
+  }
 
   const bajarCsv = () => {
     const esc = (v: unknown) => {
@@ -318,10 +385,13 @@ export function ExportarCombustibleModal({
             <Button variant="ghost" className="sm:mr-auto" onClick={onCerrar}>
               ← Volver
             </Button>
+            <Button variant="ghost" onClick={() => setVerWhatsapp(true)} disabled={vacio} title="Compartir resumen por WhatsApp">
+              💬 WhatsApp
+            </Button>
             <Button variant="ghost" onClick={bajarCsv} disabled={vacio} title="Archivo plano CSV (compatible con Excel)">
               CSV
             </Button>
-            <Button variant="ghost" onClick={bajarExcel} disabled={vacio} title="Libro Excel con el resumen">
+            <Button variant="ghost" onClick={() => void bajarExcel()} disabled={vacio} title="Libro Excel con resumen">
               📊 Excel
             </Button>
             <Button onClick={() => void verPdf()} disabled={vacio} title="PDF con membrete">
@@ -342,13 +412,9 @@ export function ExportarCombustibleModal({
                 ))}
               </div>
             </div>
-            <div className="flex flex-wrap items-center gap-3 text-xs">
-              <label className="text-ink/55 inline-flex items-center gap-1">
-                Desde <MiniInput type="date" value={desde} onChange={setDesde} />
-              </label>
-              <label className="text-ink/55 inline-flex items-center gap-1">
-                Hasta <MiniInput type="date" value={hasta} onChange={setHasta} />
-              </label>
+            <div className="flex flex-wrap items-end gap-3 text-xs">
+              <FechaCalendario label="Desde" valor={desde} onCambio={setDesde} className="w-40" />
+              <FechaCalendario label="Hasta" valor={hasta} onCambio={setHasta} className="w-40" />
             </div>
           </div>
 
@@ -439,15 +505,28 @@ export function ExportarCombustibleModal({
                   { valor: 'horas', etiqueta: 'Horas' },
                 ]}
               />
-              <span className="text-ink/55">PDF:</span>
+              <span className="text-ink/55">Presentación:</span>
               <Segmento
-                valor={orientacion}
-                onCambio={(v) => setOrientacion(v as 'landscape' | 'portrait')}
+                valor={formatoPresentacion}
+                onCambio={(v) => setFormatoPresentacion(v as 'fichas' | 'tabla')}
                 opciones={[
-                  { valor: 'landscape', etiqueta: 'Horizontal (apaisado)' },
-                  { valor: 'portrait', etiqueta: 'Vertical (carta)' },
+                  { valor: 'fichas', etiqueta: '🃏 Fichas Ejecutivas' },
+                  { valor: 'tabla', etiqueta: '📋 Tabla' },
                 ]}
               />
+              {formatoPresentacion === 'tabla' ? (
+                <>
+                  <span className="text-ink/55">PDF:</span>
+                  <Segmento
+                    valor={orientacion}
+                    onCambio={(v) => setOrientacion(v as 'landscape' | 'portrait')}
+                    opciones={[
+                      { valor: 'landscape', etiqueta: 'Horizontal' },
+                      { valor: 'portrait', etiqueta: 'Vertical' },
+                    ]}
+                  />
+                </>
+              ) : null}
             </div>
           </div>
 
@@ -509,6 +588,21 @@ export function ExportarCombustibleModal({
         titulo="Reporte de combustible"
         error={errorPdf}
       />
+
+      {verWhatsapp ? (
+        <ModalWhatsappCompra
+          titulo="Reporte de combustible · WhatsApp"
+          texto={construirWhatsappCombustible(filas, resumen, {
+            empresa: empresa.razonSocial,
+            titulo,
+            desde,
+            hasta,
+            conUsd,
+            actor: yo,
+          })}
+          onCerrar={() => setVerWhatsapp(false)}
+        />
+      ) : null}
     </>
   )
 }

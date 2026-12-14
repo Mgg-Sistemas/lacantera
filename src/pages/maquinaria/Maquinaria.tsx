@@ -40,6 +40,7 @@ import { CamionesDeLaFlota, ModalCamion } from './Camiones'
 import { useLocation, useNavigate } from 'react-router'
 import { cn } from '@/lib/cn'
 import { useFiltroEnLaDireccion } from '@/lib/enLaDireccion'
+import { ExportarEquiposModal } from './ExportarEquiposModal'
 
 /** Sin tildes y en minúsculas, para comparar lo escrito con lo guardado. */
 const aplanar = (s: string) =>
@@ -408,6 +409,7 @@ export function Maquinaria() {
   const { nombre: quienEmite } = useSesion()
   const [armando, setArmando] = useState(false)
   const [papel, setPapel] = useState<ArchivoArmado | null>(null)
+  const [modalDinamicoAbierto, setModalDinamicoAbierto] = useState(false)
 
   const alcance = hayFiltro
     ? `Alcance: ${[
@@ -520,6 +522,14 @@ export function Maquinaria() {
 
             {/* Exportar lo que se está viendo. Se apagan con la lista vacía:
                 un informe de cero equipos no es un informe. */}
+            <Button
+              variant="outline"
+              disabled={todas.length === 0}
+              title="Reporte dinámico de flota: filtros combinados, tarjetas de resumen, Excel multi-hoja, WhatsApp y PDF"
+              onClick={() => setModalDinamicoAbierto(true)}
+            >
+              📊 Reporte dinámico
+            </Button>
             <Button
               variant="outline"
               icon={<FileDown />}
@@ -861,6 +871,13 @@ export function Maquinaria() {
         nombreArchivo={papel?.nombre ?? 'informe-de-la-flota.pdf'}
         titulo={`Informe de la flota · ${maquinas.length} unidad${maquinas.length === 1 ? '' : 'es'}`}
         descripcion="El conteo por estado y por dueño, y el detalle de cada equipo agrupado por estado."
+      />
+
+      <ExportarEquiposModal
+        abierto={modalDinamicoAbierto}
+        onCerrar={() => setModalDinamicoAbierto(false)}
+        maquinas={todas}
+        propietarios={propietarios ?? []}
       />
     </>
   )

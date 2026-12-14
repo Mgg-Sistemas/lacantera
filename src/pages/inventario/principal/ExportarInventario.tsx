@@ -1,5 +1,7 @@
 import { useMemo, useState } from 'react'
 import {
+  ArrowLeftRight,
+  Calendar,
   Columns3,
   Download,
   FileSpreadsheet,
@@ -7,56 +9,101 @@ import {
   Filter,
   Landmark,
   Layers,
+  LayoutGrid,
   ListTree,
+  MessageCircle,
   Package,
   RotateCcw,
   Search,
+  Table2,
   Tags,
   Warehouse,
 } from 'lucide-react'
 import { Button } from '@/components/ui/Button'
+import { FechaCalendario } from '@/components/ui/FechaCalendario'
 import { Input } from '@/components/ui/Input'
 import { Modal } from '@/components/ui/Modal'
 import { Segmento } from '@/components/ui/Segmento'
 import { SelectBuscable } from '@/components/ui/SelectBuscable'
 import { Visor } from '@/components/Visor'
 import { useArticulos, useCategoriasDeInventario, useUnidades } from '@/lib/api/catalogo'
-import { esContainer, useAlmacenes, useExistencias, usePropietarios } from '@/lib/api/inventario'
+import { esContainer, useAlmacenes, useExistencias, useMovimientos, usePropietarios } from '@/lib/api/inventario'
 import { empresaDelPapel, useEmpresa } from '@/lib/api/empresa'
 import { hoyEnCaracas } from '@/lib/api/tasas'
 import { useSesion } from '@/lib/sesion'
 import { detalleDeDueno, esAjeno } from '@/lib/deQuien'
 import { armarReporteDinamicoInventarioPdf } from '@/lib/ficha/inventarioMggPdf'
 import type { ArchivoArmado } from '@/lib/ficha/armado'
-import { bajarArchivo, escribirXlsx } from '@/lib/xlsx'
+import { bajarArchivo } from '@/lib/xlsx'
 import { mensajeDe, toast } from '@/lib/avisosFlotantes'
 import { cn } from '@/lib/cn'
 import { dolares, enteros } from '@/lib/formato'
+import { ModalWhatsappCompra } from '@/pages/compras/ModalWhatsappCompra'
 import {
   CAMPOS_POR_DEFECTO_INVENTARIO,
+  CAMPOS_POR_DEFECTO_MOVIMIENTOS,
   CAMPOS_REPORTE_INVENTARIO,
+  ETIQUETA_TIPO_MOV,
+  construirFichasEjecutivasInventario,
+  construirWhatsappInventario,
   esColumnaAplicableModoInventario,
   filaTotalesInventario,
   formatearCeldaReporteInventario,
   formatearNumeroInventario,
   procesarReporteDinamicoInventario,
+  procesarReporteMovimientosInventario,
   type AlcancePropiedadInventario,
+  type AmbitoInventario,
   type CondicionStockInventario,
   type EstadoArticuloInventario,
   type ModoAgrupacionInventario,
   type OrdenInventario,
+  type TipoMovInventario,
 } from '@/lib/inventario/reporteDinamico'
 import { almacenUsable, filaUsable } from './comun'
 
 const NINGUNO = '__ninguno__'
 
-const MODOS: Array<{ id: ModoAgrupacionInventario; etiqueta: string; icono: typeof Warehouse }> = [
+const MODOS: Array<{
+  id: ModoAgrupacionInventario
+  etiqueta: string
+  icono: typeof Warehouse
+  soloMovimientos?: boolean
+}> = [
   { id: 'almacen', etiqueta: 'Por Almacén', icono: Warehouse },
   { id: 'dueno', etiqueta: 'Por Dueño', icono: Landmark },
   { id: 'categoria', etiqueta: 'Por Categoría', icono: Tags },
   { id: 'producto', etiqueta: 'Por Producto', icono: Package },
+  { id: 'tipo', etiqueta: 'Por Tipo', icono: ArrowLeftRight, soloMovimientos: true },
+  { id: 'dia', etiqueta: 'Por Día', icono: Calendar, soloMovimientos: true },
+  { id: 'mes', etiqueta: 'Por Mes', icono: Calendar, soloMovimientos: true },
   { id: 'detallado', etiqueta: 'Detallado', icono: ListTree },
 ]
+
+const TIPOS_MOV: Array<{ id: TipoMovInventario; etiqueta: string }> = [
+  { id: 'entrada', etiqueta: ETIQUETA_TIPO_MOV.entrada },
+  { id: 'salida', etiqueta: ETIQUETA_TIPO_MOV.salida },
+  { id: 'consumo', etiqueta: ETIQUETA_TIPO_MOV.consumo },
+  { id: 'traslado', etiqueta: ETIQUETA_TIPO_MOV.traslado },
+  { id: 'ajuste', etiqueta: ETIQUETA_TIPO_MOV.ajuste },
+]
+
+function rangoMesHoy(offsetMes: number): { desde: string; hasta: string } {
+  const hoy = hoyEnCaracas()
+  const [yS, mS] = hoy.split('-')
+  const d0 = new Date(Date.UTC(Number(yS), Number(mS) - 1 + offsetMes, 1))
+  const fin = new Date(Date.UTC(d0.getUTCFullYear(), d0.getUTCMonth() + 1, 0))
+  const iso = (dt: Date) =>
+    `${dt.getUTCFullYear()}-${String(dt.getUTCMonth() + 1).padStart(2, '0')}-${String(dt.getUTCDate()).padStart(2, '0')}`
+  return { desde: iso(d0), hasta: offsetMes === 0 ? hoy : iso(fin) }
+}
+
+function haceDiasHoy(dias: number): string {
+  const hoy = hoyEnCaracas()
+  const d = new Date(`${hoy}T12:00:00Z`)
+  d.setUTCDate(d.getUTCDate() - dias)
+  return d.toISOString().slice(0, 10)
+}
 
 type PestanaFiltro = 'almacenes' | 'duenos' | 'categorias' | 'opciones'
 
@@ -172,6 +219,15 @@ export function ExportarInventario({
   const { nombre: yo } = useSesion()
 
   const tieneAlmacenInicial = Boolean(inicial?.almacen)
+  const [ambito, setAmbito] = useState<AmbitoInventario>('existencias')
+  const [desde, setDesde] = useState(() => rangoMesHoy(0).desde)
+  const [hasta, setHasta] = useState(() => hoyEnCaracas())
+  const [tiposMov, setTiposMov] = useState<TipoMovInventario[]>([])
+  const [formatoPresentacion, setFormatoPresentacion] = useState<'tabla' | 'fichas'>('tabla')
+  const [verWhatsapp, setVerWhatsapp] = useState(false)
+
+  const movimientosQ = useMovimientos({ desde, hasta, tope: 5000 }, ambito === 'movimientos')
+
   const [modo, setModo] = useState<ModoAgrupacionInventario>(tieneAlmacenInicial ? 'detallado' : 'almacen')
   const [alcance, setAlcance] = useState<AlcancePropiedadInventario>(inicial?.alcance ?? 'propios')
   const [almacenIds, setAlmacenIds] = useState<string[]>(inicial?.almacen ? [inicial.almacen] : [])
@@ -183,12 +239,22 @@ export function ExportarInventario({
   const [unidad, setUnidad] = useState('')
   const [orden, setOrden] = useState<OrdenInventario>(tieneAlmacenInicial ? 'almacen_asc' : 'valor_desc')
   const [pestana, setPestana] = useState<PestanaFiltro>('almacenes')
-  const [columnasPorModo, setColumnasPorModo] = useState<Record<ModoAgrupacionInventario, string[]>>({
+  const [columnasExistenciasPorModo, setColumnasExistenciasPorModo] = useState<
+    Record<ModoAgrupacionInventario, string[]>
+  >({
     ...CAMPOS_POR_DEFECTO_INVENTARIO,
+  })
+  const [columnasMovPorModo, setColumnasMovPorModo] = useState<Record<ModoAgrupacionInventario, string[]>>({
+    ...CAMPOS_POR_DEFECTO_MOVIMIENTOS,
   })
   const [apaisado, setApaisado] = useState(false)
   const [generando, setGenerando] = useState<'csv' | 'pdf' | 'excel' | null>(null)
   const [pdf, setPdf] = useState<ArchivoArmado | null>(null)
+
+  const modosVisibles = useMemo(
+    () => MODOS.filter((m) => ambito === 'movimientos' || !m.soloMovimientos),
+    [ambito],
+  )
 
   const veValor = (existenciasQ.data ?? []).some((e) => e.valor_usd !== null)
   const almacenesUsables = useMemo(() => (almacenesTodos ?? []).filter(almacenUsable), [almacenesTodos])
@@ -204,20 +270,31 @@ export function ExportarInventario({
   )
 
   const columnasDisponibles = useMemo(
-    () => CAMPOS_REPORTE_INVENTARIO.filter((c) => esColumnaAplicableModoInventario(c.clave, modo, veValor)),
-    [modo, veValor],
+    () => CAMPOS_REPORTE_INVENTARIO.filter((c) => esColumnaAplicableModoInventario(c.clave, modo, veValor, ambito)),
+    [modo, veValor, ambito],
   )
 
   const columnasActivas = useMemo(() => {
-    const elegidas = columnasPorModo[modo] ?? CAMPOS_POR_DEFECTO_INVENTARIO[modo]
-    const validas = elegidas.filter((k) => esColumnaAplicableModoInventario(k, modo, veValor))
+    const mapActual = ambito === 'movimientos' ? columnasMovPorModo : columnasExistenciasPorModo
+    const defMap = ambito === 'movimientos' ? CAMPOS_POR_DEFECTO_MOVIMIENTOS : CAMPOS_POR_DEFECTO_INVENTARIO
+    const elegidas = mapActual[modo] ?? defMap[modo]
+    const validas = elegidas.filter((k) => esColumnaAplicableModoInventario(k, modo, veValor, ambito))
     return validas.length > 0 ? validas : columnasDisponibles.map((c) => c.clave)
-  }, [columnasPorModo, modo, veValor, columnasDisponibles])
+  }, [ambito, columnasExistenciasPorModo, columnasMovPorModo, modo, veValor, columnasDisponibles])
+
+  const cambiarAmbito = (nuevo: AmbitoInventario) => {
+    setAmbito(nuevo)
+    if (nuevo === 'existencias' && (modo === 'tipo' || modo === 'dia' || modo === 'mes')) {
+      setModo('almacen')
+    } else if (nuevo === 'movimientos' && modo === 'almacen') {
+      setModo('tipo')
+    }
+  }
 
   const cambiarModo = (nuevo: ModoAgrupacionInventario) => {
     setModo(nuevo)
-    if (nuevo === 'detallado') setOrden('almacen_asc')
-    else if (orden === 'almacen_asc') setOrden('valor_desc')
+    if (nuevo === 'detallado') setOrden(ambito === 'movimientos' ? 'fecha_desc' : 'almacen_asc')
+    else if (orden === 'almacen_asc' || orden === 'fecha_desc') setOrden('valor_desc')
   }
 
   const alternarColumna = (clave: string) => {
@@ -227,13 +304,17 @@ export function ExportarInventario({
         ? actual.filter((k) => k !== clave)
         : actual
       : [...actual, clave]
-    setColumnasPorModo((prev) => ({ ...prev, [modo]: siguiente }))
+    if (ambito === 'movimientos') {
+      setColumnasMovPorModo((prev) => ({ ...prev, [modo]: siguiente }))
+    } else {
+      setColumnasExistenciasPorModo((prev) => ({ ...prev, [modo]: siguiente }))
+    }
   }
 
-  const resultado = useMemo(
-    () =>
-      procesarReporteDinamicoInventario({
-        existencias: (existenciasQ.data ?? []).filter(filaUsable),
+  const resultado = useMemo(() => {
+    if (ambito === 'movimientos') {
+      return procesarReporteMovimientosInventario({
+        movimientos: movimientosQ.data ?? [],
         articulos: articulos ?? [],
         almacenes: almacenesUsables,
         propietarios: propietarios ?? [],
@@ -244,33 +325,59 @@ export function ExportarInventario({
           almacenIds,
           duenos,
           categorias: cats,
-          estado,
           unidad,
-          condicionStock,
+          tiposMov,
+          desde,
+          hasta,
         },
         modo,
         orden,
         veValor,
-      }),
-    [
-      existenciasQ.data,
-      articulos,
-      almacenesUsables,
-      propietarios,
-      categorias,
-      texto,
-      alcance,
-      almacenIds,
-      duenos,
-      cats,
-      estado,
-      unidad,
-      condicionStock,
+      })
+    }
+    return procesarReporteDinamicoInventario({
+      existencias: (existenciasQ.data ?? []).filter(filaUsable),
+      articulos: articulos ?? [],
+      almacenes: almacenesUsables,
+      propietarios: propietarios ?? [],
+      categorias: categorias ?? [],
+      filtro: {
+        texto,
+        alcance,
+        almacenIds,
+        duenos,
+        categorias: cats,
+        estado,
+        unidad,
+        condicionStock,
+      },
       modo,
       orden,
       veValor,
-    ],
-  )
+    })
+  }, [
+    ambito,
+    movimientosQ.data,
+    existenciasQ.data,
+    articulos,
+    almacenesUsables,
+    propietarios,
+    categorias,
+    texto,
+    alcance,
+    almacenIds,
+    duenos,
+    cats,
+    estado,
+    unidad,
+    condicionStock,
+    tiposMov,
+    desde,
+    hasta,
+    modo,
+    orden,
+    veValor,
+  ])
 
   const etiquetaDe = (codigo: string) => (categorias ?? []).find((c) => c.codigo === codigo)?.etiqueta ?? codigo
   const etiquetaDueno = (codigo: string) =>
@@ -318,8 +425,12 @@ export function ExportarInventario({
     setEstado('activos')
     setCondicionStock('con_stock')
     setUnidad('')
+    setTiposMov([])
+    setDesde(rangoMesHoy(0).desde)
+    setHasta(hoyEnCaracas())
     setOrden(modo === 'detallado' ? 'almacen_asc' : 'valor_desc')
-    setColumnasPorModo({ ...CAMPOS_POR_DEFECTO_INVENTARIO })
+    setColumnasExistenciasPorModo({ ...CAMPOS_POR_DEFECTO_INVENTARIO })
+    setColumnasMovPorModo({ ...CAMPOS_POR_DEFECTO_MOVIMIENTOS })
   }
 
   const campo = (clave: string) =>
@@ -343,17 +454,28 @@ export function ExportarInventario({
       })
       const filasPdf = resultado.filas.map((f) => columnasActivas.map((k) => formatearCeldaReporteInventario(f, k)))
       const resumenPares: Array<[string, string]> = [
+        ['Ámbito', ambito === 'movimientos' ? `Movimientos (${desde} a ${hasta})` : 'Existencias actuales'],
         ['Registros', enteros(resultado.resumen.totalFilas)],
         ['Almacenes', enteros(resultado.resumen.totalAlmacenes)],
         ['Productos (SKU)', enteros(resultado.resumen.totalSkus)],
-        ['Unidades', formatearNumeroInventario(resultado.resumen.totalUnidades)],
+        [
+          ambito === 'movimientos' ? 'Unidades mov.' : 'Unidades',
+          formatearNumeroInventario(resultado.resumen.totalUnidades),
+        ],
         ...(resultado.resumen.totalValorUsd != null
           ? [['Valor total', dolares(resultado.resumen.totalValorUsd)] as [string, string]]
           : []),
       ]
+      const fichas =
+        formatoPresentacion === 'fichas'
+          ? construirFichasEjecutivasInventario(resultado.filas, columnasActivas, ambito)
+          : undefined
       setPdf(
         await armarReporteDinamicoInventarioPdf({
-          titulo: `Inventario · ${dimensionLabel}`,
+          titulo:
+            ambito === 'movimientos'
+              ? `Movimientos de Inventario · ${dimensionLabel}`
+              : `Inventario · ${dimensionLabel}`,
           alcanceLabel,
           dimensionLabel,
           criterio: criterioEnPalabras(),
@@ -361,11 +483,13 @@ export function ExportarInventario({
           columnas: cols,
           filas: filasPdf,
           totales: filaTotalesInventario(columnasActivas, resultado),
-          apaisado: apaisado || columnasActivas.length > 7,
+          formatoPresentacion,
+          fichas,
+          apaisado: formatoPresentacion === 'tabla' && (apaisado || columnasActivas.length > 7),
           empresa: empresaDelPapel(empresa),
           emitidoPor: yo ?? '',
           momento: new Date(),
-          nombreArchivo: `inventario-${modo}-${hoyEnCaracas()}.pdf`,
+          nombreArchivo: `inventario-${ambito}-${modo}-${hoyEnCaracas()}.pdf`,
         }),
       )
       toast(`PDF generado · ${enteros(resultado.resumen.totalFilas)} fila(s)`, 'success')
@@ -376,27 +500,75 @@ export function ExportarInventario({
     }
   }
 
-  const exportarExcel = () => {
+  const exportarExcel = async () => {
     if (resultado.filas.length === 0) return toast('Ningún registro coincide con los filtros', 'warning')
     setGenerando('excel')
     try {
-      const columnas = columnasActivas.map((k) => {
+      const ExcelJS = await import('exceljs')
+      const wb = new ExcelJS.Workbook()
+      const empNombre = empresaDelPapel(empresa).razonSocial
+      wb.creator = empNombre
+      wb.created = new Date()
+
+      const wsRes = wb.addWorksheet('Resumen')
+      wsRes.columns = [{ width: 32 }, { width: 38 }]
+      wsRes.addRow([
+        empNombre.toUpperCase(),
+        ambito === 'movimientos' ? 'MOVIMIENTOS DE INVENTARIO' : 'EXISTENCIAS DE INVENTARIO',
+      ])
+      wsRes.getRow(1).font = { bold: true, color: { argb: 'FF8C2F1F' }, size: 12 }
+      wsRes.addRow(['Dimensión', dimensionLabel])
+      wsRes.addRow(['Alcance', alcanceLabel])
+      if (ambito === 'movimientos') wsRes.addRow(['Período', `${desde} al ${hasta}`])
+      wsRes.addRow(['Criterios', criterioEnPalabras()])
+      wsRes.addRow(['Filas exportadas', resultado.resumen.totalFilas])
+      wsRes.addRow(['Almacenes', resultado.resumen.totalAlmacenes])
+      wsRes.addRow(['Productos (SKU)', resultado.resumen.totalSkus])
+      wsRes.addRow([
+        ambito === 'movimientos' ? 'Unidades movilizadas' : 'Unidades totales',
+        resultado.resumen.totalUnidades,
+      ])
+      if (resultado.resumen.totalValorUsd != null) {
+        wsRes.addRow(['Valor total (USD)', resultado.resumen.totalValorUsd])
+      }
+      if (resultado.resumen.movimientos) {
+        const mv = resultado.resumen.movimientos
+        wsRes.addRow(['Movimientos analizados', mv.totalMovimientos])
+        wsRes.addRow(['Entradas (u.)', mv.entradas])
+        wsRes.addRow(['Salidas (u.)', mv.salidas])
+        wsRes.addRow(['Consumo (u.)', mv.consumo])
+        wsRes.addRow(['Traslados (u.)', mv.traslados])
+      }
+
+      const wsDet = wb.addWorksheet(`Detalle ${dimensionLabel}`.slice(0, 31))
+      wsDet.columns = columnasActivas.map((k) => {
         const c = campo(k)
-        return { titulo: c.etiqueta, ancho: c.anchoExcel }
+        return { header: c.etiqueta, key: k, width: Math.max(12, c.anchoExcel) }
       })
-      const filas = resultado.filas.map((f) =>
-        columnasActivas.map((k) => {
+      const headerRow = wsDet.getRow(1)
+      headerRow.font = { bold: true, color: { argb: 'FFFFFFFF' } }
+      headerRow.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FF8C2F1F' } }
+
+      for (const f of resultado.filas) {
+        const rowData: Record<string, unknown> = {}
+        for (const k of columnasActivas) {
           const val = (f as unknown as Record<string, unknown>)[k]
-          return val == null ? '' : typeof val === 'number' ? Math.round(val * 100) / 100 : String(val)
-        }),
-      )
+          rowData[k] = val == null ? '' : typeof val === 'number' ? Math.round(val * 1000) / 1000 : String(val)
+        }
+        wsDet.addRow(rowData)
+      }
+
       const tot = filaTotalesInventario(columnasActivas, resultado)
-      const blob = escribirXlsx({
-        nombre: `Inventario ${dimensionLabel}`.slice(0, 31),
-        columnas,
-        filas: tot ? [...filas, tot] : filas,
+      if (tot) {
+        const totRow = wsDet.addRow(tot)
+        totRow.font = { bold: true }
+      }
+
+      const buffer = await wb.xlsx.writeBuffer()
+      const blob = new Blob([buffer], {
+        type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
       })
-      bajarArchivo(blob, `inventario-${modo}-${hoyEnCaracas()}.xlsx`)
+      bajarArchivo(blob, `inventario-${ambito}-${modo}-${hoyEnCaracas()}.xlsx`)
       toast(`Excel generado · ${enteros(resultado.resumen.totalFilas)} fila(s)`, 'success')
     } catch (e) {
       toast(mensajeDe(e, 'No se pudo armar el Excel'), 'error')
@@ -452,6 +624,14 @@ export function ExportarInventario({
               <Button
                 variant="outline"
                 disabled={generando !== null || resultado.filas.length === 0}
+                onClick={() => setVerWhatsapp(true)}
+              >
+                <MessageCircle className="mr-1.5 size-4" />
+                WhatsApp
+              </Button>
+              <Button
+                variant="outline"
+                disabled={generando !== null || resultado.filas.length === 0}
                 onClick={exportarCsv}
               >
                 <Download className="mr-1.5 size-4" />
@@ -460,7 +640,7 @@ export function ExportarInventario({
               <Button
                 variant="outline"
                 disabled={generando !== null || resultado.filas.length === 0}
-                onClick={exportarExcel}
+                onClick={() => void exportarExcel()}
               >
                 <FileSpreadsheet className="mr-1.5 size-4" />
                 {generando === 'excel' ? 'Generando…' : 'Excel'}
@@ -477,6 +657,85 @@ export function ExportarInventario({
         }
       >
         <div className="space-y-4">
+          {/* Ámbito del reporte: Existencias actuales vs Movimientos del período */}
+          <div className="border-hairline bg-ink/2 space-y-3 rounded-xl border p-3">
+            <div className="flex flex-wrap items-center justify-between gap-3">
+              <div>
+                <p className="text-ink/85 text-xs font-semibold">Ámbito del reporte</p>
+                <p className="text-ink/55 text-xs">
+                  {ambito === 'movimientos'
+                    ? 'Entradas, salidas, consumos y traslados registrados en el período elegido.'
+                    : 'Foto actual de existencias y valoración en stock por almacén y propietario.'}
+                </p>
+              </div>
+              <Segmento
+                valor={ambito}
+                onCambio={(v) => cambiarAmbito(v as AmbitoInventario)}
+                opciones={[
+                  { valor: 'existencias', etiqueta: '📦 Existencias actuales' },
+                  { valor: 'movimientos', etiqueta: '🔄 Movimientos del período' },
+                ]}
+              />
+            </div>
+
+            {ambito === 'movimientos' ? (
+              <div className="border-hairline flex flex-wrap items-end justify-between gap-2.5 border-t pt-3">
+                <div className="flex flex-wrap items-end gap-2">
+                  <FechaCalendario label="Desde" valor={desde} onCambio={setDesde} className="w-40" />
+                  <FechaCalendario label="Hasta" valor={hasta} onCambio={setHasta} className="w-40" />
+                </div>
+                <div className="flex flex-wrap items-center gap-1.5">
+                  <Button
+                    size="sm"
+                    variant="outline"
+                    onClick={() => {
+                      const h = hoyEnCaracas()
+                      setDesde(h)
+                      setHasta(h)
+                    }}
+                  >
+                    Hoy
+                  </Button>
+                  <Button
+                    size="sm"
+                    variant="outline"
+                    onClick={() => {
+                      setDesde(haceDiasHoy(6))
+                      setHasta(hoyEnCaracas())
+                    }}
+                  >
+                    7 días
+                  </Button>
+                  <Button
+                    size="sm"
+                    variant="outline"
+                    onClick={() => {
+                      const r = rangoMesHoy(0)
+                      setDesde(r.desde)
+                      setHasta(r.hasta)
+                    }}
+                  >
+                    Este mes
+                  </Button>
+                  <Button
+                    size="sm"
+                    variant="outline"
+                    onClick={() => {
+                      const r = rangoMesHoy(-1)
+                      setDesde(r.desde)
+                      setHasta(r.hasta)
+                    }}
+                  >
+                    Mes pasado
+                  </Button>
+                </div>
+                {movimientosQ.isFetching ? (
+                  <span className="text-royal-600 text-xs font-medium">Cargando movimientos…</span>
+                ) : null}
+              </div>
+            ) : null}
+          </div>
+
           {/* Alcance de propiedad */}
           <div className="border-hairline bg-ink/2 flex flex-wrap items-center justify-between gap-3 rounded-xl border p-3">
             <div>
@@ -511,7 +770,7 @@ export function ExportarInventario({
               <span className="text-ink/85 text-xs font-semibold">Dimensión Principal (Agrupar por)</span>
             </div>
             <div className="flex flex-wrap gap-2">
-              {MODOS.map((m) => {
+              {modosVisibles.map((m) => {
                 const Icono = m.icono
                 const activo = modo === m.id
                 return (
@@ -532,6 +791,40 @@ export function ExportarInventario({
                 )
               })}
             </div>
+            {ambito === 'movimientos' ? (
+              <div className="mt-2.5 flex flex-wrap items-center gap-1.5 border-t border-black/5 pt-2.5 dark:border-white/10">
+                <span className="text-ink/55 mr-1 text-[11px] font-semibold">Tipos:</span>
+                {TIPOS_MOV.map((t) => {
+                  const sel = tiposMov.includes(t.id)
+                  return (
+                    <button
+                      key={t.id}
+                      type="button"
+                      onClick={() =>
+                        setTiposMov((prev) => (sel ? prev.filter((x) => x !== t.id) : [...prev, t.id]))
+                      }
+                      className={cn(
+                        'rounded-md border px-2 py-0.5 text-xs font-medium transition-colors',
+                        sel
+                          ? 'border-tierra-500 bg-tierra-500/15 text-tierra-700 dark:text-tierra-300'
+                          : 'border-hairline text-ink/65 hover:bg-ink/4',
+                      )}
+                    >
+                      {t.etiqueta}
+                    </button>
+                  )
+                })}
+                {tiposMov.length > 0 ? (
+                  <button
+                    type="button"
+                    className="text-ink/50 hover:text-ink ml-1 text-[11px] underline"
+                    onClick={() => setTiposMov([])}
+                  >
+                    Ver todos
+                  </button>
+                ) : null}
+              </div>
+            ) : null}
           </div>
 
           {/* Filtros dinámicos */}
@@ -667,6 +960,7 @@ export function ExportarInventario({
                   valor={orden}
                   onCambio={(v) => setOrden((v || 'valor_desc') as OrdenInventario)}
                   opciones={[
+                    ...(ambito === 'movimientos' ? [{ valor: 'fecha_desc', etiqueta: 'Fecha más reciente' }] : []),
                     ...(veValor ? [{ valor: 'valor_desc', etiqueta: 'Mayor valor (USD)' }] : []),
                     { valor: 'stock_desc', etiqueta: 'Mayor cantidad / stock' },
                     { valor: 'almacen_asc', etiqueta: 'Almacén (A → Z)' },
@@ -678,23 +972,51 @@ export function ExportarInventario({
             ) : null}
           </div>
 
-          {/* Columnas personalizables */}
+          {/* Columnas personalizables y Formato PDF */}
           <div className="border-hairline rounded-xl border p-3">
             <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
               <div className="flex items-center gap-1.5">
                 <Columns3 className="text-ink/55 size-4" />
-                <span className="text-ink/85 text-xs font-semibold">Columnas a incluir</span>
+                <span className="text-ink/85 text-xs font-semibold">Columnas y presentación PDF</span>
               </div>
-              <label className="text-ink/70 flex cursor-pointer items-center gap-1.5 text-xs">
-                <input
-                  type="checkbox"
-                  className="accent-royal-600 size-3.5"
-                  checked={apaisado || columnasActivas.length > 7}
-                  disabled={columnasActivas.length > 7}
-                  onChange={(e) => setApaisado(e.target.checked)}
-                />
-                Orientación horizontal en PDF
-              </label>
+              <div className="flex flex-wrap items-center gap-3">
+                <div className="border-hairline inline-flex overflow-hidden rounded-md border text-xs">
+                  <button
+                    type="button"
+                    onClick={() => setFormatoPresentacion('fichas')}
+                    className={cn(
+                      'inline-flex items-center gap-1 px-2.5 py-1 font-medium',
+                      formatoPresentacion === 'fichas' ? 'bg-royal-600 text-white' : 'text-ink/70 hover:bg-ink/5',
+                    )}
+                  >
+                    <LayoutGrid className="size-3.5" />
+                    Fichas Ejecutivas
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setFormatoPresentacion('tabla')}
+                    className={cn(
+                      'inline-flex items-center gap-1 px-2.5 py-1 font-medium',
+                      formatoPresentacion === 'tabla' ? 'bg-royal-600 text-white' : 'text-ink/70 hover:bg-ink/5',
+                    )}
+                  >
+                    <Table2 className="size-3.5" />
+                    Tabla
+                  </button>
+                </div>
+                {formatoPresentacion === 'tabla' ? (
+                  <label className="text-ink/70 flex cursor-pointer items-center gap-1.5 text-xs">
+                    <input
+                      type="checkbox"
+                      className="accent-royal-600 size-3.5"
+                      checked={apaisado || columnasActivas.length > 7}
+                      disabled={columnasActivas.length > 7}
+                      onChange={(e) => setApaisado(e.target.checked)}
+                    />
+                    Horizontal en PDF
+                  </label>
+                ) : null}
+              </div>
             </div>
             <div className="flex flex-wrap gap-1.5">
               {columnasDisponibles.map((c) => {
@@ -780,6 +1102,23 @@ export function ExportarInventario({
         nombreArchivo={pdf?.nombre ?? ''}
         titulo={`Inventario · ${dimensionLabel}`}
       />
+
+      {verWhatsapp ? (
+        <ModalWhatsappCompra
+          titulo={`Inventario (${dimensionLabel}) · WhatsApp`}
+          texto={construirWhatsappInventario(resultado, {
+            empresa: empresaDelPapel(empresa).razonSocial,
+            ambito,
+            dimensionLabel,
+            alcanceLabel,
+            criterio: criterioEnPalabras(),
+            actor: yo,
+            desde,
+            hasta,
+          })}
+          onCerrar={() => setVerWhatsapp(false)}
+        />
+      ) : null}
     </>
   )
 }

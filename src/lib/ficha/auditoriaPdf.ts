@@ -347,6 +347,7 @@ export async function armarReporteDinamicoAuditoriaPdf(d: {
   agrupacionLabel: string
   criterio?: string
   resumenPares: Array<[string, string]>
+  hallazgos?: Array<{ severidad: 'alta' | 'media' | 'info'; titulo: string; detalle: string }>
   columnas: Array<{ titulo: string; ancho: number; alDerecha?: boolean }>
   filas: string[][]
   totales?: string[]
@@ -412,6 +413,44 @@ export async function armarReporteDinamicoAuditoriaPdf(d: {
     const lineas = doc.splitTextToSize(d.criterio, util) as string[]
     doc.text(lineas, bordes.izq, y, { lineHeightFactor: 1.35 })
     y += lineas.length * 3.6 + 3
+  }
+
+  if (d.hallazgos && d.hallazgos.length > 0) {
+    const itemsHall = d.hallazgos.slice(0, 6)
+    const lineasHall: Array<{ titulo: string; detalle: string; sev: 'alta' | 'media' | 'info'; lTit: string[]; lDet: string[] }> = []
+    let altoHall = 9
+    for (const h of itemsHall) {
+      doc.setFont('helvetica', 'bold').setFontSize(7.8)
+      const lTit = doc.splitTextToSize(`• ${h.titulo}`, util - 8) as string[]
+      doc.setFont('helvetica', 'normal').setFontSize(7.3)
+      const lDet = doc.splitTextToSize(h.detalle, util - 11) as string[]
+      lineasHall.push({ titulo: h.titulo, detalle: h.detalle, sev: h.severidad, lTit, lDet })
+      altoHall += lTit.length * 3.6 + lDet.length * 3.4 + 2.2
+    }
+    if (y + altoHall > abajo) {
+      doc.addPage()
+      y = arriba
+    }
+    doc.setFillColor(FILA_ALTERNA)
+    doc.roundedRect(bordes.izq, y, util, altoHall, 2, 2, 'F')
+    doc.setDrawColor('#d8d0c8').setLineWidth(0.25)
+    doc.roundedRect(bordes.izq, y, util, altoHall, 2, 2, 'S')
+    doc.setFillColor(MARCA)
+    doc.rect(bordes.izq, y + 1.5, 1.4, altoHall - 3, 'F')
+
+    let hy = y + 5
+    doc.setFont('helvetica', 'bold').setFontSize(8.2).setTextColor(MARCA)
+    doc.text('HALLAZGOS CLAVE PARA REVISIÓN HUMANA', bordes.izq + 4.5, hy)
+    hy += 4.5
+    for (const item of lineasHall) {
+      doc.setFont('helvetica', 'bold').setFontSize(7.8).setTextColor(item.sev === 'alta' ? '#b91c1c' : TINTA)
+      doc.text(item.lTit, bordes.izq + 4.5, hy, { lineHeightFactor: 1.3 })
+      hy += item.lTit.length * 3.6
+      doc.setFont('helvetica', 'normal').setFontSize(7.3).setTextColor(GRIS)
+      doc.text(item.lDet, bordes.izq + 7.5, hy, { lineHeightFactor: 1.28 })
+      hy += item.lDet.length * 3.4 + 2.2
+    }
+    y += altoHall + 4
   }
 
   if (d.formato === 'fichas' && d.fichas && d.fichas.length > 0) {

@@ -36,6 +36,7 @@ import {
 import { ExportarAuditoriaModal } from '@/components/auditoria/ExportarAuditoriaModal'
 import { ModalInterpretacion } from '@/components/auditoria/ModalInterpretacion'
 import { ModalUsuarioAuditoria } from '@/components/auditoria/ModalUsuarioAuditoria'
+import { extraerHallazgosAuditoria, resumirActividadHumana } from '@/lib/auditoria/reporteMoldeable'
 import {
   ChipsAntesDespues,
   VistaTimelineYTabla,
@@ -182,6 +183,11 @@ export function Auditoria() {
       disp,
     )
   }, [periodoQuery.data, granularidad, presencia.data])
+
+  const hallazgosPeriodo = useMemo(
+    () => extraerHallazgosAuditoria(periodoQuery.data?.movimientos ?? [], analitica.sesiones),
+    [periodoQuery.data?.movimientos, analitica.sesiones],
+  )
 
   const sesionesFiltradas = useMemo(() => {
     return analitica.sesiones.filter((s) => {
@@ -628,6 +634,40 @@ export function Auditoria() {
               </Card>
             </div>
 
+            {hallazgosPeriodo.length > 0 ? (
+              <Card className="p-4">
+                <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
+                  <div>
+                    <h2 className="text-ink text-sm font-semibold">
+                      Hallazgos clave del período ({hallazgosPeriodo.length})
+                    </h2>
+                    <p className="text-ink/50 text-xs">
+                      Lectura rápida de bajas, cambios de permisos/seguridad, movimientos sensibles y cierres sin salir.
+                    </p>
+                  </div>
+                  <Button variant="outline" size="sm" onClick={() => setExportadorAbierto(true)}>
+                    Exportar reporte completo
+                  </Button>
+                </div>
+                <div className="grid gap-2.5 sm:grid-cols-2 lg:grid-cols-3">
+                  {hallazgosPeriodo.map((h) => (
+                    <div
+                      key={h.id}
+                      className={cn(
+                        'border-hairline bg-canvas/55 rounded-xl border p-3 text-xs',
+                        h.severidad === 'alta' && 'border-danger/45 bg-danger-soft/40',
+                      )}
+                    >
+                      <p className={cn('font-semibold', h.severidad === 'alta' ? 'text-danger' : 'text-ink')}>
+                        {h.titulo}
+                      </p>
+                      <p className="text-ink/70 mt-1 leading-relaxed">{h.detalle}</p>
+                    </div>
+                  ))}
+                </div>
+              </Card>
+            ) : null}
+
             {/* Quién está conectado ahora */}
             <Card className="p-4">
               <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
@@ -885,6 +925,15 @@ export function Auditoria() {
                           <div className="text-ink/45 text-[11px]">Cambios</div>
                         </div>
                       </div>
+
+                      <p className="text-ink/75 text-xs leading-relaxed">
+                        {resumirActividadHumana(
+                          (periodoQuery.data?.movimientos ?? []).filter(
+                            (m) => (m.usuario_id ?? '__sistema__') === u.usuario_id,
+                          ),
+                          2,
+                        )}
+                      </p>
 
                       <div className="text-ink/55 flex items-center justify-between text-xs">
                         <span>

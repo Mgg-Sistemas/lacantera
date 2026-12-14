@@ -272,6 +272,15 @@ const NOMBRES: Record<string, string> = {
   acceso: 'Acceso / sesión',
   clave: 'Cambio de clave',
   compras_delivery: 'Delivery y carga pesada',
+  delivery_pedidos: 'Pedido de delivery',
+  delivery_vehiculos: 'Vehículo de delivery',
+  delivery_tipos_vehiculo: 'Tipo de vehículo (Delivery)',
+  delivery_grupos: 'Grupo de flota (Delivery)',
+  delivery_vehiculo_registros: 'Km y combustible (Delivery)',
+  delivery_ubicaciones: 'Ubicación GPS de repartidor',
+  delivery_lugares: 'Punto de entrega (Delivery)',
+  delivery_rechazos: 'Rechazo de pedido (Delivery)',
+  delivery_rastro: 'Rastro GPS de entrega',
   compras_ordenes: 'Orden de compra',
   compras_facturas: 'Factura de compra',
   almacenes: 'Almacén',
@@ -414,6 +423,18 @@ const CAMPOS: Record<string, string> = {
   propietario: 'Dueño',
   razon_salida: 'Motivo',
   responsable_externo: 'Responsable que recibe',
+  evidencia_registrada_en: 'Evidencia protegida el',
+  almacen_entrega: 'Almacén de entrega',
+  nota_entrega: 'Nota de entrega',
+  motivo_cancel: 'Motivo de cancelación',
+  detalle_cancel: 'Detalle de cancelación',
+  repartidor_nombre: 'Repartidor',
+  flota: 'Flota',
+  modalidad_entrega: 'Modalidad de entrega',
+  conductor_habitual_email: 'Conductor habitual',
+  etiqueta_mapa: 'Etiqueta en el mapa',
+  odometro: 'Odómetro',
+  litros: 'Litros',
   signo: 'Sentido',
   solicitada_por: 'Pedida por',
   solicitado_por: 'Pedido por',
@@ -445,6 +466,16 @@ export function codigoEnPalabras(campo: string, valor: unknown): string | null {
   if (campo === 'tipo') return TIPOS_MOVIMIENTO[v] ?? null
   if (campo === 'causa') return CAUSAS_DE_BAJA.find((c) => c.valor === v)?.etiqueta ?? null
   if (campo === 'signo') return Number(v) < 0 ? 'Sale' : Number(v) > 0 ? 'Entra' : null
+  if (campo === 'estado') {
+    const ESTADOS_DELIVERY: Record<string, string> = {
+      por_tomar: 'Por tomar',
+      aceptado: 'Aceptado',
+      en_ruta: 'En camino',
+      entregado: 'Entregado',
+      cancelado: 'Cancelado',
+    }
+    if (ESTADOS_DELIVERY[v]) return ESTADOS_DELIVERY[v]
+  }
   return null
 }
 
@@ -940,6 +971,23 @@ export function narracion(
       return f.estado_anterior
         ? `La ${doc} pasó de ${comoSeDice(f.estado_anterior)} a ${ahora}.${nota}`
         : `La ${doc} quedó en ${ahora}.${nota}`
+    }
+
+    case 'delivery_pedidos': {
+      const est = String(f.estado ?? '')
+      const rep = f.repartidor_nombre ? ` (${String(f.repartidor_nombre)})` : ''
+      if (est === 'aceptado') return `El repartidor${rep} aceptó el pedido de delivery.`
+      if (est === 'en_ruta') return `El repartidor${rep} salió en camino con el pedido de delivery.`
+      if (est === 'entregado') {
+        const alm = f.almacen_entrega ? ` en ${String(f.almacen_entrega)}` : ''
+        return `El pedido de delivery quedó entregado${alm}${rep}.`
+      }
+      if (est === 'cancelado') {
+        const mot = f.motivo_cancel ? ` Motivo: «${String(f.motivo_cancel)}».` : ''
+        return `Se canceló el pedido de delivery.${mot}`
+      }
+      if (f.evidencia_registrada_en) return 'Se registró y protegió evidencia fotográfica del pedido.'
+      return null
     }
 
     default:

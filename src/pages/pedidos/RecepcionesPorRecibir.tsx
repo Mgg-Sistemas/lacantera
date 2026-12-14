@@ -23,6 +23,7 @@ import { mensajeDe } from '@/lib/avisosFlotantes'
 import { mensajeRecepcion } from '@/lib/ficha/pedidosWhatsapp'
 import { ModalWhatsappCompra } from '@/pages/compras/ModalWhatsappCompra'
 import { RecibirOrdenModal, type RecepcionHecha } from './RecibirOrdenModal'
+import { ReportePendientesRecepcionModal } from './ReportePendientesRecepcionModal'
 
 /*
   «RECEPCIONES POR RECIBIR» EN LA PANTALLA DEL ALMACÉN (MGG Inventario →
@@ -69,6 +70,8 @@ export function RecepcionesPorRecibir({
   }, [entregasDelivery])
   const [selId, setSelId] = useState<number | null>(null)
   const [mensaje, setMensaje] = useState<{ titulo: string; texto: string } | null>(null)
+  const [reporteAbierto, setReporteAbierto] = useState(false)
+  const [reporteOrdenId, setReporteOrdenId] = useState<number | null>(null)
 
   const idAbierto = selId ?? abrirId
   const sel = filas.find((f) => f.orden.id === idAbierto) ?? null
@@ -86,9 +89,23 @@ export function RecepcionesPorRecibir({
     <div className="space-y-6">
       {!soloHistorico && (
       <section>
-        <h2 className="text-ink/85 mb-2 font-semibold">
-          Recepciones por recibir <span className="text-ink/50 text-sm font-normal">({filas.length} órdenes)</span>
-        </h2>
+        <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
+          <h2 className="text-ink/85 font-semibold">
+            Recepciones por recibir <span className="text-ink/50 text-sm font-normal">({filas.length} órdenes)</span>
+          </h2>
+          {filas.length > 0 ? (
+            <Button
+              variant="outline"
+              size="sm"
+              onClick={() => {
+                setReporteOrdenId(null)
+                setReporteAbierto(true)
+              }}
+            >
+              📊 Reporte dinámico
+            </Button>
+          ) : null}
+        </div>
         {error ? (
           <Card className="border-danger border">
             <strong>Error:</strong> {mensajeDe(error, 'No se pudieron leer las recepciones')}
@@ -138,9 +155,21 @@ export function RecepcionesPorRecibir({
                   </div>
                   <div className="text-royal-700 dark:text-royal-300 font-mono font-semibold">{money(o.total)}</div>
                   <div className="text-ink/55 text-xs">📦 {ETIQUETA_ALMACEN}</div>
-                  <Button className="mt-1" disabled={!canWrite} onClick={() => setSelId(o.id)}>
-                    📦 Recibir
-                  </Button>
+                  <div className="mt-1 flex gap-1.5">
+                    <Button className="flex-1" disabled={!canWrite} onClick={() => setSelId(o.id)}>
+                      📦 Recibir
+                    </Button>
+                    <Button
+                      variant="outline"
+                      title="Ver reporte dinámico / PDF / WhatsApp de esta orden"
+                      onClick={() => {
+                        setReporteOrdenId(o.id)
+                        setReporteAbierto(true)
+                      }}
+                    >
+                      📊
+                    </Button>
+                  </div>
                 </Card>
               )
             })}
@@ -170,6 +199,17 @@ export function RecepcionesPorRecibir({
       ) : null}
 
       {mensaje ? <ModalWhatsappCompra titulo={mensaje.titulo} texto={mensaje.texto} onCerrar={() => setMensaje(null)} /> : null}
+
+      <ReportePendientesRecepcionModal
+        abierto={reporteAbierto}
+        onCerrar={() => {
+          setReporteAbierto(false)
+          setReporteOrdenId(null)
+        }}
+        filasOrigen={filas}
+        deliveryPorOrden={deliveryPorOrden}
+        ordenIndividualId={reporteOrdenId}
+      />
     </div>
   )
 }

@@ -33,6 +33,7 @@ import {
   CAMPOS_POR_DEFECTO_AUDITORIA,
   CAMPOS_REPORTE_AUDITORIA,
   esColumnaAplicableModoAuditoria,
+  extraerHallazgosAuditoria,
   filtrarDatosAuditoria,
   formatearCeldaReporteAuditoria,
   procesarFilasReporteAuditoria,
@@ -43,7 +44,7 @@ import {
 import type { ArchivoArmado } from '@/lib/ficha/armado'
 import { armarReporteDinamicoAuditoriaPdf } from '@/lib/ficha/auditoriaPdf'
 import { useSesion } from '@/lib/sesion'
-import { bajarArchivo, escribirXlsx } from '@/lib/xlsx'
+import { bajarArchivo } from '@/lib/xlsx'
 import { cn } from '@/lib/cn'
 
 const NINGUNO = '__ninguno__'
@@ -52,6 +53,7 @@ const MODOS: Array<{ id: ModoAgrupacionAuditoria; etiqueta: string }> = [
   { id: 'usuario', etiqueta: 'Por Usuario' },
   { id: 'sesion', etiqueta: 'Por Sesión' },
   { id: 'modulo', etiqueta: 'Por Módulo' },
+  { id: 'modulo_usuario', etiqueta: 'Módulo × Usuario' },
   { id: 'operacion', etiqueta: 'Por Operación' },
   { id: 'hora', etiqueta: 'Por Hora' },
   { id: 'dia', etiqueta: 'Por Día' },
@@ -158,7 +160,7 @@ export function ExportarAuditoriaModal({
   const [columnas, setColumnas] = useState<string[]>(CAMPOS_POR_DEFECTO_AUDITORIA.usuario)
   const [ordenarPor, setOrdenarPor] = useState<OrdenReporteAuditoria>('acciones')
   const [orientacion, setOrientacion] = useState<'landscape' | 'portrait'>('landscape')
-  const [formatoPresentacion, setFormatoPresentacion] = useState<'fichas' | 'tabla'>('tabla')
+  const [formatoPresentacion, setFormatoPresentacion] = useState<'fichas' | 'tabla'>('fichas')
   const [incluirSistema, setIncluirSistema] = useState(incluirSistemaInicial)
 
   // Filtros multi-selección (vacío = todos)
@@ -298,6 +300,12 @@ export function ExportarAuditoriaModal({
       ),
     [filtrados.movimientos, filtrados.sesiones, agrupacion, ordenarPor],
   )
+
+  const hallazgos = useMemo(
+    () => extraerHallazgosAuditoria(filtrados.movimientos, filtrados.sesiones),
+    [filtrados.movimientos, filtrados.sesiones],
+  )
+  const topeAlcanzado = (periodo.data?.movimientos.length ?? 0) >= 3000
 
   const disponibles = useMemo(
     () =>
@@ -441,22 +449,33 @@ export function ExportarAuditoriaModal({
       `Agrupación: ${agrupacionLabel}`,
       `Rango: ${desde} al ${hasta}`,
     ]
-    if (usuariosSel.length) partes.push(`Usuarios filtrados: ${usuariosSel.length}`)
-    if (modulosSel.length) partes.push(`Módulos: ${modulosSel.join(', ')}`)
-    if (operacionesSel.length) partes.push(`Operaciones: ${operacionesSel.join(', ')}`)
-    if (tablasSel.length) partes.push(`Tablas: ${tablasSel.length}`)
-    if (estadosSesionSel.length) partes.push(`Estados sesión: ${estadosSesionSel.length}`)
+    if (usuariosSel.includes(NINGUNO)) partes.push('Usuarios: Ninguno')
+    else if (usuariosSel.length) partes.push(`Usuarios filtrados: ${usuariosSel.length}`)
+
+    if (modulosSel.includes(NINGUNO)) partes.push('Módulos: Ninguno')
+    else if (modulosSel.length) partes.push(`Módulos: ${modulosSel.join(', ')}`)
+
+    if ((operacionesSel as string[]).includes(NINGUNO)) partes.push('Operaciones: Ninguno')
+    else if (operacionesSel.length)
+      partes.push(`Operaciones: ${operacionesSel.map((o) => VERBOS[o] ?? o).join(', ')}`)
+
+    if (tablasSel.includes(NINGUNO)) partes.push('Tablas: Ninguno')
+    else if (tablasSel.length) partes.push(`Tablas: ${tablasSel.length}`)
+
+    if (estadosSesionSel.includes(NINGUNO)) partes.push('Estados sesión: Ninguno')
+    else if (estadosSesionSel.length) partes.push(`Estados sesión: ${estadosSesionSel.length}`)
+
     if (!incluirSistema) partes.push('Solo acciones de usuarios (sin tareas automáticas)')
     return partes.join(' · ')
   }, [
     agrupacionLabel,
     desde,
     hasta,
-    usuariosSel.length,
+    usuariosSel,
     modulosSel,
     operacionesSel,
-    tablasSel.length,
-    estadosSesionSel.length,
+    tablasSel,
+    estadosSesionSel,
     incluirSistema,
   ])
 
@@ -497,6 +516,7 @@ export function ExportarAuditoriaModal({
           ],
           ['Cambios totales', String(resumen.totalAcciones)],
         ],
+        hallazgos,
         columnas: visibles.map((c) => {
           const info = colInfo(c)
           return {
@@ -553,20 +573,56 @@ export function ExportarAuditoriaModal({
     return val == null ? '' : String(val)
   }
 
-  const descargarExcel = () => {
+  const descargarExcel = async () => {
+    const ExcelJS = (await import('exceljs')).default
+    const wb = new ExcelJS.Workbook()
+    wb.creator = miNombre || miUsuario || 'La Cantera'
+    wb.created = new Date()
+
+    const wsRes = wb.addWorksheet('Resumen y Hallazgos')
+    wsRes.columns = [{ width: 32 }, { width: 70 }]
+    wsRes.addRow([`Reporte de Auditoría · ${agrupacionLabel}`, `${desde} al ${hasta}`]).font = { bold: true, size: 13 }
+    wsRes.addRow(['Criterio', criterioTexto])
+    wsRes.addRow(['Sesiones', resumen.totalSesiones])
+    wsRes.addRow(['Tiempo conectado', fmtDuracionCorta(resumen.totalDuracionSeg)])
+    wsRes.addRow(['Entradas / Salidas', `${resumen.totalAccesos} / ${resumen.totalDesconexiones}`])
+    wsRes.addRow(['Cambios totales', `${resumen.totalAcciones} (${resumen.totalInserts} altas, ${resumen.totalUpdates} ediciones, ${resumen.totalDeletes} bajas)`])
+    wsRes.addRow([])
+    const rHallTit = wsRes.addRow(['HALLAZGOS CLAVE PARA REVISIÓN HUMANA', 'DETALLE'])
+    rHallTit.eachCell((cell) => {
+      cell.font = { bold: true, color: { argb: 'FFFFFFFF' } }
+      cell.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FF8C2F1F' } }
+    })
+    if (hallazgos.length === 0) {
+      wsRes.addRow(['Sin alertas críticas', 'No se detectaron bajas, cambios de permisos ni eventos atípicos en este corte.'])
+    } else {
+      for (const h of hallazgos) {
+        wsRes.addRow([`[${h.severidad.toUpperCase()}] ${h.titulo}`, h.detalle])
+      }
+    }
+
+    const ws = wb.addWorksheet('Detalle Auditoría')
+    ws.columns = visibles.map((c) => {
+      const info = colInfo(c)
+      return { header: info.etiqueta, width: info.anchoExcel }
+    })
+    const headerRow = ws.getRow(1)
+    headerRow.eachCell((cell) => {
+      cell.font = { bold: true, color: { argb: 'FFFFFFFF' } }
+      cell.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FF8C2F1F' } }
+    })
+    for (const f of filas) {
+      ws.addRow(visibles.map((c) => valorCrudoExcel(f, c)))
+    }
+    if (filas.length > 0) {
+      const totRow = ws.addRow(totalesFila)
+      totRow.font = { bold: true }
+    }
+    ws.views = [{ state: 'frozen', ySplit: 1 }]
+
+    const buffer = await wb.xlsx.writeBuffer()
     bajarArchivo(
-      escribirXlsx({
-        nombre: 'Auditoria',
-        columnas: visibles.map((c) => {
-          const info = colInfo(c)
-          return { titulo: info.etiqueta, ancho: info.anchoExcel }
-        }),
-        filas: [
-          ...filas.map((f) => visibles.map((c) => valorCrudoExcel(f, c))),
-          [],
-          totalesFila,
-        ],
-      }),
+      new Blob([buffer], { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' }),
       nombreArchivo('xlsx'),
     )
   }
@@ -623,7 +679,7 @@ export function ExportarAuditoriaModal({
                 variant="outline"
                 icon={<FileSpreadsheet className="size-4" />}
                 disabled={sinDatos}
-                onClick={descargarExcel}
+                onClick={() => void descargarExcel()}
               >
                 Excel
               </Button>
@@ -986,10 +1042,40 @@ export function ExportarAuditoriaModal({
           {periodo.isLoading ? <Cargando texto="Consultando movimientos del rango…" /> : null}
           {periodo.error ? <ErrorDeCarga error={periodo.error} /> : null}
 
+          {topeAlcanzado ? (
+            <div className="border-warning/40 bg-warning-soft text-ink rounded-xl border px-3 py-2 text-xs">
+              <strong>Corte de lectura alcanzado (3.000 eventos):</strong> este rango contiene mucha actividad. Acote las fechas o filtre por usuario/módulo si necesita auditoría exhaustiva.
+            </div>
+          ) : null}
+
+          {hallazgos.length > 0 ? (
+            <div className="border-hairline bg-canvas/65 rounded-xl border p-3">
+              <p className="text-tierra-700 dark:text-tierra-300 mb-2 text-xs font-bold uppercase tracking-wider">
+                Hallazgos clave para revisión ({hallazgos.length})
+              </p>
+              <div className="grid gap-2 sm:grid-cols-2">
+                {hallazgos.map((h) => (
+                  <div
+                    key={h.id}
+                    className={cn(
+                      'border-hairline bg-surface rounded-lg border px-2.5 py-2 text-xs',
+                      h.severidad === 'alta' && 'border-danger/40',
+                    )}
+                  >
+                    <p className={cn('font-semibold', h.severidad === 'alta' ? 'text-danger' : 'text-ink')}>
+                      {h.titulo}
+                    </p>
+                    <p className="text-ink/65 mt-0.5 leading-snug">{h.detalle}</p>
+                  </div>
+                ))}
+              </div>
+            </div>
+          ) : null}
+
           <div>
             <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
               <p className="text-ink text-xs font-semibold uppercase tracking-wider">
-                Vista previa ({formatoPresentacion === 'fichas' ? 'Fichas visuales' : 'Tabla'} · {Math.min(filas.length, 100)} de {filas.length})
+                Vista previa ({formatoPresentacion === 'fichas' ? 'Fichas visuales' : 'Tabla'} · {Math.min(filas.length, formatoPresentacion === 'fichas' ? 60 : 100)} de {filas.length})
               </p>
             </div>
 

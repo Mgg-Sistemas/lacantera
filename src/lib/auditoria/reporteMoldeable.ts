@@ -1,5 +1,4 @@
 import {
-  TONO,
   VERBOS,
   nombreDeTabla,
   type Movimiento,
@@ -20,6 +19,7 @@ export type ModoAgrupacionAuditoria =
   | 'usuario'
   | 'sesion'
   | 'modulo'
+  | 'modulo_usuario'
   | 'operacion'
   | 'hora'
   | 'dia'
@@ -231,14 +231,16 @@ export const CAMPOS_POR_DEFECTO_AUDITORIA: Record<ModoAgrupacionAuditoria, strin
     'acciones',
     'modulo',
     'interpretacion',
+    'detalle_cambios',
     'dispositivo_ip',
   ],
-  modulo: ['grupo', 'inserts', 'updates', 'deletes', 'acciones', 'usuario_label', 'interpretacion'],
-  operacion: ['grupo', 'acciones', 'modulo', 'usuario_label', 'interpretacion'],
-  hora: ['grupo', 'sesiones', 'duracion_seg', 'acciones', 'usuario_label', 'modulo', 'interpretacion'],
-  dia: ['grupo', 'sesiones', 'duracion_seg', 'acciones', 'usuario_label', 'modulo', 'interpretacion'],
-  semana: ['grupo', 'sesiones', 'duracion_seg', 'acciones', 'usuario_label', 'modulo', 'interpretacion'],
-  mes: ['grupo', 'sesiones', 'duracion_seg', 'acciones', 'usuario_label', 'modulo', 'interpretacion'],
+  modulo: ['grupo', 'inserts', 'updates', 'deletes', 'acciones', 'usuario_label', 'interpretacion', 'detalle_cambios'],
+  modulo_usuario: ['modulo', 'usuario_label', 'inserts', 'updates', 'deletes', 'acciones', 'fecha_inicio', 'interpretacion', 'detalle_cambios'],
+  operacion: ['grupo', 'acciones', 'modulo', 'usuario_label', 'interpretacion', 'detalle_cambios'],
+  hora: ['grupo', 'sesiones', 'duracion_seg', 'acciones', 'usuario_label', 'modulo', 'interpretacion', 'detalle_cambios'],
+  dia: ['grupo', 'sesiones', 'duracion_seg', 'acciones', 'usuario_label', 'modulo', 'interpretacion', 'detalle_cambios'],
+  semana: ['grupo', 'sesiones', 'duracion_seg', 'acciones', 'usuario_label', 'modulo', 'interpretacion', 'detalle_cambios'],
+  mes: ['grupo', 'sesiones', 'duracion_seg', 'acciones', 'usuario_label', 'modulo', 'interpretacion', 'detalle_cambios'],
   detallado: [
     'fecha_inicio',
     'usuario_label',
@@ -247,6 +249,7 @@ export const CAMPOS_POR_DEFECTO_AUDITORIA: Record<ModoAgrupacionAuditoria, strin
     'tabla_label',
     'interpretacion',
     'detalle_cambios',
+    'motivo',
   ],
 }
 
@@ -278,8 +281,25 @@ export function esColumnaAplicableModoAuditoria(
       'updates',
       'deletes',
       'modulo',
+      'tabla_label',
+      'interpretacion',
+      'detalle_cambios',
       'dispositivo_ip',
       'motivo',
+    ].includes(clave)
+  }
+  if (modo === 'modulo_usuario') {
+    return [
+      'modulo',
+      'usuario_label',
+      'inserts',
+      'updates',
+      'deletes',
+      'acciones',
+      'tabla_label',
+      'fecha_inicio',
+      'interpretacion',
+      'detalle_cambios',
     ].includes(clave)
   }
   if (modo === 'modulo' || modo === 'operacion') {
@@ -292,6 +312,7 @@ export function esColumnaAplicableModoAuditoria(
       'accesos',
       'desconexiones',
       'modulo',
+      'tabla_label',
       'usuario_label',
       'interpretacion',
       'detalle_cambios',
@@ -309,7 +330,11 @@ export function esColumnaAplicableModoAuditoria(
       'deletes',
       'acciones',
       'modulo',
+      'tabla_label',
       'fecha_inicio',
+      'dispositivo_ip',
+      'interpretacion',
+      'detalle_cambios',
     ].includes(clave)
   }
   // hora | dia | semana | mes
@@ -323,6 +348,10 @@ export function esColumnaAplicableModoAuditoria(
     'updates',
     'deletes',
     'acciones',
+    'usuario_label',
+    'modulo',
+    'interpretacion',
+    'detalle_cambios',
   ].includes(clave)
 }
 
@@ -379,6 +408,10 @@ function coincideLista(lista: string[], valor: string): boolean {
   return lista.includes(valor)
 }
 
+function esEventoDeTrabajoReporte(e: Movimiento): boolean {
+  return e.tabla !== 'acceso' && e.operacion !== 'ACCESO' && e.operacion !== 'DESCONEXION'
+}
+
 export function filtrarDatosAuditoria(
   movimientos: Movimiento[],
   sesiones: SesionConEventos[],
@@ -398,6 +431,14 @@ export function filtrarDatosAuditoria(
     return true
   })
 
+  // Los filtros cruzados recortan lo que ocurre DENTRO de una sesión, no solo
+  // qué sesiones aparecen: en «Por Sesión» las cuentas salen de los eventos.
+  const idsMovFiltrados = new Set(movFiltrados.map((m) => m.id))
+  const hayFiltrosEvento = filtros.operacionesSel.length > 0 || filtros.tablasSel.length > 0
+
+  const eventosDeSesion = (s: SesionConEventos): Movimiento[] =>
+    s.eventos.filter((ev) => idsMovFiltrados.has(ev.id))
+
   const sesFiltradas = sesiones
     .filter((s) => {
       if (!filtros.incluirSistema && s.usuario_id === '__sistema__') return false
@@ -409,7 +450,26 @@ export function filtrarDatosAuditoria(
           return false
         }
       }
+      if (hayFiltrosEvento && eventosDeSesion(s).length === 0) return false
       return true
+    })
+    .map((s) => {
+      const eventos = eventosDeSesion(s)
+      const eventosTrabajo = eventos.filter(esEventoDeTrabajoReporte)
+      const accionesCount = eventosTrabajo.length
+      const modulos = [
+        ...new Set(eventosTrabajo.map((ev) => ev.modulo ?? nombreDeTabla(ev.tabla))),
+      ]
+      return {
+        ...s,
+        eventos,
+        acciones_count: accionesCount,
+        modulos,
+        resumenActividad:
+          accionesCount > 0
+            ? s.resumenActividad
+            : 'Ingresó sin cambios en tablas (consulta / navegación)',
+      }
     })
 
   return { movimientos: movFiltrados, sesiones: sesFiltradas }
@@ -426,21 +486,230 @@ function topLista(mapa: Map<string, number>, limite = 3): string {
   return top.map(([k, n]) => `${k} (${n})`).join(', ')
 }
 
-function resumirHechos(eventos: Movimiento[], limite = 2): string {
-  const trabajo = eventos.filter((e) => e.tabla !== 'acceso' && e.operacion !== 'DESCONEXION')
-  const fuente = trabajo.length > 0 ? trabajo : eventos
-  if (fuente.length === 0) return ''
-  const vistos = new Set<string>()
-  const frases: string[] = []
-  for (const ev of fuente) {
-    const f = interpretarMovimientoHumano(ev, undefined).frasePrincipal.replace(/\.$/, '')
-    if (!vistos.has(f)) {
-      vistos.add(f)
-      frases.push(f)
-    }
-    if (frases.length >= limite) break
+const TABLAS_SEGURIDAD = new Set([
+  'clave',
+  'roles',
+  'rol_permisos',
+  'usuarios_roles',
+  'autorizaciones',
+  'restricciones',
+  'perfiles',
+])
+
+const TABLAS_SENSIBLES = new Set([
+  'precios_venta',
+  'tasas_cambio',
+  'cuentas_tesoreria',
+  'tesoreria_movimientos',
+  'nomina_conceptos',
+  'nomina_novedades_montos',
+  'nomina_parametros',
+  'nomina_periodos',
+  'nomina_tabulador',
+  'respaldo',
+  'respaldo_programacion',
+  'respaldo_destinatarios',
+  'compras_ordenes',
+  'inventario_bajas',
+])
+
+const VERBO_CONTEO: Record<Operacion, [string, string]> = {
+  INSERT: ['creó', 'creaciones'],
+  UPDATE: ['editó', 'ediciones'],
+  DELETE: ['eliminó', 'eliminaciones'],
+  ACCESO: ['entró', 'entradas'],
+  DESCONEXION: ['salió', 'salidas'],
+  CLAVE: ['cambió clave', 'cambios de clave'],
+}
+
+/**
+ * Resume el trabajo real de un conjunto de eventos en lenguaje natural agrupado
+ * por entidad y acción (ej. "4 Órdenes de compra (creó 3, editó 1)"), destacando
+ * bajas o cambios de seguridad cuando existan.
+ */
+export function resumirActividadHumana(eventos: Movimiento[], limite = 3): string {
+  const trabajo = eventos.filter(
+    (e) => e.tabla !== 'acceso' && e.operacion !== 'ACCESO' && e.operacion !== 'DESCONEXION',
+  )
+  if (trabajo.length === 0) {
+    const accesos = eventos.filter((e) => e.operacion === 'ACCESO').length
+    return accesos > 0
+      ? `Solo consulta / navegación (${accesos} ${accesos === 1 ? 'entrada' : 'entradas'} sin modificaciones)`
+      : 'Sin cambios en registros'
   }
-  return frases.join(' · ')
+
+  const porTabla = new Map<
+    string,
+    { label: string; total: number; inserts: number; updates: number; deletes: number; claves: number }
+  >()
+  for (const ev of trabajo) {
+    const label = ev.tabla === 'respaldo' ? 'Respaldo de base' : nombreDeTabla(ev.tabla)
+    let cur = porTabla.get(label)
+    if (!cur) {
+      cur = { label, total: 0, inserts: 0, updates: 0, deletes: 0, claves: 0 }
+      porTabla.set(label, cur)
+    }
+    cur.total++
+    if (ev.operacion === 'INSERT') cur.inserts++
+    else if (ev.operacion === 'UPDATE') cur.updates++
+    else if (ev.operacion === 'DELETE') cur.deletes++
+    else if (ev.operacion === 'CLAVE') cur.claves++
+  }
+
+  const ordenadas = [...porTabla.values()].sort(
+    (a, b) => (b.deletes > 0 ? 1 : 0) - (a.deletes > 0 ? 1 : 0) || b.total - a.total,
+  )
+
+  const segmentos = ordenadas.slice(0, limite).map((t) => {
+    const ops: string[] = []
+    if (t.inserts > 0) ops.push(`${t.inserts} ${t.inserts === 1 ? 'alta' : 'altas'}`)
+    if (t.updates > 0) ops.push(`${t.updates} ${t.updates === 1 ? 'edición' : 'ediciones'}`)
+    if (t.deletes > 0) ops.push(`${t.deletes} ${t.deletes === 1 ? 'baja' : 'bajas'}`)
+    if (t.claves > 0) ops.push(`${t.claves} ${VERBO_CONTEO.CLAVE[1]}`)
+    return `${t.label} (${ops.join(', ')})`
+  })
+  const extra = ordenadas.length > limite ? ` y ${ordenadas.length - limite} más` : ''
+  return `${trabajo.length} ${trabajo.length === 1 ? 'acción' : 'acciones'} en: ${segmentos.join(' · ')}${extra}`
+}
+
+/**
+ * Resume los cambios concretos más relevantes (bajas, valores Antes -> Después,
+ * motivos y ejemplos puntuales) en vez de repetir conteos globales vacíos.
+ */
+export function resumirCambiosConcretos(eventos: Movimiento[], limite = 3): string {
+  const trabajo = eventos.filter(
+    (e) => e.tabla !== 'acceso' && e.operacion !== 'ACCESO' && e.operacion !== 'DESCONEXION',
+  )
+  if (trabajo.length === 0) return 'Solo consulta / lectura (sin escrituras)'
+
+  const ordenados = [...trabajo].sort((a, b) => {
+    const prio = (m: Movimiento) =>
+      m.operacion === 'DELETE' ? 4 : m.operacion === 'CLAVE' || TABLAS_SEGURIDAD.has(m.tabla) ? 3 : m.motivo ? 2 : m.operacion === 'UPDATE' ? 1 : 0
+    return prio(b) - prio(a) || ms(b.ocurrido_en) - ms(a.ocurrido_en)
+  })
+
+  const piezas: string[] = []
+  const vistos = new Set<string>()
+  for (const ev of ordenados) {
+    let txt = ''
+    if (ev.operacion === 'DELETE') {
+      const ref = ev.etiqueta ? `«${ev.etiqueta}»` : nombreDeTabla(ev.tabla)
+      txt = `Baja en ${nombreDeTabla(ev.tabla)}: ${ref}`
+    } else if (ev.operacion === 'UPDATE') {
+      const diff = resumirAntesDespuesInline(ev, 2)
+      const ref = ev.etiqueta ? `${ev.etiqueta} — ` : `${nombreDeTabla(ev.tabla)}: `
+      txt = `${ref}${diff.textoCompacto}`
+    } else if (ev.operacion === 'CLAVE') {
+      txt = `Cambio de clave${ev.etiqueta ? ` (${ev.etiqueta})` : ''}`
+    } else {
+      const interp = interpretarMovimientoHumano(ev, undefined)
+      txt = interp.frasePrincipal.replace(/\.$/, '')
+    }
+    if (ev.motivo?.trim()) {
+      txt += ` · Motivo: ${ev.motivo.trim()}`
+    }
+    if (!vistos.has(txt)) {
+      vistos.add(txt)
+      piezas.push(txt)
+    }
+    if (piezas.length >= limite) break
+  }
+
+  return piezas.join(' | ')
+}
+
+export interface HallazgoAuditoria {
+  id: string
+  severidad: 'alta' | 'media' | 'info'
+  titulo: string
+  detalle: string
+  cantidad: number
+}
+
+export function extraerHallazgosAuditoria(
+  movimientos: Movimiento[],
+  sesiones: SesionConEventos[],
+): HallazgoAuditoria[] {
+  const hallazgos: HallazgoAuditoria[] = []
+
+  const bajas = movimientos.filter((m) => m.operacion === 'DELETE')
+  if (bajas.length > 0) {
+    const ejemplos = bajas
+      .slice(0, 3)
+      .map((m) => `${nombreDeTabla(m.tabla)}${m.etiqueta ? ` «${m.etiqueta}»` : ''} (${m.nombre?.trim() || m.usuario})`)
+      .join(', ')
+    hallazgos.push({
+      id: 'bajas',
+      severidad: 'alta',
+      titulo: `${bajas.length} ${bajas.length === 1 ? 'eliminación o baja registrada' : 'eliminaciones / bajas registradas'}`,
+      detalle: `${ejemplos}${bajas.length > 3 ? ` (+${bajas.length - 3} más)` : ''}.`,
+      cantidad: bajas.length,
+    })
+  }
+
+  const seguridad = movimientos.filter(
+    (m) => m.operacion === 'CLAVE' || TABLAS_SEGURIDAD.has(m.tabla),
+  )
+  if (seguridad.length > 0) {
+    const actores = [...new Set(seguridad.map((m) => m.nombre?.trim() || m.usuario))].slice(0, 3).join(', ')
+    const cosas = [...new Set(seguridad.map((m) => nombreDeTabla(m.tabla)))].slice(0, 3).join(', ')
+    hallazgos.push({
+      id: 'seguridad',
+      severidad: 'alta',
+      titulo: `${seguridad.length} ${seguridad.length === 1 ? 'cambio de seguridad / permisos' : 'cambios de seguridad y permisos'}`,
+      detalle: `Afecta ${cosas} · por ${actores}.`,
+      cantidad: seguridad.length,
+    })
+  }
+
+  const sensibles = movimientos.filter(
+    (m) => m.operacion !== 'DELETE' && !TABLAS_SEGURIDAD.has(m.tabla) && TABLAS_SENSIBLES.has(m.tabla),
+  )
+  if (sensibles.length > 0) {
+    const porTipo = new Map<string, number>()
+    for (const m of sensibles) {
+      const k = m.tabla === 'respaldo' ? 'Respaldo' : nombreDeTabla(m.tabla)
+      porTipo.set(k, (porTipo.get(k) ?? 0) + 1)
+    }
+    hallazgos.push({
+      id: 'sensibles',
+      severidad: 'media',
+      titulo: `${sensibles.length} ${sensibles.length === 1 ? 'movimiento en áreas críticas' : 'movimientos en áreas críticas'}`,
+      detalle: `Incluye: ${topLista(porTipo, 4)}.`,
+      cantidad: sensibles.length,
+    })
+  }
+
+  const conMotivo = movimientos.filter((m) => Boolean(m.motivo?.trim()) && m.tabla !== 'acceso' && m.operacion !== 'DESCONEXION')
+  if (conMotivo.length > 0) {
+    const ejemplos = conMotivo
+      .slice(0, 2)
+      .map((m) => `${nombreDeTabla(m.tabla)}: «${m.motivo!.trim()}»`)
+      .join(' · ')
+    hallazgos.push({
+      id: 'motivos',
+      severidad: 'info',
+      titulo: `${conMotivo.length} ${conMotivo.length === 1 ? 'acción con justificación manual' : 'acciones con justificación manual'}`,
+      detalle: ejemplos,
+      cantidad: conMotivo.length,
+    })
+  }
+
+  const sinCierreLimpio = sesiones.filter(
+    (s) => s.estado === 'inactiva' || s.motivo_fin === 'inactiva' || s.motivo_fin === 'pestana_cerrada',
+  )
+  if (sinCierreLimpio.length > 0) {
+    const quienes = [...new Set(sinCierreLimpio.map((s) => s.nombre?.trim() || s.usuario))].slice(0, 3).join(', ')
+    hallazgos.push({
+      id: 'sesiones-sin-cierre',
+      severidad: 'info',
+      titulo: `${sinCierreLimpio.length} ${sinCierreLimpio.length === 1 ? 'sesión cerrada sin botón Salir' : 'sesiones cerradas sin botón Salir'}`,
+      detalle: `Por inactividad o cierre de pestaña (${quienes}).`,
+      cantidad: sinCierreLimpio.length,
+    })
+  }
+
+  return hallazgos
 }
 
 export function procesarFilasReporteAuditoria(
@@ -464,8 +733,9 @@ export function procesarFilasReporteAuditoria(
         (m.despues?.dispositivo as string | undefined) ??
           (m.tabla === 'acceso' ? m.etiqueta : null),
       )
-      const esTrabajo = m.tabla !== 'acceso' && m.operacion !== 'DESCONEXION'
+      const esTrabajo = m.tabla !== 'acceso' && m.operacion !== 'ACCESO' && m.operacion !== 'DESCONEXION'
       const detalle = diff.textoCompacto || interp.subtitulo || nombreDeTabla(m.tabla)
+      const tieneEtiqueta = Boolean(m.etiqueta && interp.frasePrincipal.includes(m.etiqueta))
       filas.push({
         id: String(m.id),
         ordenFecha: ms(m.ocurrido_en),
@@ -473,7 +743,7 @@ export function procesarFilasReporteAuditoria(
         usuario_label: autor,
         sesiones: m.sesion_id ? 1 : 0,
         duracion_seg: Number(m.despues?.duracion_seg ?? 0) || 0,
-        accesos: m.operacion === 'ACCESO' && m.tabla === 'acceso' ? 1 : 0,
+        accesos: m.operacion === 'ACCESO' ? 1 : 0,
         desconexiones: m.operacion === 'DESCONEXION' ? 1 : 0,
         inserts: m.operacion === 'INSERT' ? 1 : 0,
         updates: m.operacion === 'UPDATE' ? 1 : 0,
@@ -483,9 +753,9 @@ export function procesarFilasReporteAuditoria(
         tabla_label: nombreDeTabla(m.tabla),
         operacion_label: VERBOS[m.operacion] ?? m.operacion,
         fecha_inicio: fechaHora(m.ocurrido_en),
-        fecha_fin: TONO[m.operacion],
+        fecha_fin: '—',
         dispositivo_ip: [disp ?? '', m.ip ?? ''].filter(Boolean).join(' · ') || '—',
-        interpretacion: m.etiqueta ? `${interp.frasePrincipal} (${m.etiqueta})` : interp.frasePrincipal,
+        interpretacion: m.etiqueta && !tieneEtiqueta ? `${interp.frasePrincipal} (${m.etiqueta})` : interp.frasePrincipal,
         detalle_cambios: detalle,
         motivo: m.motivo ?? '—',
       })
@@ -506,17 +776,17 @@ export function procesarFilasReporteAuditoria(
         }
       }
       const autor = s.nombre?.trim() ? `${s.nombre} (@${s.usuario})` : s.usuario
-      const hechos = resumirHechos(s.eventos, 2)
+      const hechos = resumirActividadHumana(s.eventos, 3)
       const entidades = topLista(tablasCount, 3)
       const modTxt = s.modulos.join(', ') || 'Solo navegación / consulta'
       const interpretacion =
-        hechos && s.acciones_count > 0
-          ? `${s.resumenActividad}. ${hechos}.`
+        s.acciones_count > 0
+          ? `${hechos}. (${s.estado === 'en_linea' ? 'En línea' : etiquetaMotivoFin(s.motivo_fin)} · ${fmtDuracionCorta(s.duracion_segundos)})`
           : s.resumenActividad
       const detalleCambios =
         s.acciones_count > 0
-          ? `${inserts} altas · ${updates} ediciones · ${deletes} bajas · Entidades: ${entidades}`
-          : 'Sin escrituras en tablas durante esta sesión'
+          ? resumirCambiosConcretos(s.eventos, 3)
+          : 'Ingresó solo para consultar pantallas (sin cambios en registros)'
       filas.push({
         id: s.id,
         ordenFecha: ms(s.inicio_en),
@@ -632,7 +902,7 @@ export function procesarFilasReporteAuditoria(
         const dTxt = [disp ?? '', m.ip ? `IP ${m.ip}` : ''].filter(Boolean).join(' · ')
         if (dTxt) u.ultimoDisp = dTxt
       }
-      if (m.operacion === 'ACCESO' && m.tabla === 'acceso') u.accesos++
+      if (m.operacion === 'ACCESO') u.accesos++
       else if (m.operacion === 'DESCONEXION') u.desconexiones++
       else {
         u.acciones++
@@ -650,12 +920,13 @@ export function procesarFilasReporteAuditoria(
       const modsTxt = topLista(u.modCounts, 3)
       const tabsTxt = topLista(u.tabCounts, 3)
       const ordenados = [...u.eventos].sort((a, b) => ms(b.ocurrido_en) - ms(a.ocurrido_en))
-      const recientes = resumirHechos(ordenados, 2)
+      const resumenAct = resumirActividadHumana(ordenados, 3)
+      const cambiosConcretos = resumirCambiosConcretos(ordenados, 3)
       const interpretacion =
         u.acciones > 0
-          ? `Operó en ${modsTxt} sobre ${tabsTxt}.${recientes ? ` Reciente: ${recientes}.` : ''}`
+          ? resumenAct
           : u.accesos > 0
-            ? `Ingresó al sistema ${u.accesos} ${u.accesos === 1 ? 'vez' : 'veces'} (${fmtDuracionCorta(u.duracion)}) sin escrituras en módulos.`
+            ? `Ingresó al sistema ${u.accesos} ${u.accesos === 1 ? 'vez' : 'veces'} (${fmtDuracionCorta(u.duracion)}) solo para consultar información.`
             : `${u.sesiones} sesiones (${fmtDuracionCorta(u.duracion)})`
 
       filas.push({
@@ -678,10 +949,100 @@ export function procesarFilasReporteAuditoria(
         fecha_fin: '—',
         dispositivo_ip: u.ultimoDisp || '—',
         interpretacion,
-        detalle_cambios:
-          u.acciones > 0
-            ? `${u.inserts} altas · ${u.updates} ediciones · ${u.deletes} bajas · Tablas: ${tabsTxt}`
-            : `${u.accesos} entradas · ${u.desconexiones} salidas · Sin modificaciones`,
+        detalle_cambios: u.acciones > 0 ? cambiosConcretos : `${u.accesos} entradas · ${u.desconexiones} salidas · Sin modificaciones`,
+        motivo: '—',
+      })
+    }
+  } else if (modo === 'modulo_usuario') {
+    const mapa = new Map<
+      string,
+      {
+        modulo: string
+        usuarioLabel: string
+        accesos: number
+        desconexiones: number
+        inserts: number
+        updates: number
+        deletes: number
+        acciones: number
+        tablas: Map<string, number>
+        eventos: Movimiento[]
+        ultimo: number
+        ultimoIso: string
+      }
+    >()
+
+    for (const m of movimientos) {
+      const mod = m.modulo ?? nombreDeTabla(m.tabla)
+      const uid = m.usuario_id ?? (m.usuario || '__sistema__')
+      const uLabel =
+        uid === '__sistema__'
+          ? 'Sistema automático'
+          : m.nombre?.trim()
+            ? `${m.nombre} (@${m.usuario})`
+            : m.usuario || 'SISTEMA'
+      const key = `${mod}::${uid}`
+      let cur = mapa.get(key)
+      if (!cur) {
+        cur = {
+          modulo: mod,
+          usuarioLabel: uLabel,
+          accesos: 0,
+          desconexiones: 0,
+          inserts: 0,
+          updates: 0,
+          deletes: 0,
+          acciones: 0,
+          tablas: new Map(),
+          eventos: [],
+          ultimo: 0,
+          ultimoIso: '',
+        }
+        mapa.set(key, cur)
+      }
+      cur.eventos.push(m)
+      const t = ms(m.ocurrido_en)
+      if (t > cur.ultimo) {
+        cur.ultimo = t
+        cur.ultimoIso = m.ocurrido_en
+      }
+      const tb = nombreDeTabla(m.tabla)
+      cur.tablas.set(tb, (cur.tablas.get(tb) ?? 0) + 1)
+      if (m.operacion === 'ACCESO') cur.accesos++
+      else if (m.operacion === 'DESCONEXION') cur.desconexiones++
+      else {
+        cur.acciones++
+        if (m.operacion === 'INSERT') cur.inserts++
+        else if (m.operacion === 'UPDATE') cur.updates++
+        else if (m.operacion === 'DELETE') cur.deletes++
+      }
+    }
+
+    for (const [k, v] of mapa.entries()) {
+      const ordenados = [...v.eventos].sort((a, b) => ms(b.ocurrido_en) - ms(a.ocurrido_en))
+      const resumenAct = resumirActividadHumana(ordenados, 3)
+      const cambiosConcretos = resumirCambiosConcretos(ordenados, 3)
+      filas.push({
+        id: k,
+        ordenFecha: v.ultimo,
+        grupo: `${v.modulo} · ${v.usuarioLabel}`,
+        usuario_label: v.usuarioLabel,
+        sesiones: 0,
+        duracion_seg: 0,
+        accesos: v.accesos,
+        desconexiones: v.desconexiones,
+        inserts: v.inserts,
+        updates: v.updates,
+        deletes: v.deletes,
+        acciones: v.acciones,
+        modulo: v.modulo,
+        tabla_label: topLista(v.tablas, 3),
+        operacion_label: 'Módulo × Usuario',
+        fecha_inicio: v.ultimoIso ? fechaHora(v.ultimoIso) : '—',
+        fecha_fin: '—',
+        dispositivo_ip: '—',
+        interpretacion: v.acciones > 0 ? resumenAct : 'Solo consulta / sesión',
+        detalle_cambios: cambiosConcretos,
         motivo: '—',
       })
     }
@@ -746,7 +1107,7 @@ export function procesarFilasReporteAuditoria(
       cur.modulos.set(mod, (cur.modulos.get(mod) ?? 0) + 1)
       const tb = nombreDeTabla(m.tabla)
       cur.tablas.set(tb, (cur.tablas.get(tb) ?? 0) + 1)
-      if (m.operacion === 'ACCESO' && m.tabla === 'acceso') cur.accesos++
+      if (m.operacion === 'ACCESO') cur.accesos++
       else if (m.operacion === 'DESCONEXION') cur.desconexiones++
       else {
         cur.acciones++
@@ -762,11 +1123,12 @@ export function procesarFilasReporteAuditoria(
       const topTabs = topLista(v.tablas, 3)
       const topMods = topLista(v.modulos, 3)
       const ordenados = [...v.eventos].sort((a, b) => ms(b.ocurrido_en) - ms(a.ocurrido_en))
-      const recientes = resumirHechos(ordenados, 2)
+      const resumenAct = resumirActividadHumana(ordenados, 3)
+      const cambiosConcretos = resumirCambiosConcretos(ordenados, 3)
       const interpretacion =
         modo === 'modulo'
-          ? `${v.usuarios.size} ${v.usuarios.size === 1 ? 'persona' : 'personas'} (${topUsrs}) sobre ${topTabs}.${recientes ? ` Reciente: ${recientes}.` : ''}`
-          : `${totalOp} eventos en ${topMods} por ${topUsrs}.${recientes ? ` Ej.: ${recientes}.` : ''}`
+          ? `${v.usuarios.size} ${v.usuarios.size === 1 ? 'persona' : 'personas'} (${topUsrs}): ${resumenAct}`
+          : `${totalOp} eventos por ${topUsrs} · ${resumenAct}`
 
       filas.push({
         id: k,
@@ -788,7 +1150,7 @@ export function procesarFilasReporteAuditoria(
         fecha_fin: '—',
         dispositivo_ip: '—',
         interpretacion,
-        detalle_cambios: `${v.inserts} altas · ${v.updates} ediciones · ${v.deletes} bajas · Tablas: ${topTabs}`,
+        detalle_cambios: cambiosConcretos,
         motivo: '—',
       })
     }
@@ -849,7 +1211,7 @@ export function procesarFilasReporteAuditoria(
       b.eventos.push(m)
       const persona = m.nombre?.trim() || m.usuario || 'SISTEMA'
       b.usuarios.set(persona, (b.usuarios.get(persona) ?? 0) + 1)
-      if (m.operacion === 'ACCESO' && m.tabla === 'acceso') b.accesos++
+      if (m.operacion === 'ACCESO') b.accesos++
       else if (m.operacion === 'DESCONEXION') b.desconexiones++
       else {
         b.acciones++
@@ -865,10 +1227,11 @@ export function procesarFilasReporteAuditoria(
       const topUsrs = topLista(b.usuarios, 3)
       const topMods = topLista(b.modulos, 3)
       const ordenados = [...b.eventos].sort((a, b2) => ms(b2.ocurrido_en) - ms(a.ocurrido_en))
-      const recientes = resumirHechos(ordenados, 2)
+      const resumenAct = resumirActividadHumana(ordenados, 3)
+      const cambiosConcretos = resumirCambiosConcretos(ordenados, 3)
       const interpretacion =
         b.acciones > 0
-          ? `${b.usuarios.size} ${b.usuarios.size === 1 ? 'persona' : 'personas'} en ${topMods}.${recientes ? ` Destacado: ${recientes}.` : ''}`
+          ? `${b.usuarios.size} ${b.usuarios.size === 1 ? 'persona' : 'personas'} (${topUsrs}) · ${resumenAct}`
           : `${b.sesiones} sesiones (${fmtDuracionCorta(b.duracion)}) por ${topUsrs} sin modificaciones en tablas.`
       filas.push({
         id: k,
@@ -890,10 +1253,7 @@ export function procesarFilasReporteAuditoria(
         fecha_fin: '—',
         dispositivo_ip: '—',
         interpretacion,
-        detalle_cambios:
-          b.acciones > 0
-            ? `${b.sesiones} sesiones · ${b.inserts} altas · ${b.updates} ediciones · ${b.deletes} bajas · Módulos: ${topMods}`
-            : `${b.accesos} entradas · ${b.desconexiones} salidas · Participantes: ${topUsrs}`,
+        detalle_cambios: b.acciones > 0 ? cambiosConcretos : `${b.accesos} entradas · ${b.desconexiones} salidas · Solo consulta`,
         motivo: '—',
       })
     }
