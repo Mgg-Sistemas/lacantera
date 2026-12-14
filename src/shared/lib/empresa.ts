@@ -12,7 +12,7 @@
 export const EMPRESA_NOMBRE = 'MINERIA INTERNACIONAL TS, C.A.';
 
 /** Domicilio fiscal (membrete de la nota de envío y documentos formales). */
-export const EMPRESA_DOMICILIO = 'Sector La Cantera, Estado Bolívar, Venezuela';
+export const EMPRESA_DOMICILIO = 'CALLE 8 CASA NRO 04 URB SANTA FE PARROQUIA VISTA HERMOSA MUNICIPIO ANGOSTURA DEL ORINOCO CIUDAD BOLIVAR BOLIVAR ZONA POSTAL 8001';
 
 /** RIF fiscal, para el membrete de los documentos formales. */
 export const EMPRESA_RIF = 'J-50209170-0';
@@ -65,7 +65,7 @@ export const IDENTIDAD_CANTERA: IdentidadEmpresa = {
   nombre: 'MINERIA INTERNACIONAL TS, C.A.',
   rif: EMPRESA_RIF,
   domicilio: EMPRESA_DOMICILIO,
-  ciudad: 'Puerto Ordaz, Estado Bolívar',
+  ciudad: 'Ciudad Bolívar, Estado Bolívar',
   email: EMPRESA_EMAIL,
   whatsapp: EMPRESA_WHATSAPP,
   contacto: EMPRESA_CONTACTO,
@@ -144,7 +144,7 @@ export function identidadDeFila(f: FilaEmpresaRrhh): IdentidadEmpresa {
     nombre: f.nombre,
     rif: f.rif?.trim() || base?.rif || '',
     domicilio: f.domicilio?.trim() || base?.domicilio || '',
-    ciudad: f.ciudad?.trim() || base?.ciudad || 'Puerto Ordaz, Estado Bolívar',
+    ciudad: f.ciudad?.trim() || base?.ciudad || 'Ciudad Bolívar, Estado Bolívar',
     email,
     whatsapp,
     contacto: `${email}  ·  WhatsApp ${whatsapp}`,

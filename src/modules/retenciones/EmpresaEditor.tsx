@@ -8,13 +8,23 @@
    - 'fiscal': lo por-empresa del comprobante (alícuota municipal, licencia, original y copia).
    - 'completo': editor integral con identidad, contacto y ficha fiscal para PC.
    ============================================================ */
-import { useState, type FormEvent } from 'react';
+import { useEffect, useState, type FormEvent } from 'react';
 import { toast } from '@/shared/ui/Toast';
 import { completarRif, formatearRif } from '@/shared/lib/rif';
 import {
   faltaEnEmpresa, guardarEmpresaReceptora,
   type EmpresaReceptora, type EmpresaReceptoraInput,
 } from './empresasReceptoras.repository';
+import { esEmpresaGt } from './empresaActual';
+import { guardarConfigRetencion, type ConfigRetencion } from '@/modules/libroFiscal/retencionesFiscal.repository';
+import {
+  aplicarRegimenMaestro,
+  impuestosVigentesDeCondiciones,
+  listCondiciones,
+  IMPUESTOS_CONFIG_EMPRESA,
+  type ImpuestosEmpresaMap,
+} from '@/modules/libroFiscal/agenteCondiciones.repository';
+import { hoyVenezuela } from '@/shared/lib/rangosFecha';
 
 const COLOR_POR_DEFECTO = '#d97706';
 const esColorValido = (c: string | null | undefined) => /^#[0-9a-fA-F]{6}$/.test(String(c ?? ''));
@@ -24,7 +34,7 @@ const esColorValido = (c: string | null | undefined) => /^#[0-9a-fA-F]{6}$/.test
  *  · 'completo' = editor integral con identidad, contacto y ficha fiscal para PC. */
 export type ModoEmpresaEditor = 'rapido' | 'identidad' | 'fiscal' | 'completo';
 
-export function EmpresaEditor({ empresa, modo, onGuardada, onClose, idForm }: {
+export function EmpresaEditor({ empresa, modo, onGuardada, onClose, idForm, configGt }: {
   /** undefined = crear; definida = editar. El modo 'fiscal' siempre es edición. */
   empresa?: EmpresaReceptora;
   modo: ModoEmpresaEditor;
@@ -33,7 +43,9 @@ export function EmpresaEditor({ empresa, modo, onGuardada, onClose, idForm }: {
   onClose?: () => void;
   /** Id opcional del <form> (para un botón de guardar externo si el llamador lo necesita). */
   idForm?: string;
+  configGt?: ConfigRetencion | null;
 }) {
+  const esBase = empresa ? esEmpresaGt(empresa) : false;
   const esEdicion = !!empresa;
   const verContacto = modo === 'identidad' || modo === 'completo';
   const verFiscal = modo === 'fiscal' || modo === 'completo';
@@ -53,9 +65,38 @@ export function EmpresaEditor({ empresa, modo, onGuardada, onClose, idForm }: {
   const [licenciaMunicipal, setLicenciaMunicipal] = useState(empresa?.licenciaMunicipal ?? '');
   const [imprimirOriginalYCopia, setImprimirOriginalYCopia] = useState(empresa?.imprimirOriginalYCopia === true);
   const [esContribuyenteEspecial, setEsContribuyenteEspecial] = useState(empresa?.esContribuyenteEspecial === true);
+  const [impuestosActivosEmp, setImpuestosActivosEmp] = useState<ImpuestosEmpresaMap>(() => ({
+    ISLR: true,
+    MUNICIPAL: empresa?.esContribuyenteEspecial === true || (esBase && configGt?.retieneMunicipal === true) || (empresa?.alicuotaMunicipal != null && empresa.alicuotaMunicipal > 0),
+    IVA: empresa?.esContribuyenteEspecial === true,
+    IGTF: empresa?.esContribuyenteEspecial === true,
+    ESTADAL: false,
+  }));
 
   const [error, setError] = useState<string | null>(null);
   const [guardando, setGuardando] = useState(false);
+
+  useEffect(() => {
+    if (!verFiscal || !empresa?.id) return;
+    let vivo = true;
+    const hoy = hoyVenezuela();
+    listCondiciones(esBase ? null : empresa.id)
+      .then((todas) => {
+        if (!vivo) return;
+        const propias = esBase ? todas.filter((c) => !c.empresaId || esEmpresaGt({ id: c.empresaId })) : todas;
+        setImpuestosActivosEmp(
+          impuestosVigentesDeCondiciones(propias, empresa.esContribuyenteEspecial === true, hoy, esBase && configGt ? {
+            ISLR: configGt.retieneIslr !== false,
+            MUNICIPAL: configGt.retieneMunicipal === true,
+            IVA: configGt.esContribuyenteEspecial === true,
+            IGTF: configGt.esContribuyenteEspecial === true,
+            ESTADAL: configGt.retieneEstadal === true,
+          } : undefined),
+        );
+      })
+      .catch(() => { /* conserva iniciales */ });
+    return () => { vivo = false; };
+  }, [verFiscal, empresa?.id, empresa?.esContribuyenteEspecial, esBase, configGt]);
 
   const revisarRif = () => {
     const escrito = rif.trim();
@@ -149,6 +190,49 @@ export function EmpresaEditor({ empresa, modo, onGuardada, onClose, idForm }: {
     setError(null); setGuardando(true);
     try {
       const emp = await guardarEmpresaReceptora(input);
+      if (verFiscal || !esEdicion) {
+        try {
+          await aplicarRegimenMaestro({
+            empresaId: esBase ? 'empresa-mits' : emp.id,
+            esEspecial: verFiscal ? esContribuyenteEspecial : emp.esContribuyenteEspecial === true,
+            desde: verFiscal ? hoyVenezuela() : '2026-10-01',
+            motivo: (verFiscal ? esContribuyenteEspecial : emp.esContribuyenteEspecial === true)
+              ? `Ficha fiscal: Contribuyente Especial (${emp.nombreCorto || emp.nombre})`
+              : `Ficha fiscal: Contribuyente Ordinario (${emp.nombreCorto || emp.nombre})`,
+            fuente: (verFiscal ? esContribuyenteEspecial : emp.esContribuyenteEspecial === true) ? 'Ficha fiscal · Contribuyente Especial' : null,
+            impuestos: verFiscal ? impuestosActivosEmp : {
+              ISLR: true,
+              MUNICIPAL: true,
+              IVA: emp.esContribuyenteEspecial === true,
+              IGTF: emp.esContribuyenteEspecial === true,
+              ESTADAL: false,
+            },
+          });
+        } catch {
+          /* si falta columna empresa_id en retencion_agente_condiciones, la ficha básica se guardó */
+        }
+      }
+      if (esBase && configGt) {
+        try {
+          await guardarConfigRetencion({
+            ...configGt,
+            razonSocial: emp.nombre || configGt.razonSocial,
+            rif: emp.rif || configGt.rif,
+            email: emp.email ?? configGt.email,
+            direccionFiscal: emp.direccionFiscal ?? configGt.direccionFiscal,
+            municipio: emp.municipio ?? configGt.municipio,
+            estado: emp.estado ?? configGt.estado,
+            imprimirOriginalYCopia: emp.imprimirOriginalYCopia === true,
+            licenciaMunicipal: emp.licenciaMunicipal ?? configGt.licenciaMunicipal,
+            alicuotaMunicipal: emp.alicuotaMunicipal,
+            esContribuyenteEspecial: verFiscal ? esContribuyenteEspecial : configGt.esContribuyenteEspecial,
+            esAgenteRetencionIva: verFiscal ? impuestosActivosEmp.IVA : configGt.esAgenteRetencionIva,
+            retieneIslr: verFiscal ? impuestosActivosEmp.ISLR : configGt.retieneIslr,
+            retieneMunicipal: verFiscal ? impuestosActivosEmp.MUNICIPAL : configGt.retieneMunicipal,
+            retieneEstadal: verFiscal ? impuestosActivosEmp.ESTADAL : configGt.retieneEstadal,
+          });
+        } catch { /* best effort */ }
+      }
       onGuardada(emp);
     } catch (err) {
       setError(err instanceof Error ? err.message : 'No se pudo guardar la empresa.');
@@ -221,19 +305,75 @@ export function EmpresaEditor({ empresa, modo, onGuardada, onClose, idForm }: {
             <label style={etq}>Régimen Tributario ante el SENIAT</label>
             <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(240px, 1fr))', gap: '.5rem', marginTop: '.35rem' }}>
               <label style={{ display: 'flex', alignItems: 'center', gap: '.6rem', padding: '.55rem .75rem', borderRadius: '6px', border: `1.5px solid ${!esContribuyenteEspecial ? 'var(--primary, #d97706)' : 'var(--border)'}`, background: !esContribuyenteEspecial ? 'rgba(217, 119, 6, 0.08)' : 'transparent', cursor: 'pointer' }}>
-                <input type="radio" name="regimen_seniat" checked={!esContribuyenteEspecial} onChange={() => setEsContribuyenteEspecial(false)} />
+                <input
+                  type="radio"
+                  name="regimen_seniat"
+                  checked={!esContribuyenteEspecial}
+                  onChange={() => {
+                    setEsContribuyenteEspecial(false);
+                    setImpuestosActivosEmp((prev) => ({ ...prev, IVA: false, IGTF: false }));
+                  }}
+                />
                 <div>
                   <div style={{ fontWeight: 600, fontSize: '.84rem', color: 'var(--text)' }}>🏢 Contribuyente Ordinario</div>
-                  <div className="muted" style={{ fontSize: '.74rem' }}>Paga el 100% del IVA al proveedor. Retiene ISLR e ISAE.</div>
+                  <div className="muted" style={{ fontSize: '.74rem' }}>Por defecto no retiene IVA ni percibe IGTF. Impuestos configurables abajo.</div>
                 </div>
               </label>
               <label style={{ display: 'flex', alignItems: 'center', gap: '.6rem', padding: '.55rem .75rem', borderRadius: '6px', border: `1.5px solid ${esContribuyenteEspecial ? '#fbbf24' : 'var(--border)'}`, background: esContribuyenteEspecial ? 'rgba(251, 191, 36, 0.1)' : 'transparent', cursor: 'pointer' }}>
-                <input type="radio" name="regimen_seniat" checked={esContribuyenteEspecial} onChange={() => setEsContribuyenteEspecial(true)} />
+                <input
+                  type="radio"
+                  name="regimen_seniat"
+                  checked={esContribuyenteEspecial}
+                  onChange={() => {
+                    setEsContribuyenteEspecial(true);
+                    setImpuestosActivosEmp((prev) => ({ ...prev, IVA: true, IGTF: true, ISLR: true, MUNICIPAL: true }));
+                  }}
+                />
                 <div>
                   <div style={{ fontWeight: 600, fontSize: '.84rem', color: '#fbbf24' }}>⭐ Contribuyente Especial</div>
                   <div className="muted" style={{ fontSize: '.74rem' }}>Designada por SENIAT. Retiene IVA (75/100%) y percibe IGTF.</div>
                 </div>
               </label>
+            </div>
+          </div>
+
+          {/* Impuestos activos que practica esta empresa */}
+          <div style={{ gridColumn: '1 / -1', background: 'rgba(255, 255, 255, 0.025)', padding: '.75rem', borderRadius: '8px', border: '1px solid var(--border)' }}>
+            <label style={etq}>🎛️ Impuestos activos que practica esta empresa</label>
+            <p className="muted" style={{ margin: '0 0 .5rem', fontSize: '.74rem' }}>
+              Permite diferenciar exactamente qué tributos retiene esta empresa en Control de Retenciones y formularios (incluso entre empresas ordinarias).
+            </p>
+            <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(210px, 1fr))', gap: '.45rem' }}>
+              {IMPUESTOS_CONFIG_EMPRESA.map((imp) => {
+                const marcado = impuestosActivosEmp[imp.clave];
+                const avisoOrd = !esContribuyenteEspecial && imp.requiereEspecialHabitual && marcado;
+                return (
+                  <label
+                    key={imp.clave}
+                    style={{
+                      display: 'flex',
+                      alignItems: 'flex-start',
+                      gap: '.45rem',
+                      padding: '.45rem .6rem',
+                      borderRadius: 6,
+                      cursor: 'pointer',
+                      border: `1px solid ${avisoOrd ? '#f59e0b' : marcado ? 'rgba(16, 185, 129, 0.4)' : 'var(--border)'}`,
+                      background: avisoOrd ? 'rgba(245, 158, 11, 0.08)' : marcado ? 'rgba(16, 185, 129, 0.06)' : 'transparent',
+                    }}
+                  >
+                    <input
+                      type="checkbox"
+                      checked={marcado}
+                      onChange={(e) => setImpuestosActivosEmp((p) => ({ ...p, [imp.clave]: e.target.checked }))}
+                      style={{ marginTop: '.15rem' }}
+                    />
+                    <span style={{ fontSize: '.78rem', lineHeight: 1.3 }}>
+                      <strong style={{ display: 'block', color: 'var(--text)' }}>{imp.corto}</strong>
+                      <span className="muted" style={{ fontSize: '.7rem' }}>{imp.titulo}</span>
+                    </span>
+                  </label>
+                );
+              })}
             </div>
           </div>
 

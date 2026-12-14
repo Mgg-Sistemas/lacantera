@@ -26,6 +26,7 @@ import { useFiltroEnLaDireccion } from '@/lib/enLaDireccion'
 import { enMayuscula } from '@/lib/texto'
 import { useMisPermisos } from '@/lib/api/usuarios'
 import { documento, dolares, telefono } from '@/lib/formato'
+import { PerfilFiscalProveedorModal, usePerfilFiscalProveedor } from '@/modules/proveedores/PerfilFiscalProveedorModal'
 
 const vacio = {
   rif: '',
@@ -76,8 +77,12 @@ export function Proveedores() {
   const guardarUbicacion = useGuardarUbicacionProveedor()
   const [edicion, setEdicion] = useState<(typeof vacio & { id?: number }) | null>(null)
   const [modalDescarga, setModalDescarga] = useState(false)
+  const [verPerfilFiscal, setVerPerfilFiscal] = useState(false)
+  const perfilFiscal = usePerfilFiscalProveedor(edicion?.id != null ? String(edicion.id) : null)
+  const nActFiscal = perfilFiscal.actividades.filter((a) => a.activa !== false).length
 
-  const abrir = (p?: Proveedor) =>
+  const abrir = (p?: Proveedor) => {
+    setVerPerfilFiscal(false)
     setEdicion(
       p
         ? {
@@ -99,6 +104,7 @@ export function Proveedores() {
           }
         : { ...vacio },
     )
+  }
 
   const cambiar = (c: Partial<typeof vacio>) => setEdicion((e) => (e ? { ...e, ...c } : e))
 
@@ -284,32 +290,63 @@ export function Proveedores() {
       {edicion ? (
         <Modal
           abierto
-          onCerrar={() => setEdicion(null)}
+          onCerrar={() => {
+            setVerPerfilFiscal(false)
+            setEdicion(null)
+          }}
           titulo={edicion.id ? 'Editar proveedor' : 'Nuevo proveedor'}
           descripcion="El RIF se guarda normalizado: J-12345678-9."
           acciones={
-            <>
-              <Button variant="ghost" onClick={() => setEdicion(null)}>
-                Cancelar
-              </Button>
-              <Button
-                disabled={guardar.isPending || guardarUbicacion.isPending}
-                onClick={async () => {
-                  const id = await guardar.mutateAsync(edicion)
-                  const pid = edicion.id ?? id
-                  if (pid) {
-                    await guardarUbicacion.mutateAsync({
-                      proveedorId: pid,
-                      lat: edicion.lat,
-                      lng: edicion.lng,
-                    })
-                  }
-                  setEdicion(null)
-                }}
-              >
-                {guardar.isPending || guardarUbicacion.isPending ? 'Guardando…' : 'Guardar'}
-              </Button>
-            </>
+            <div className="flex w-full flex-wrap items-center justify-between gap-2">
+              <div>
+                {edicion.id != null && (
+                  perfilFiscal.tienePerfil ? (
+                    <Button
+                      type="button"
+                      size="sm"
+                      variant="outline"
+                      onClick={() => setVerPerfilFiscal(true)}
+                      title="Ver perfil fiscal y actividades de Ordenanza ISAE registradas en Retenciones (solo lectura)"
+                    >
+                      🏛️ Ver perfil fiscal{nActFiscal > 0 ? ` (${nActFiscal} act.)` : ''}
+                    </Button>
+                  ) : (
+                    <span className="text-ink/50 text-xs">
+                      Sin perfil fiscal en Retenciones
+                    </span>
+                  )
+                )}
+              </div>
+              <div className="flex gap-2">
+                <Button
+                  variant="ghost"
+                  onClick={() => {
+                    setVerPerfilFiscal(false)
+                    setEdicion(null)
+                  }}
+                >
+                  Cancelar
+                </Button>
+                <Button
+                  disabled={guardar.isPending || guardarUbicacion.isPending}
+                  onClick={async () => {
+                    const id = await guardar.mutateAsync(edicion)
+                    const pid = edicion.id ?? id
+                    if (pid) {
+                      await guardarUbicacion.mutateAsync({
+                        proveedorId: pid,
+                        lat: edicion.lat,
+                        lng: edicion.lng,
+                      })
+                    }
+                    setVerPerfilFiscal(false)
+                    setEdicion(null)
+                  }}
+                >
+                  {guardar.isPending || guardarUbicacion.isPending ? 'Guardando…' : 'Guardar'}
+                </Button>
+              </div>
+            </div>
           }
         >
           <div className="grid gap-4 sm:grid-cols-2">
@@ -420,6 +457,15 @@ export function Proveedores() {
 
           {guardar.error ? <ErrorDeCarga error={guardar.error} className="mt-4" /> : null}
         </Modal>
+      ) : null}
+
+      {verPerfilFiscal && edicion?.id != null ? (
+        <PerfilFiscalProveedorModal
+          razonSocial={edicion.nombre || 'Proveedor'}
+          rif={edicion.rif}
+          estado={perfilFiscal}
+          onClose={() => setVerPerfilFiscal(false)}
+        />
       ) : null}
     </>
   )

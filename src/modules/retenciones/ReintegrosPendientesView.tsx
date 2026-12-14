@@ -73,6 +73,8 @@ export function ReintegrosPendientesView({
   const [hasta, setHasta] = useState('');
 
   // Modal para registrar reintegro
+  const [detalleId, setDetalleId] = useState<string | null>(null);
+  const detalleItem = filas.find((r) => r.id === detalleId) ?? null;
   const [modalItem, setModalItem] = useState<ReintegroItemFila | null>(null);
   const [regFecha, setRegFecha] = useState(new Date().toISOString().slice(0, 10));
   const [regCuenta, setRegCuenta] = useState('');
@@ -589,6 +591,14 @@ export function ReintegrosPendientesView({
                         <button
                           type="button"
                           className="btn btn-xs btn-ghost"
+                          onClick={() => setDetalleId(item.id)}
+                        >
+                          Ver detalle del reintegro
+                        </button>
+
+                        <button
+                          type="button"
+                          className="btn btn-xs btn-ghost"
                           onClick={() => copiarMensajeCobro(item)}
                           title="Copiar texto de reclamo para WhatsApp / Correo"
                         >
@@ -602,6 +612,27 @@ export function ReintegrosPendientesView({
             </tbody>
           </table>
         </div>
+      )}
+
+      {detalleItem && (
+        <Modal
+          title={`Reintegro · ${detalleItem.codigoOc || detalleItem.facturas.join(', ') || detalleItem.proveedor}`}
+          onClose={() => setDetalleId(null)}
+          footer={<button type="button" className="btn btn-ghost" onClick={() => setDetalleId(null)}>Cerrar</button>}
+        >
+          <p><strong>{detalleItem.proveedor}</strong> {detalleItem.proveedorRif}</p>
+          <dl style={{ display: 'grid', gridTemplateColumns: 'minmax(100px, 1fr) 2fr', gap: '.65rem' }}>
+            <dt>Estado</dt><dd>{detalleItem.estado === 'reintegrado' ? 'Reintegro recibido en Tesorería' : 'Pendiente de recibir reintegro'}</dd>
+            <dt>Factura(s)</dt><dd>{detalleItem.facturas.join(', ') || 'Sin número'}</dd>
+            <dt>Comprobante fiscal</dt><dd>{detalleItem.numeroComprobante || 'Sin número'}</dd>
+            <dt>Emisión</dt><dd>{detalleItem.fechaEmision || '—'}</dd>
+            <dt>Importe por recuperar</dt><dd>{bs(detalleItem.montoBs)}{detalleItem.montoUsd ? ` · ${usd(detalleItem.montoUsd)}` : ''}</dd>
+            <dt>Fecha del ingreso</dt><dd>{detalleItem.fechaReintegro || 'Todavía sin ingreso confirmado'}</dd>
+            <dt>Cuenta</dt><dd>{detalleItem.cuentaBanco || '—'}</dd>
+            <dt>Referencia</dt><dd>{detalleItem.referencia || '—'}</dd>
+          </dl>
+          <p className="muted">Esta consulta muestra el detalle del reintegro sin modificar movimientos ni registrar ingresos.</p>
+        </Modal>
       )}
 
       {/* ── Modal para Registrar Reintegro ── */}

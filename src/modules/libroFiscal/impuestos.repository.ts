@@ -228,18 +228,26 @@ const TEXTOS_VERSION = {
 
 /* ───────── Lectura ───────── */
 
-/** Todos los impuestos con sus versiones, en su orden. */
+/** Todos los impuestos con sus versiones, en su orden (resiste si falta la tabla de versiones). */
 export async function listImpuestos(): Promise<Impuesto[]> {
   const { data, error } = await supabase.from(T_IMPUESTOS).select(`*, ${T_VERSIONES}(*)`).order('orden').order('clave');
-  if (error) throw errorRetencion(error, 'No se pudieron leer los impuestos.');
-  return (data ?? []).map((r) => aImpuesto(r as Record<string, unknown>));
+  if (!error) return (data ?? []).map((r) => aImpuesto(r as Record<string, unknown>));
+  if (/does not exist|relationship|PGRST200|PGRST205|42P01/i.test(error.message ?? '') || error.code === 'PGRST200' || error.code === '42P01') {
+    const fb = await supabase.from(T_IMPUESTOS).select('*').order('orden').order('clave');
+    if (fb.error) throw errorRetencion(fb.error, 'No se pudieron leer los impuestos.');
+    return (fb.data ?? []).map((r) => aImpuesto(r as Record<string, unknown>));
+  }
+  throw errorRetencion(error, 'No se pudieron leer los impuestos.');
 }
 
 /** El historial de un impuesto (ficha y versiones), el más nuevo primero. */
 export async function historialImpuesto(clave: string, limite = 50): Promise<CambioHistorial[]> {
   const { data, error } = await supabase.from(T_HISTORIAL).select('*')
     .in('tabla', [T_IMPUESTOS, T_VERSIONES]).eq('clave', clave).order('at', { ascending: false }).limit(limite);
-  if (error) throw errorRetencion(error, 'No se pudo leer el historial.');
+  if (error) {
+    if (/does not exist|PGRST205|42P01|42703/i.test(error.message ?? '') || error.code === 'PGRST205' || error.code === '42P01') return [];
+    throw errorRetencion(error, 'No se pudo leer el historial.');
+  }
   return (data ?? []).map((r) => {
     const x = r as Record<string, unknown>;
     return {

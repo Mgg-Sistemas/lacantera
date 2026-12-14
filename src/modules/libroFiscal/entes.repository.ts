@@ -192,14 +192,22 @@ export const rutaImagenAgente = (clase: ClaseImagenAgente, desde: string, archiv
 
 /** Todos los entes (activos primero), con sus impuestos y las versiones de su logo. */
 export async function listEntes(): Promise<Ente[]> {
-  const { data, error } = await supabase.from(T_ENTES)
+  let { data, error } = await supabase.from(T_ENTES)
     .select(`*, ${T_ENTE_IMPUESTOS}(*), ${T_ENTE_LOGOS}(*)`)
     .order('activo', { ascending: false }).order('nombre');
+  if (error && (/does not exist|relationship|PGRST200|PGRST205|42P01/i.test(error.message ?? '') || error.code === 'PGRST200' || error.code === '42P01')) {
+    const fb = await supabase.from(T_ENTES).select('*').order('activo', { ascending: false }).order('nombre');
+    data = fb.data as typeof data;
+    error = fb.error;
+  }
   if (error) throw errorRetencion(error, 'No se pudieron leer los entes.');
   const entes = (data ?? []).map((r) => aEnte(r as Record<string, unknown>));
   if (!(await r2Disponible())) return entes;
   const { data: imps, error: errImps } = await supabase.from(T_IMPUESTOS).select('clave, ente_id, activo');
-  if (errImps) throw errorRetencion(errImps, 'No se pudieron leer los impuestos de los entes.');
+  if (errImps) {
+    if (/does not exist|42703|42P01|PGRST205/i.test(errImps.message ?? '') || errImps.code === '42703') return entes;
+    throw errorRetencion(errImps, 'No se pudieron leer los impuestos de los entes.');
+  }
   const porEnte = impuestosPorEnte((imps ?? []) as { clave: string; ente_id: string | null; activo?: boolean }[]);
   return entes.map((e) => ({ ...e, impuestos: porEnte.get(e.id) ?? [] }));
 }

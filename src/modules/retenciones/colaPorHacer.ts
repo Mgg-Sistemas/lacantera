@@ -14,7 +14,7 @@
    ============================================================ */
 
 import type { Orden } from '@/shared/lib/types';
-import type { ConfigRetencion } from '@/modules/libroFiscal/retencionesCalculo';
+import { puedePracticar, type ConfigRetencion } from '@/modules/libroFiscal/retencionesCalculo';
 import type { FacturaDeOrigen, DatosDirectoExtra } from '@/modules/libroFiscal/documentosOrigen.repository';
 import { NOMBRE_ORIGEN } from '@/modules/libroFiscal/documentosOrigen.repository';
 import type { FacturaBuzon } from './facturasBuzon.repository';
@@ -90,14 +90,16 @@ export function impuestosPendientesDeOrden(
 ): ImpuestoPendiente[] {
   const ya = reg.get(o.id);
   const out: ImpuestoPendiente[] = [];
-  const retiene = (k: ImpuestoPendiente, flag: 'esAgenteRetencionIva' | 'retieneIslr' | 'retieneMunicipal') => {
-    if (k === 'iva' && config && config.esContribuyenteEspecial !== true) return false;
-    return (practica ? practica.has(k) : (config ? config[flag] !== false : true));
+  const retiene = (k: ImpuestoPendiente) => {
+    if (k === 'iva') {
+      if (!config || config.esContribuyenteEspecial !== true || config.esAgenteRetencionIva !== true) return false;
+    }
+    return (practica ? practica.has(k) : (config ? puedePracticar(k, config) : false));
   };
 
-  if (retiene('iva', 'esAgenteRetencionIva') && !o.retencion_iva_path && !ya?.has('iva')) out.push('iva');
-  if (retiene('islr', 'retieneIslr') && !o.retencion_islr_path && !ya?.has('islr')) out.push('islr');
-  if (retiene('municipal', 'retieneMunicipal') && !o.retencion_municipal_path && !ya?.has('municipal')) out.push('municipal');
+  if (retiene('iva') && !o.retencion_iva_path && !ya?.has('iva')) out.push('iva');
+  if (retiene('islr') && !o.retencion_islr_path && !ya?.has('islr')) out.push('islr');
+  if (retiene('municipal') && !o.retencion_municipal_path && !ya?.has('municipal')) out.push('municipal');
 
   return filtrarActivos(out, activos);
 }
@@ -112,14 +114,16 @@ export function impuestosAplicablesBuzon(
   activos?: Set<string> | null,
 ): ImpuestoPendiente[] {
   const out: ImpuestoPendiente[] = [];
-  const retiene = (k: ImpuestoPendiente, flag: 'esAgenteRetencionIva' | 'retieneIslr' | 'retieneMunicipal') => {
-    if (k === 'iva' && config && config.esContribuyenteEspecial !== true) return false;
-    return (practica ? practica.has(k) : (config ? config[flag] !== false : true));
+  const retiene = (k: ImpuestoPendiente) => {
+    if (k === 'iva') {
+      if (!config || config.esContribuyenteEspecial !== true || config.esAgenteRetencionIva !== true) return false;
+    }
+    return (practica ? practica.has(k) : (config ? puedePracticar(k, config) : false));
   };
 
-  if (retiene('iva', 'esAgenteRetencionIva')) out.push('iva');
-  if (retiene('islr', 'retieneIslr')) out.push('islr');
-  if (retiene('municipal', 'retieneMunicipal')) out.push('municipal');
+  if (retiene('iva')) out.push('iva');
+  if (retiene('islr')) out.push('islr');
+  if (retiene('municipal')) out.push('municipal');
 
   return filtrarActivos(out, activos ?? null);
 }
@@ -157,7 +161,7 @@ export function construirColaPorHacer({
   impuestosActivos,
 }: ConstruirColaParams): ItemColaPorHacer[] {
   const items: ItemColaPorHacer[] = [];
-  const idEmpresaActual = empresaId ?? (esGt ? 'empresa-golden-touch' : '');
+  const idEmpresaActual = empresaId ?? (esGt ? 'empresa-mits' : '');
 
   // 1. Facturas del Buzón Móvil
   // Solo facturas que pertenecen a la empresa seleccionada y tienen al menos un archivo adjunto
@@ -167,9 +171,9 @@ export function construirColaPorHacer({
     if (b.estatus !== 'recibida' && b.estatus !== 'en_revision') continue;
 
     // Filtro por empresa
-    const empBuzon = b.empresaId || 'empresa-golden-touch';
+    const empBuzon = b.empresaId || 'empresa-mits';
     if (esGt) {
-      if (empBuzon !== 'empresa-golden-touch' && !esEmpresaGt({ id: empBuzon })) continue;
+      if (empBuzon !== 'empresa-mits' && !esEmpresaGt({ id: empBuzon })) continue;
     } else {
       if (empBuzon !== idEmpresaActual) continue;
     }
@@ -178,6 +182,8 @@ export function construirColaPorHacer({
     if (!b.adjuntos || b.adjuntos.length === 0) continue;
 
     const soporte = resolverSoporteFisicoClave(`buzon-${b.id}`, null, soportesFisicos);
+    const pendientesBuzon = impsBuzon.filter((k) => !registradas.get(`buzon-${b.id}`)?.has(k));
+    if (!pendientesBuzon.length && registradas.get(`buzon-${b.id}`)?.size) continue;
 
     items.push({
       id: `buzon-${b.id}`,
@@ -196,8 +202,8 @@ export function construirColaPorHacer({
       archivoNombre: b.adjuntos[0]?.nombre || b.adjuntos[0]?.nombreOriginal || 'Soporte adjunto',
       archivoPath: b.adjuntos[0]?.path,
       adjuntosCount: b.adjuntos.length,
-      impuestosPendientes: impsBuzon,
-      retencionesCargadasCount: 0,
+      impuestosPendientes: pendientesBuzon,
+      retencionesCargadasCount: impsBuzon.length - pendientesBuzon.length,
       totalImpuestosCount: impsBuzon.length,
       soporteFisico: soporte,
       rawBuzon: b,
@@ -305,8 +311,8 @@ export function construirColaPorHacer({
           archivoPath: fc.path,
           archivoBucket: fc.bucket,
           adjuntosCount: 1,
-          impuestosPendientes: impsBuzon,
-          retencionesCargadasCount: 0,
+          impuestosPendientes: impsBuzon.filter((k) => !registradas.get(fc.origen.id)?.has(k)),
+          retencionesCargadasCount: impsBuzon.filter((k) => registradas.get(fc.origen.id)?.has(k)).length,
           totalImpuestosCount: impsBuzon.length,
           soporteFisico: soporte,
           rawFacturaOrigen: fc,
@@ -364,5 +370,88 @@ export function construirColaPorHacer({
   items.sort((a, b) => String(b.fecha ?? '').localeCompare(String(a.fecha ?? '')));
 
   return items;
+}
+
+export interface OrigenSeleccionableRegistro {
+  id: string;
+  docKind: 'oc' | 'compra_directa' | 'servicio_directo';
+  docId: string;
+  adjuntoId: string | null;
+  codigo: string;
+  etiquetaTipo: string;
+  proveedorId: string | null;
+  proveedorNombre: string;
+  proveedorRif: string | null;
+  fecha: string | null;
+  moneda: 'Bs' | 'USD';
+  total: number;
+  ivaMonto: number;
+  archivoNombre: string;
+  archivoBucket: string | null;
+  archivoPath: string | null;
+  impuestosPendientes: ImpuestoPendiente[];
+  ordenItem?: RetencionItem;
+  facturaOrigen?: FacturaDeOrigen;
+}
+
+/**
+ * Extrae desde la cola «Por hacer» las opciones seleccionables para el formulario
+ * `+ Retener factura` (OC, Compras directas y Servicios directos) y los pendientes del Buzón Móvil,
+ * garantizando conteo 1:1 entre la pestaña Por hacer y los selectores del formulario.
+ */
+export function desglosarColaParaRegistro(
+  cola: ItemColaPorHacer[],
+  directosExtra?: Map<string, DatosDirectoExtra>,
+): {
+  comprasYServicios: OrigenSeleccionableRegistro[];
+  buzon: FacturaBuzon[];
+} {
+  const comprasYServicios: OrigenSeleccionableRegistro[] = [];
+  const buzon: FacturaBuzon[] = [];
+
+  for (const item of cola) {
+    if (item.origen === 'buzon') {
+      if (item.rawBuzon) buzon.push(item.rawBuzon);
+      continue;
+    }
+    const rawFc = item.rawFacturaOrigen;
+    const rawOrd = item.rawOrdenItem;
+    const docKind: 'oc' | 'compra_directa' | 'servicio_directo' = rawFc
+      ? rawFc.origen.tipo
+      : 'oc';
+    const docId = rawFc
+      ? rawFc.origen.id
+      : rawOrd?.orden.id ?? '';
+    if (!docId) continue;
+    const extra = docKind !== 'oc' ? directosExtra?.get(docId) : undefined;
+    const etiquetaTipo = docKind === 'servicio_directo'
+      ? 'Servicio'
+      : docKind === 'compra_directa'
+        ? 'Compra directa'
+        : 'OC';
+    comprasYServicios.push({
+      id: item.id,
+      docKind,
+      docId,
+      adjuntoId: rawFc?.adjuntoId ?? null,
+      codigo: item.codigo,
+      etiquetaTipo,
+      proveedorId: rawOrd?.orden.proveedor_id ?? extra?.proveedorId ?? null,
+      proveedorNombre: item.proveedorNombre,
+      proveedorRif: item.proveedorRif ?? extra?.proveedorRif ?? null,
+      fecha: item.fecha ?? null,
+      moneda: item.moneda,
+      total: item.total,
+      ivaMonto: Number(item.ivaMonto ?? rawOrd?.orden.iva_monto ?? 0) || 0,
+      archivoNombre: item.archivoNombre,
+      archivoBucket: item.archivoBucket ?? rawFc?.bucket ?? (rawOrd?.orden.factura_recepcion_path ? 'compras-recepciones' : null),
+      archivoPath: item.archivoPath ?? rawFc?.path ?? rawOrd?.orden.factura_recepcion_path ?? null,
+      impuestosPendientes: item.impuestosPendientes,
+      ordenItem: rawOrd,
+      facturaOrigen: rawFc,
+    });
+  }
+
+  return { comprasYServicios, buzon };
 }
 

@@ -136,8 +136,8 @@ export const ESTADOS_KANBAN_RETENCION_DEFECTO: EstadoOrden[] = [
 export const CONFIG_RETENCION_DEFECTO: ConfigRetencion = {
   rif: 'J-50209170-0',
   razonSocial: 'MINERIA INTERNACIONAL TS, C.A.',
-  direccionFiscal: 'Sector La Cantera, Estado Bolívar, Venezuela',
-  municipio: 'Piar',
+  direccionFiscal: 'CALLE 8 CASA NRO 04 URB SANTA FE PARROQUIA VISTA HERMOSA MUNICIPIO ANGOSTURA DEL ORINOCO CIUDAD BOLIVAR BOLIVAR ZONA POSTAL 8001',
+  municipio: 'Angostura del Orinoco',
   estado: 'Bolívar',
   email: EMPRESA_EMAIL,
   esAgenteRetencionIva: false,
@@ -267,12 +267,41 @@ export function configDesdeFicha(base: ConfigRetencion, ficha: FichaFiscalEmpres
  * Para los demás impuestos, o sin alícuota por empresa, el concepto queda igual. No
  * cambia la fórmula: solo la alícuota de entrada del ISAE de una empresa NO-GT.
  */
-export function conceptoConAlicuotaEmpresa<T extends { tipo: string; porcentaje: number } | null>(
+export function conceptoConAlicuotaEmpresa<T extends { id?: string; tipo: string; porcentaje: number; nombre?: string; esActividadOrdenanza?: boolean } | null>(
   concepto: T,
-  config: Pick<ConfigRetencion, 'alicuotaMunicipal'>,
+  config: Pick<ConfigRetencion, 'alicuotaMunicipal'> & Partial<Pick<ConfigRetencion, 'municipio'>>,
 ): T {
   if (!concepto || concepto.tipo !== 'municipal' || config.alicuotaMunicipal == null) return concepto;
-  return { ...concepto, porcentaje: config.alicuotaMunicipal };
+  if (concepto.esActividadOrdenanza || concepto.id?.startsWith('ordenanza:')) return concepto;
+  return {
+    ...concepto,
+    porcentaje: config.alicuotaMunicipal,
+    ...(concepto.nombre && config.municipio ? { nombre: `ISAE · ${config.municipio}` } : {}),
+  };
+}
+
+const normLugarPdf = (s: string) =>
+  s.normalize('NFD').replace(/\p{Diacritic}/gu, '').toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim();
+
+/**
+ * Dirección fiscal para los comprobantes PDF: conserva `direccionFiscal` y agrega
+ * `municipio` / `estado` únicamente si no están ya incluidos en ella (p. ej. domicilio literal del RIF).
+ */
+export function direccionAgentePdf(
+  config: Pick<ConfigRetencion, 'direccionFiscal' | 'municipio' | 'estado'>,
+  fallback = '—',
+): string {
+  const base = config.direccionFiscal?.trim() || '';
+  const baseNorm = normLugarPdf(base);
+  const partes = [base];
+  for (const extra of [config.municipio, config.estado]) {
+    const val = extra?.trim() || '';
+    if (!val) continue;
+    const valNorm = normLugarPdf(val);
+    if (valNorm && baseNorm.includes(valNorm)) continue;
+    partes.push(val);
+  }
+  return partes.filter(Boolean).join(', ') || fallback;
 }
 
 /**
@@ -302,6 +331,7 @@ export interface ConceptoRetencion {
   fundamento: string | null;
   activo: boolean;
   orden: number;
+  esActividadOrdenanza?: boolean;
 }
 
 /** El resultado de una cuenta, con todo lo que hizo falta para llegar a ella. */

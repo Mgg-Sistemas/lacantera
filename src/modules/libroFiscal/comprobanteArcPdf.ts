@@ -25,7 +25,7 @@ import {
   calcularSha256Hex, cargarElementosDigitales, consultarElementosDigitales, direccionFiscalSujeto, emailSujetoRetenido,
   generarQrVerificacion, razonSocialAgente, type ModoEjemplar, type EjemplarPdf,
 } from './comprobanteRetencionPdf';
-import { EMPRESA_EMAIL, type ConfigRetencion } from './retencionesCalculo';
+import { EMPRESA_EMAIL, direccionAgentePdf, type ConfigRetencion } from './retencionesCalculo';
 import type { RetencionPracticada } from './retencionesFiscal.repository';
 
 const esRetencionCero = (r: Pick<RetencionPracticada, 'porcentaje' | 'montoRetenido'>) =>
@@ -297,7 +297,7 @@ export async function generarDocComprobanteArcPdf(
   doc.setFontSize(7.5);
   doc.text(textoPdf(`Razón Social: ${razonSocialAgente(config)}`), M + 6, y + 23);
   doc.text(textoPdf(`RIF: ${config.rif || EMPRESA_RIF}`), M + 6, y + 33);
-  const dirAgente = [config.direccionFiscal, config.municipio, config.estado].filter(Boolean).join(', ') || 'Venezuela';
+  const dirAgente = direccionAgentePdf(config, 'Venezuela');
   doc.text(textoPdf(`Dirección: ${dirAgente.slice(0, 52)}`), M + 6, y + 43);
   if (emailAgente) {
     doc.text(textoPdf(`Correo: ${emailAgente}`), M + 6, y + 53);

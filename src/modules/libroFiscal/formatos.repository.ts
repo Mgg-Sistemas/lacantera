@@ -61,9 +61,16 @@ export async function listFormatos(documento = DOCUMENTO_COMPROBANTE): Promise<F
 /** La versión vigente en una fecha, o null (= de fábrica). */
 export async function formatoVigente(impuestoClave: string | null, documento: string, fecha: string): Promise<FormatoGuardado | null> {
   const { data, error } = await supabase.rpc('retencion_formato_vigente', { p_impuesto: impuestoClave ?? '', p_documento: documento, p_fecha: fecha });
-  if (error) throw errorRetencion(error, 'No se pudo leer el formato vigente.');
-  const fila = Array.isArray(data) ? data[0] : data;
-  return fila ? aFormato(fila as Record<string, unknown>) : null;
+  if (!error) {
+    const fila = Array.isArray(data) ? data[0] : data;
+    return fila ? aFormato(fila as Record<string, unknown>) : null;
+  }
+  if (/does not exist|PGRST202|42883/i.test(error.message ?? '') || error.code === 'PGRST202' || error.code === '42883') {
+    const claveNorm = impuestoClave ? impuestoClave.toUpperCase() : null;
+    const todos = await listFormatos(documento).catch(() => [] as FormatoGuardado[]);
+    return todos.find((f) => (claveNorm == null || f.impuestoClave === claveNorm) && f.desde <= fecha && (!f.hasta || f.hasta >= fecha)) ?? null;
+  }
+  throw errorRetencion(error, 'No se pudo leer el formato vigente.');
 }
 
 /**

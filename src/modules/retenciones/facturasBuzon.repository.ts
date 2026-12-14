@@ -11,10 +11,12 @@
    guarda, se avisa con el motivo.
    ============================================================ */
 import { supabase } from '@/shared/lib/supabase';
+import { todasLasFilas } from '@/shared/lib/todasLasFilas';
 import { completarRif, formatearRif } from '@/shared/lib/rif';
 import { hoyVenezuela } from '@/shared/lib/rangosFecha';
 import { errorRetencion } from '@/modules/libroFiscal/erroresRetencion';
-import { borrarArchivosBuzon, subirArchivoBuzon, type AdjuntoFacturaItem } from './adjuntosBuzon';
+import { referenciaBuzon } from '@/modules/libroFiscal/documentosBuzon.repository';
+import { borrarArchivosBuzon, subirArchivoBuzon, validarAdjuntosBuzon, type AdjuntoFacturaItem } from './adjuntosBuzon';
 
 export type EstatusFacturaBuzon = 'recibida' | 'en_revision' | 'retenida' | 'descartada';
 
@@ -147,15 +149,18 @@ export async function listFacturasBuzon(filtro?: {
   busqueda?: string;
   archivadas?: boolean;
 }): Promise<FacturaExternaBuzon[]> {
-  let q = supabase.from(TABLA).select('*').order('created_at', { ascending: false });
-  q = filtro?.archivadas ? q.not('archivada_en', 'is', null) : q.is('archivada_en', null);
-  if (filtro?.empresaId) q = q.eq('empresa_id', filtro.empresaId);
-  if (filtro?.estatus) q = q.eq('estatus', filtro.estatus);
-
-  const { data, error } = await q;
-  if (error) throw errorRetencion(error, 'No se pudieron leer las facturas del buzón.');
-  const items = (data ?? []).map((r) => mapearFilaFactura(r as Record<string, unknown>));
-  return filtrarPorTexto(items, filtro?.busqueda);
+  try {
+    const data = await todasLasFilas<Record<string, unknown>>((desde, hasta) => {
+      let q = supabase.from(TABLA).select('*').order('created_at', { ascending: false }).order('id');
+      q = filtro?.archivadas ? q.not('archivada_en', 'is', null) : q.is('archivada_en', null);
+      if (filtro?.empresaId) q = q.eq('empresa_id', filtro.empresaId);
+      if (filtro?.estatus) q = q.eq('estatus', filtro.estatus);
+      return q.range(desde, hasta);
+    });
+    return filtrarPorTexto(data.map(mapearFilaFactura), filtro?.busqueda);
+  } catch (error) {
+    throw errorRetencion(error as Parameters<typeof errorRetencion>[0], 'No se pudieron leer las facturas del buzón.');
+  }
 }
 
 export function filtrarPorTexto(xs: FacturaExternaBuzon[], q?: string): FacturaExternaBuzon[] {
@@ -204,13 +209,7 @@ export function faltaEnFacturaBuzon(input: NuevaFacturaBuzonInput, hoy: string =
  * para que los archivos vayan antes a «<id>/…»). Devuelve lo que quedó en la base.
  * El autor, las fechas y el nombre de la empresa los pone la base.
  */
-export async function crearFacturaBuzon(
-  input: NuevaFacturaBuzonInput,
-  { id = crypto.randomUUID(), adjuntos = [] }: { id?: string; adjuntos?: AdjuntoFacturaItem[] } = {},
-): Promise<FacturaExternaBuzon> {
-  const falta = faltaEnFacturaBuzon(input);
-  if (falta) throw new Error(falta);
-
+function datosFacturaBuzon(input: NuevaFacturaBuzonInput) {
   const montoTotal = redondear(input.montoTotal ?? 0);
   const tasa = input.tasa != null ? input.tasa : null;
   const montoBs = input.moneda === 'Bs' ? montoTotal : redondear(montoTotal * (tasa ?? 0));
@@ -219,10 +218,7 @@ export async function crearFacturaBuzon(
   // RIF opcional: si se escribió y tiene arreglo, se guarda completo; si no, va sin RIF (null).
   const rifCompleto = input.proveedorRif?.trim() ? completarRif(input.proveedorRif) : null;
 
-  const { data, error } = await supabase.from(TABLA).insert({
-    id,
-    empresa_id: input.empresaId,
-    empresa_nombre: input.empresaNombre,
+  return {
     tipo_documento: input.tipoDocumento,
     proveedor_nombre: input.proveedorNombre.trim(),
     proveedor_rif: rifCompleto ? formatearRif(rifCompleto) : null,
@@ -236,6 +232,26 @@ export async function crearFacturaBuzon(
     monto_usd: montoUsd,
     descripcion: input.descripcion?.trim() || null,
     observaciones: input.observaciones?.trim() || null,
+  };
+}
+
+/**
+ * Registra la factura con sus soportes ya subidos (el id lo pone el cliente
+ * para que los archivos vayan antes a «<id>/…»). Devuelve lo que quedó en la base.
+ * El autor, las fechas y el nombre de la empresa los pone la base.
+ */
+export async function crearFacturaBuzon(
+  input: NuevaFacturaBuzonInput,
+  { id = crypto.randomUUID(), adjuntos = [] }: { id?: string; adjuntos?: AdjuntoFacturaItem[] } = {},
+): Promise<FacturaExternaBuzon> {
+  const falta = faltaEnFacturaBuzon(input);
+  if (falta) throw new Error(falta);
+
+  const { data, error } = await supabase.from(TABLA).insert({
+    ...datosFacturaBuzon(input),
+    id,
+    empresa_id: input.empresaId,
+    empresa_nombre: input.empresaNombre,
     estatus: 'recibida',
     adjuntos,
     // El autor (correo y nombre) lo pone la base; el cliente no manda un nombre falsificable.
@@ -275,6 +291,89 @@ export async function cargarFacturaBuzon(
     const motivo = e instanceof Error ? e.message : String(e);
     try { await borrarArchivosBuzon(subidos.map((a) => a.path)); } catch { /* sin permiso de borrar: quedan sueltos */ }
     throw new Error(`No se guardó la factura. ${motivo}`);
+  }
+}
+
+export type EditarFacturaBuzonInput = Omit<NuevaFacturaBuzonInput, 'empresaId' | 'empresaNombre'>;
+
+export interface OpcionesEditarFacturaBuzon {
+  /** Soportes originales que permanecen tras la edición. Si se omite, se conservan todos. */
+  adjuntosConservados?: readonly AdjuntoFacturaItem[];
+  /** Archivos nuevos ya validados y comprimidos para agregar a la factura. */
+  archivosNuevos?: readonly File[];
+  alAvanzar?: (mensaje: string) => void;
+}
+
+/**
+ * Corrige el registro existente: mantiene autor, empresa y fecha de carga.
+ * Si se quitan o agregan soportes, sube los nuevos antes de actualizar la base
+ * y borra los removidos solo cuando el cambio quedó guardado.
+ */
+export async function actualizarFacturaBuzon(
+  original: FacturaExternaBuzon,
+  cambios: EditarFacturaBuzonInput,
+  opciones?: OpcionesEditarFacturaBuzon,
+): Promise<FacturaExternaBuzon> {
+  if (!['recibida', 'en_revision'].includes(original.estatus)) throw new Error('Solo se editan facturas pendientes. Revisa las retenciones emitidas en Control de Retenciones.');
+  const input = { ...cambios, empresaId: original.empresaId, empresaNombre: original.empresaNombre };
+  const falta = faltaEnFacturaBuzon(input);
+  if (falta) throw new Error(falta);
+  if (input.moneda === 'USD' && (input.montoTotal ?? 0) > 0 && !(input.tasa && input.tasa > 0)) throw new Error('Indica una tasa positiva para la factura en USD.');
+
+  const conservados = opciones?.adjuntosConservados ? [...opciones.adjuntosConservados] : [...original.adjuntos];
+  const archivosNuevos = opciones?.archivosNuevos ?? [];
+  const gestionaAdjuntos = opciones?.adjuntosConservados !== undefined || archivosNuevos.length > 0;
+  if (gestionaAdjuntos) {
+    if (conservados.length + archivosNuevos.length === 0) {
+      throw new Error('La factura debe conservar o cargar al menos un soporte (una foto o un PDF).');
+    }
+    const imgExist = conservados.filter((a) => a.tipo === 'imagen').length;
+    const pdfExist = conservados.filter((a) => a.tipo === 'pdf').length;
+    const val = validarAdjuntosBuzon(archivosNuevos, imgExist, pdfExist);
+    if (!val.valido) throw new Error(val.error || 'Revisa los soportes adjuntos.');
+  }
+
+  const { data: documentos, error: errorDocumento } = await supabase.from('retencion_documentos').select('id')
+    .eq('rol', 'practicada').like('nota', `%${referenciaBuzon(original.id)}%`).limit(1);
+  if (errorDocumento) throw errorRetencion(errorDocumento, 'No se pudo verificar si la factura tiene retenciones.');
+  if (documentos?.length) throw new Error('Esta factura ya tiene un documento fiscal asociado. Revisa su corrección en Control de Retenciones para mantener consistentes los comprobantes.');
+
+  const clavesConservadas = new Set(conservados.map((a) => `${a.id}::${a.path}`));
+  const removidos = original.adjuntos.filter((a) => !clavesConservadas.has(`${a.id}::${a.path}`));
+  const subidos: AdjuntoFacturaItem[] = [];
+
+  try {
+    for (let i = 0; i < archivosNuevos.length; i += 1) {
+      opciones?.alAvanzar?.(`Subiendo el soporte nuevo ${i + 1} de ${archivosNuevos.length}…`);
+      subidos.push(await subirArchivoBuzon(original.id, archivosNuevos[i]));
+    }
+    if (archivosNuevos.length > 0) opciones?.alAvanzar?.('Guardando corrección…');
+
+    const cambioAdjuntos = removidos.length > 0 || subidos.length > 0;
+    const payload = cambioAdjuntos
+      ? { ...datosFacturaBuzon(input), adjuntos: [...conservados, ...subidos] }
+      : datosFacturaBuzon(input);
+
+    let q = supabase.from(TABLA).update(payload).eq('id', original.id).in('estatus', ['recibida', 'en_revision']);
+    q = original.updatedAt ? q.eq('updated_at', original.updatedAt) : q.is('updated_at', null);
+    const { data, error } = await q.select('*');
+    if (error) throw errorRetencion(error, 'No se pudo corregir la factura.', { unico: 'Ya existe otra factura con esos datos.' });
+    const fila = data?.[0] as Record<string, unknown> | undefined;
+    if (!fila) throw new Error('No se guardó la corrección: la factura cambió, ya no está pendiente o no tienes permiso de escritura. Actualiza el buzón antes de reintentar.');
+
+    if (removidos.length > 0) {
+      try {
+        await borrarArchivosBuzon(removidos.map((a) => a.path).filter(Boolean));
+      } catch {
+        /* Los soportes anteriores ya fueron desvinculados de la factura guardada. */
+      }
+    }
+    return mapearFilaFactura(fila);
+  } catch (e) {
+    if (subidos.length > 0) {
+      try { await borrarArchivosBuzon(subidos.map((a) => a.path)); } catch { /* quedan huérfanos sin factura asociada */ }
+    }
+    throw e;
   }
 }
 

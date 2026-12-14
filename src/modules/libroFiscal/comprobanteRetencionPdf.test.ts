@@ -18,7 +18,7 @@ vi.mock('@/shared/lib/supabase', () => ({
 }));
 vi.mock('@/lib/ficha/logo', () => ({ logoComoImagen: async () => null }));
 import { EMPRESA_NOMBRE, EMPRESA_RIF } from '@/shared/lib/empresa';
-import { CONFIG_RETENCION_DEFECTO, configDesdeFicha, type ConfigRetencion } from './retencionesCalculo';
+import { CONFIG_RETENCION_DEFECTO, configDesdeFicha, direccionAgentePdf, type ConfigRetencion } from './retencionesCalculo';
 import type { RetencionPracticada } from './retencionesFiscal.repository';
 import {
   cadenaCanonicoFiscal, calcularSha256Hex, generarQrVerificacion, lineaEquivalenteBs, partesComprobante,
@@ -104,6 +104,20 @@ describe('comprobante de retención · quién es el agente y quién el sujeto', 
     const p = partesComprobante(retencion({}), { ...CONFIG_RETENCION_DEFECTO, razonSocial: null, rif: null });
     expect(p.agente[0]).toBe(EMPRESA_NOMBRE);
     expect(p.agente).toContain(`RIF: ${EMPRESA_RIF}`);
+  });
+
+  it('direccionAgentePdf no repite municipio ni estado si el domicilio del RIF ya los contiene', () => {
+    expect(direccionAgentePdf({
+      direccionFiscal: 'CALLE 8 CASA NRO 04 URB SANTA FE PARROQUIA VISTA HERMOSA MUNICIPIO ANGOSTURA DEL ORINOCO CIUDAD BOLIVAR BOLIVAR ZONA POSTAL 8001',
+      municipio: 'Angostura del Orinoco',
+      estado: 'Bolívar',
+    })).toBe('CALLE 8 CASA NRO 04 URB SANTA FE PARROQUIA VISTA HERMOSA MUNICIPIO ANGOSTURA DEL ORINOCO CIUDAD BOLIVAR BOLIVAR ZONA POSTAL 8001');
+
+    expect(direccionAgentePdf({
+      direccionFiscal: 'Cantera Naiguatá, Naiguatá',
+      municipio: 'Vargas',
+      estado: 'La Guaira',
+    })).toBe('Cantera Naiguatá, Naiguatá, Vargas, La Guaira');
   });
 });
 

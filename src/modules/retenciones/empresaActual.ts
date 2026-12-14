@@ -82,6 +82,7 @@ export interface EmpresaActual {
   empresaActual: EmpresaReceptora | null;
   setEmpresaId: (id: string) => void;
   cargando: boolean;
+  refrescar: () => Promise<void>;
 }
 
 /**
@@ -95,28 +96,26 @@ export function useEmpresaActual(multiempresaHabilitado: boolean = true): Empres
   const [empresaId, setEmpresaIdState] = useState<string | null>(null);
   const [cargando, setCargando] = useState(true);
 
-  useEffect(() => {
-    let vivo = true;
-    (async () => {
-      if (!multiempresaHabilitado) {
-        setMultiempresa(false);
-        setEmpresas([]);
-        setEmpresaIdState(null);
-        setCargando(false);
-        return;
-      }
-      const hay = await multiEmpresaDisponible().catch(() => false);
-      if (!vivo) return;
-      if (!hay) { setMultiempresa(false); setEmpresas([]); setEmpresaIdState(null); setCargando(false); return; }
-      const lista = await listEmpresasReceptoras().catch(() => [] as EmpresaReceptora[]);
-      if (!vivo) return;
-      setMultiempresa(true);
-      setEmpresas(lista);
-      setEmpresaIdState(empresaPorDefecto(lista, leerGuardada()));
+  const cargar = useCallback(async () => {
+    if (!multiempresaHabilitado) {
+      setMultiempresa(false);
+      setEmpresas([]);
+      setEmpresaIdState(null);
       setCargando(false);
-    })();
-    return () => { vivo = false; };
+      return;
+    }
+    const hay = await multiEmpresaDisponible().catch(() => false);
+    if (!hay) { setMultiempresa(false); setEmpresas([]); setEmpresaIdState(null); setCargando(false); return; }
+    const lista = await listEmpresasReceptoras().catch(() => [] as EmpresaReceptora[]);
+    setMultiempresa(true);
+    setEmpresas(lista);
+    setEmpresaIdState(empresaPorDefecto(lista, leerGuardada()));
+    setCargando(false);
   }, [multiempresaHabilitado]);
+
+  useEffect(() => {
+    void cargar();
+  }, [cargar]);
 
   const setEmpresaId = useCallback((id: string) => {
     setEmpresaIdState(id);
@@ -124,5 +123,5 @@ export function useEmpresaActual(multiempresaHabilitado: boolean = true): Empres
   }, []);
 
   const empresaActual = empresaId ? empresas.find((e) => e.id === empresaId) ?? null : null;
-  return { multiempresa, empresas, empresaId, empresaActual, setEmpresaId, cargando };
+  return { multiempresa, empresas, empresaId, empresaActual, setEmpresaId, cargando, refrescar: cargar };
 }

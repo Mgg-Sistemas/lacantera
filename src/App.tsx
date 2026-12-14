@@ -1,5 +1,6 @@
 import { lazy, Suspense, type ComponentType, type ReactNode } from 'react'
 import { conAvisoSiNoLlega } from '@/lib/cargarPagina'
+import { ModalesEnVentana } from '@/shared/ui/Modal'
 
 /*
   Cada pantalla se carga aparte, y con red de seguridad.
@@ -504,8 +505,8 @@ const paginas: Record<string, ReactNode> = {
   '/app/facturacion/notas-credito': <NotasCredito />,
   '/app/facturacion/notas-debito': <NotasDebito />,
   '/app/facturacion/por-cobrar': <PorCobrar />,
-  '/app/retenciones': <Retenciones />,
-  '/app/retenciones/telefono': <RetencionesMovil />,
+  '/app/retenciones': <ModalesEnVentana><Retenciones /></ModalesEnVentana>,
+  '/app/retenciones/telefono': <ModalesEnVentana><RetencionesMovil /></ModalesEnVentana>,
   '/app/compras/retenciones': <Navigate to="/app/retenciones" replace />,
   '/app/tesoreria/retenciones': <Navigate to="/app/retenciones" replace />,
   '/app/ventas/facturacion': <Navigate to="/app/facturacion" replace />,

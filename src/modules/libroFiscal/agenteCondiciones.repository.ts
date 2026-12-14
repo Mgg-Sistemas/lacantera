@@ -15,9 +15,89 @@ import { errorRetencion } from './erroresRetencion';
 import { faltaEnFechaRango } from './parametrosNumeros';
 import { regimenPorEmpresaDisponible } from './disponibilidad';
 
+import { esEmpresaGt } from '../retenciones/empresaActual';
+
 const T_CONDICIONES = 'retencion_agente_condiciones';
 
 export type CondicionAgente = 'agente_retencion' | 'agente_percepcion' | 'contribuyente_especial';
+
+export type ClaveImpuestoConfigurable = 'ISLR' | 'MUNICIPAL' | 'IVA' | 'IGTF' | 'ESTADAL';
+
+export interface ImpuestosEmpresaMap {
+  ISLR: boolean;
+  MUNICIPAL: boolean;
+  IVA: boolean;
+  IGTF: boolean;
+  ESTADAL: boolean;
+}
+
+export const IMPUESTOS_CONFIG_EMPRESA: {
+  clave: ClaveImpuestoConfigurable;
+  condicion: CondicionAgente;
+  corto: string;
+  titulo: string;
+  descripcion: string;
+  requiereEspecialHabitual?: boolean;
+}[] = [
+  {
+    clave: 'ISLR',
+    condicion: 'agente_retencion',
+    corto: 'ISLR',
+    titulo: 'ISLR · Impuesto Sobre la Renta',
+    descripcion: 'Retención Decreto 1.808 sobre servicios, honorarios y contratistas.',
+  },
+  {
+    clave: 'MUNICIPAL',
+    condicion: 'agente_retencion',
+    corto: 'ISAE',
+    titulo: 'ISAE · Impuesto Municipal (Actividades Económicas)',
+    descripcion: 'Retención municipal según la ordenanza de la jurisdicción donde opera esta empresa.',
+  },
+  {
+    clave: 'IVA',
+    condicion: 'agente_retencion',
+    corto: 'IVA',
+    titulo: 'IVA · Impuesto al Valor Agregado',
+    descripcion: 'Solo aplica si la empresa fue designada Agente de Retención / Contribuyente Especial por el SENIAT.',
+    requiereEspecialHabitual: true,
+  },
+  {
+    clave: 'IGTF',
+    condicion: 'agente_percepcion',
+    corto: 'IGTF',
+    titulo: 'IGTF · Percepción en Divisas',
+    descripcion: 'Percepción del 3 % sobre cobros en moneda extranjera (sujetos pasivos especiales / agentes designados).',
+    requiereEspecialHabitual: true,
+  },
+  {
+    clave: 'ESTADAL',
+    condicion: 'agente_retencion',
+    corto: 'Estadal',
+    titulo: 'Timbre Fiscal Estadal',
+    descripcion: 'Retención estadal sobre órdenes, contratos o gestiones sujetas a timbre fiscal.',
+  },
+];
+
+/** Calcula el mapa booleano de impuestos activos para una empresa a una fecha dada. */
+export function impuestosVigentesDeCondiciones(
+  conds: CondicionRegistrada[],
+  esEspecial: boolean,
+  fecha: string,
+  defaults?: Partial<ImpuestosEmpresaMap>,
+): ImpuestosEmpresaMap {
+  const f = fecha.slice(0, 10);
+  const res = (clave: ClaveImpuestoConfigurable, cond: CondicionAgente, def: boolean): boolean => {
+    const vig = condicionVigente(conds, clave, cond, f);
+    return vig ? vig.valor === true : def;
+  };
+  return {
+    ISLR: res('ISLR', 'agente_retencion', defaults?.ISLR ?? true),
+    MUNICIPAL: res('MUNICIPAL', 'agente_retencion', defaults?.MUNICIPAL ?? esEspecial),
+    IVA: res('IVA', 'agente_retencion', defaults?.IVA ?? esEspecial),
+    IGTF: res('IGTF', 'agente_percepcion', defaults?.IGTF ?? esEspecial),
+    ESTADAL: res('ESTADAL', 'agente_retencion', defaults?.ESTADAL ?? false),
+  };
+}
 
 export const CONDICIONES: { key: CondicionAgente; label: string; porImpuesto: boolean }[] = [
   { key: 'agente_retencion', label: 'Agente de retención', porImpuesto: true },
@@ -132,17 +212,21 @@ export async function registrarCondicion(c: CondicionNueva, empresaId?: string |
   }
   const id = (data as { id: string }[] | null)?.[0]?.id;
   if (!id) throw new Error('No se guardó el régimen: sin permiso de escritura en Retenciones.');
-  try {
-    const { data: cfgRow } = await supabase.from('config').select('value').eq('key', 'retenciones.parametros').maybeSingle();
-    if (cfgRow?.value) {
-      const v = { ...(cfgRow.value as Record<string, unknown>) };
-      if (c.condicion === 'agente_retencion' && c.impuestoClave === 'IVA') v.agente_retencion_iva = c.valor;
-      if (c.condicion === 'contribuyente_especial') v.contribuyente_especial = c.valor;
-      if (c.condicion === 'agente_retencion' && c.impuestoClave === 'MUNICIPAL') v.retiene_municipal = c.valor;
-      await supabase.from('config').update({ value: v }).eq('key', 'retenciones.parametros');
+  const esBase = !empresaId || esEmpresaGt({ id: empresaId });
+  if (esBase) {
+    try {
+      const { data: cfgRow } = await supabase.from('config').select('value').eq('key', 'retenciones.parametros').maybeSingle();
+      if (cfgRow?.value) {
+        const v = { ...(cfgRow.value as Record<string, unknown>) };
+        if (c.condicion === 'agente_retencion' && c.impuestoClave === 'IVA') v.agente_retencion_iva = c.valor;
+        if (c.condicion === 'contribuyente_especial') v.contribuyente_especial = c.valor;
+        if (c.condicion === 'agente_retencion' && c.impuestoClave === 'MUNICIPAL') v.retiene_municipal = c.valor;
+        if (c.condicion === 'agente_retencion' && c.impuestoClave === 'ISLR') v.retiene_islr = c.valor;
+        await supabase.from('config').update({ value: v }).eq('key', 'retenciones.parametros');
+      }
+    } catch {
+      /* sincronización accesoria */
     }
-  } catch {
-    /* sincronización accesoria */
   }
   return id;
 }
@@ -182,18 +266,26 @@ export async function aplicarRegimenMaestro({
   desde,
   motivo,
   fuente,
+  impuestos,
 }: {
   empresaId?: string | null;
   esEspecial: boolean;
   desde: string;
   motivo: string;
   fuente?: string | null;
+  impuestos?: Partial<ImpuestosEmpresaMap>;
 }): Promise<void> {
+  const retieneIva = impuestos?.IVA !== undefined ? impuestos.IVA : esEspecial;
+  const percibeIgtf = impuestos?.IGTF !== undefined ? impuestos.IGTF : esEspecial;
+  const retieneIslr = impuestos?.ISLR !== undefined ? impuestos.ISLR : true;
+  const retieneMun = impuestos?.MUNICIPAL !== undefined ? impuestos.MUNICIPAL : esEspecial;
+  const retieneEst = impuestos?.ESTADAL !== undefined ? impuestos.ESTADAL : false;
+
   const condiciones: CondicionNueva[] = [
     {
       impuestoClave: 'IVA',
       condicion: 'agente_retencion',
-      valor: esEspecial,
+      valor: retieneIva,
       desde,
       motivo,
       fuente: fuente || null,
@@ -209,10 +301,34 @@ export async function aplicarRegimenMaestro({
     {
       impuestoClave: 'IGTF',
       condicion: 'agente_percepcion',
-      valor: esEspecial,
+      valor: percibeIgtf,
       desde,
       motivo,
       fuente: fuente || null,
+    },
+    {
+      impuestoClave: 'ISLR',
+      condicion: 'agente_retencion',
+      valor: retieneIslr,
+      desde,
+      motivo,
+      fuente: null,
+    },
+    {
+      impuestoClave: 'MUNICIPAL',
+      condicion: 'agente_retencion',
+      valor: retieneMun,
+      desde,
+      motivo,
+      fuente: null,
+    },
+    {
+      impuestoClave: 'ESTADAL',
+      condicion: 'agente_retencion',
+      valor: retieneEst,
+      desde,
+      motivo,
+      fuente: null,
     },
   ];
 
@@ -220,10 +336,10 @@ export async function aplicarRegimenMaestro({
     await guardarOActualizarCondicion(cond, empresaId);
   }
 
+  const esMits = !empresaId || esEmpresaGt({ id: empresaId });
+
   // Sincronización explícita en tabla retencion_empresas_receptoras
   try {
-    const idStr = empresaId ? String(empresaId).trim() : '';
-    const esMits = !idStr || idStr === 'empresa-mits' || idStr === 'empresa-lacantera' || idStr === 'mits' || idStr === 'lacantera' || idStr === '1';
     if (empresaId) {
       await supabase
         .from('retencion_empresas_receptoras')
@@ -240,17 +356,51 @@ export async function aplicarRegimenMaestro({
     /* sincronización accesoria */
   }
 
-  // Sincronización explícita en tabla config
-  try {
-    const { data: cfgRow } = await supabase.from('config').select('value').eq('key', 'retenciones.parametros').maybeSingle();
-    if (cfgRow?.value) {
-      const v = { ...(cfgRow.value as Record<string, unknown>) };
-      v.agente_retencion_iva = esEspecial;
-      v.contribuyente_especial = esEspecial;
-      await supabase.from('config').update({ value: v }).eq('key', 'retenciones.parametros');
+  // Sincronización explícita en tabla config (solo empresa principal)
+  if (esMits) {
+    try {
+      const { data: cfgRow } = await supabase.from('config').select('value').eq('key', 'retenciones.parametros').maybeSingle();
+      if (cfgRow?.value) {
+        const v = { ...(cfgRow.value as Record<string, unknown>) };
+        v.agente_retencion_iva = retieneIva;
+        v.contribuyente_especial = esEspecial;
+        v.retiene_islr = retieneIslr;
+        v.retiene_municipal = retieneMun;
+        await supabase.from('config').update({ value: v }).eq('key', 'retenciones.parametros');
+      }
+    } catch {
+      /* sincronización accesoria */
     }
-  } catch {
-    /* sincronización accesoria */
+  }
+}
+
+/**
+ * Actualiza únicamente los interruptores individuales de impuestos activos para una empresa,
+ * preservando su condición de Ordinario / Especial.
+ */
+export async function guardarImpuestosEmpresa({
+  empresaId,
+  impuestos,
+  desde,
+  motivo,
+}: {
+  empresaId?: string | null;
+  impuestos: ImpuestosEmpresaMap;
+  desde: string;
+  motivo: string;
+}): Promise<void> {
+  const pares: { impuestoClave: ClaveImpuesto; condicion: CondicionAgente; valor: boolean }[] = [
+    { impuestoClave: 'ISLR', condicion: 'agente_retencion', valor: impuestos.ISLR },
+    { impuestoClave: 'MUNICIPAL', condicion: 'agente_retencion', valor: impuestos.MUNICIPAL },
+    { impuestoClave: 'IVA', condicion: 'agente_retencion', valor: impuestos.IVA },
+    { impuestoClave: 'IGTF', condicion: 'agente_percepcion', valor: impuestos.IGTF },
+    { impuestoClave: 'ESTADAL', condicion: 'agente_retencion', valor: impuestos.ESTADAL },
+  ];
+  for (const p of pares) {
+    await guardarOActualizarCondicion(
+      { impuestoClave: p.impuestoClave, condicion: p.condicion, valor: p.valor, desde, motivo },
+      empresaId,
+    );
   }
 }
 
@@ -317,14 +467,15 @@ export async function actualizarCondicion(id: string, c: Partial<CondicionNueva>
   }
   if (!data?.length) throw new Error('No se actualizó el régimen: sin permiso de escritura en Retenciones, o el registro ya no existe.');
   try {
-    const { data: row } = await supabase.from(T_CONDICIONES).select('condicion, impuesto_clave, valor').eq('id', id).maybeSingle();
-    if (row) {
+    const { data: row } = await supabase.from(T_CONDICIONES).select('empresa_id, condicion, impuesto_clave, valor').eq('id', id).maybeSingle();
+    if (row && (!row.empresa_id || esEmpresaGt({ id: String(row.empresa_id) }))) {
       const { data: cfgRow } = await supabase.from('config').select('value').eq('key', 'retenciones.parametros').maybeSingle();
       if (cfgRow?.value) {
         const v = { ...(cfgRow.value as Record<string, unknown>) };
         if (row.condicion === 'agente_retencion' && row.impuesto_clave === 'IVA') v.agente_retencion_iva = row.valor;
         if (row.condicion === 'contribuyente_especial') v.contribuyente_especial = row.valor;
         if (row.condicion === 'agente_retencion' && row.impuesto_clave === 'MUNICIPAL') v.retiene_municipal = row.valor;
+        if (row.condicion === 'agente_retencion' && row.impuesto_clave === 'ISLR') v.retiene_islr = row.valor;
         await supabase.from('config').update({ value: v }).eq('key', 'retenciones.parametros');
       }
     }

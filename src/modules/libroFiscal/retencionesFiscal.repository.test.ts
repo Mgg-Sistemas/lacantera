@@ -110,11 +110,34 @@ describe('la configuración es el JSON de Parámetros', () => {
     expect(c.razonSocial).toBe(EMPRESA_NOMBRE);
   });
 
+  it('conserva la tarifa municipal de Parámetros, incluido un cero explícito', () => {
+    expect(configDeJson({ municipal_alicuota: 1.5 }).alicuotaMunicipal).toBe(1.5);
+    expect(configDeJson({ municipal_alicuota: 0 }).alicuotaMunicipal).toBe(0);
+    expect(configDeJson({}).alicuotaMunicipal).toBeUndefined();
+  });
+
   it('lee las dos marcas y la UT', () => {
     const c = configDeJson({ agente_retencion_iva: false, contribuyente_especial: true, unidad_tributaria: 43, iva_retencion: 75 });
     expect(c.esAgenteRetencionIva).toBe(false);
     expect(c.esContribuyenteEspecial).toBe(true);
     expect(c.valorUt).toBe(43);
+  });
+
+  it('lee y persiste dirección fiscal, municipio y estado desde/hacia el JSON', () => {
+    const c = configDeJson({
+      empresa_domicilio: 'CALLE 8 CASA NRO 04 URB SANTA FE MUNICIPIO ANGOSTURA DEL ORINOCO BOLIVAR',
+      empresa_municipio: 'Angostura del Orinoco',
+      empresa_estado: 'Bolívar',
+    });
+    expect(c.direccionFiscal).toContain('CALLE 8 CASA NRO 04');
+    expect(c.municipio).toBe('Angostura del Orinoco');
+    expect(c.estado).toBe('Bolívar');
+    const j = jsonDeConfig(c, null);
+    expect(j.agente_direccion).toBe(c.direccionFiscal);
+    expect(j.empresa_domicilio).toBe(c.direccionFiscal);
+    expect(j.municipio).toBe('Angostura del Orinoco');
+    expect(j.empresa_municipio).toBe('Angostura del Orinoco');
+    expect(j.empresa_estado).toBe('Bolívar');
   });
 
   it('la retención de IVA solo admite 75% y 100% (C-1); los dos son dato', () => {

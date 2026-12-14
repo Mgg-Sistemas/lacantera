@@ -30,12 +30,17 @@ import {
   type EstadoRetencion, type SujetoRetenido, type TipoImpuesto,
 } from './retencionesCalculo';
 export { formatoComprobante, formatoSerie };
+export type { ConfigRetencion };
 import { mensajeDobleRegistro, normalizarFactura, retencionYaRegistrada } from './dobleRegistro';
 import { faltaEnLaCarga } from './validarCarga';
 import { errorRetencion } from './erroresRetencion';
 import { configDeFecha } from './parametros.repository';
 import { serieDeImpuesto } from './impuestos.repository';
-import { tablaDisponible } from './disponibilidad';
+import * as disp from './disponibilidad';
+
+const tablaDisponible = disp.tablaDisponible;
+const columnaDisponible = (t: string, c: string) =>
+  typeof disp.columnaDisponible === 'function' ? disp.columnaDisponible(t, c) : Promise.resolve(true);
 import { hoyVenezuela } from '@/shared/lib/rangosFecha';
 
 const T_RETENCIONES = 'retenciones';
@@ -93,14 +98,16 @@ export function configDeJson(v: JsonParametros | null | undefined): ConfigRetenc
   return {
     rif: texto(j.empresa_rif) ?? texto(j.agente_rif) ?? EMPRESA_RIF,
     razonSocial: texto(j.empresa_nombre) ?? texto(j.agente_nombre) ?? EMPRESA_NOMBRE,
-    direccionFiscal: texto(j.agente_direccion) ?? EMPRESA_DOMICILIO,
-    municipio: texto(j.municipio),
-    estado: null,
+    direccionFiscal: texto(j.agente_direccion) ?? texto(j.empresa_domicilio) ?? EMPRESA_DOMICILIO,
+    municipio: texto(j.municipio) ?? texto(j.empresa_municipio),
+    alicuotaMunicipal: j.municipal_alicuota == null ? undefined : n(j.municipal_alicuota),
+    estado: texto(j.empresa_estado) ?? texto(j.estado),
     email: texto(j.empresa_email) ?? texto(j.agente_email) ?? EMPRESA_EMAIL,
     esAgenteRetencionIva: bool('agente_retencion_iva', CONFIG_RETENCION_DEFECTO.esAgenteRetencionIva) || j.es_agente_retencion_iva === true,
     esContribuyenteEspecial: bool('contribuyente_especial', CONFIG_RETENCION_DEFECTO.esContribuyenteEspecial) || j.es_contribuyente_especial === true,
     retieneIslr: bool('retiene_islr', true),
     retieneMunicipal: bool('retiene_municipal', false),
+    retieneEstadal: bool('retiene_estadal', false),
     estadosKanbanRetencion: Array.isArray(j.estados_kanban_retencion) ? (j.estados_kanban_retencion as EstadoOrden[]) : CONFIG_RETENCION_DEFECTO.estadosKanbanRetencion,
     pctIvaGeneral: n(j.iva_retencion) || n(j.pct_iva_general) || 75,
     pctIvaEspecial: n(j.iva_retencion_especial) || n(j.pct_iva_especial) || 100,
@@ -126,14 +133,17 @@ export function configDeJson(v: JsonParametros | null | undefined): ConfigRetenc
 export function jsonDeConfig(c: ConfigRetencion, previo: JsonParametros | null | undefined): JsonParametros {
   return {
     ...(previo ?? {}),
-    empresa_rif: c.rif ?? '', empresa_nombre: c.razonSocial ?? '', agente_direccion: c.direccionFiscal ?? '',
-    municipio: c.municipio ?? '',
+    empresa_rif: c.rif ?? '', empresa_nombre: c.razonSocial ?? '',
+    agente_direccion: c.direccionFiscal ?? '', empresa_domicilio: c.direccionFiscal ?? '',
+    municipio: c.municipio ?? '', empresa_municipio: c.municipio ?? '',
+    empresa_estado: c.estado ?? '',
     empresa_email: c.email ?? '',
     licencia_municipal: c.licenciaMunicipal ?? '',
     agente_retencion_iva: c.esAgenteRetencionIva,
     contribuyente_especial: c.esContribuyenteEspecial,
     retiene_islr: c.retieneIslr !== false,
     retiene_municipal: c.retieneMunicipal === true,
+    retiene_estadal: c.retieneEstadal === true,
     estados_kanban_retencion: c.estadosKanbanRetencion ?? CONFIG_RETENCION_DEFECTO.estadosKanbanRetencion,
     iva_retencion: c.pctIvaGeneral,
     iva_retencion_especial: c.pctIvaEspecial,
@@ -177,18 +187,46 @@ async function leerJsonParametros(): Promise<JsonParametros | null> {
 
 export async function getConfigRetencion(): Promise<ConfigRetencion> {
   const cfg = configDeJson(await leerJsonParametros());
+  // La ficha de Empresa Base (Parámetros → Empresas) prevalece sobre respaldos antiguos en config.
+  if (await tablaDisponible('retencion_empresas_receptoras')) {
+    const { data: ficha, error } = await supabase.from('retencion_empresas_receptoras')
+      .select('nombre, rif, email, alicuota_municipal, municipio, direccion_fiscal, estado, licencia_municipal, imprimir_original_y_copia')
+      .in('id', ['empresa-mits', 'empresa-lacantera']).limit(1).maybeSingle();
+    if (error) throw errorRetencion(error, 'No se pudo leer la tarifa de ISAE de la empresa.');
+    if (ficha) {
+      if (texto(ficha.nombre)) cfg.razonSocial = texto(ficha.nombre);
+      if (texto(ficha.rif)) cfg.rif = texto(ficha.rif);
+      if (texto(ficha.email)) cfg.email = texto(ficha.email);
+      if (ficha.alicuota_municipal != null) cfg.alicuotaMunicipal = n(ficha.alicuota_municipal);
+      if (texto(ficha.municipio)) cfg.municipio = texto(ficha.municipio);
+      if (texto(ficha.direccion_fiscal)) cfg.direccionFiscal = texto(ficha.direccion_fiscal);
+      if (texto(ficha.estado)) cfg.estado = texto(ficha.estado);
+      if (texto(ficha.licencia_municipal)) cfg.licenciaMunicipal = texto(ficha.licencia_municipal);
+      if (typeof ficha.imprimir_original_y_copia === 'boolean') {
+        cfg.imprimirOriginalYCopia = ficha.imprimir_original_y_copia;
+      }
+    }
+  }
   try {
     const { data: conds } = await supabase.from('retencion_agente_condiciones')
-      .select('condicion, valor, desde, hasta')
-      .is('empresa_id', null)
-      .eq('condicion', 'contribuyente_especial');
+      .select('impuesto_clave, condicion, valor, desde, hasta, empresa_id')
+      .or('empresa_id.is.null,empresa_id.eq.empresa-mits,empresa_id.eq.empresa-lacantera');
     if (conds && conds.length > 0) {
       const hoy = hoyVenezuela().slice(0, 10);
-      const vigente = conds
+      const vigenteDe = (imp: string | null, cond: string) => conds
+        .filter((c) => (c.impuesto_clave ?? null) === imp && c.condicion === cond)
         .filter((c) => String(c.desde) <= hoy && (!c.hasta || String(c.hasta) >= hoy))
         .sort((a, b) => String(b.desde).localeCompare(String(a.desde)))[0];
-      cfg.esContribuyenteEspecial = vigente ? vigente.valor === true : false;
-      cfg.esAgenteRetencionIva = cfg.esContribuyenteEspecial;
+      const vEsp = vigenteDe(null, 'contribuyente_especial');
+      const vIva = vigenteDe('IVA', 'agente_retencion');
+      const vIslr = vigenteDe('ISLR', 'agente_retencion');
+      const vMun = vigenteDe('MUNICIPAL', 'agente_retencion');
+      const vEst = vigenteDe('ESTADAL', 'agente_retencion');
+      cfg.esContribuyenteEspecial = vEsp ? vEsp.valor === true : false;
+      cfg.esAgenteRetencionIva = cfg.esContribuyenteEspecial || (vIva ? vIva.valor === true : false);
+      if (vIslr) cfg.retieneIslr = vIslr.valor === true;
+      if (vMun) cfg.retieneMunicipal = vMun.valor === true;
+      if (vEst) cfg.retieneEstadal = vEst.valor === true;
     } else {
       // MINERIA INTERNACIONAL TS, C.A. es Contribuyente Ordinario ante el SENIAT: no retiene IVA salvo designación formal expresa
       cfg.esContribuyenteEspecial = false;
@@ -248,6 +286,19 @@ export async function guardarConfigRetencion(c: ConfigRetencion, locales?: Alicu
       .select('key');
     if (error) throw errorRetencion(error, 'No se pudieron guardar los parámetros fiscales.');
     if (!data?.length) throw new Error('Los parámetros fiscales aún no se pueden guardar con este permiso: falta aplicar un cambio pendiente en la base.');
+    if (await tablaDisponible('retencion_empresas_receptoras')) {
+      try {
+        await supabase.from('retencion_empresas_receptoras').update({
+          nombre: c.razonSocial ?? EMPRESA_NOMBRE,
+          rif: c.rif ?? EMPRESA_RIF,
+          email: c.email?.trim() || null,
+          direccion_fiscal: c.direccionFiscal?.trim() || null,
+          municipio: c.municipio?.trim() || null,
+          estado: c.estado?.trim() || null,
+          licencia_municipal: c.licenciaMunicipal?.trim() || null,
+        }).in('id', ['empresa-mits', 'empresa-lacantera']);
+      } catch { /* sincronización best-effort con ficha receptora principal */ }
+    }
   } catch (err) {
     if (
       err instanceof Error &&
@@ -725,9 +776,11 @@ async function retencionVigenteDeLaFactura(input: NuevaRetencion): Promise<Reten
   const factura = normalizarFactura(input.facturaNumero);
   if (input.tipo === 'igtf' || !factura || !input.contraparteRif?.trim()) return null;
   const cola = factura.match(/\d+$/)?.[0] ?? factura;
-  const { data, error } = await supabase.from(T_RETENCIONES).select('*')
+  let q = supabase.from(T_RETENCIONES).select('*')
     .eq('rol', rolAGt(input.direccion)).eq('tipo', tipoAGt(input.tipo)).neq('estado', 'anulada')
     .ilike('factura_nro', `%${cola}%`);
+  if (input.empresaId) q = q.eq('empresa_id', input.empresaId);
+  const { data, error } = await q;
   if (error) throw error;
   return retencionYaRegistrada((data ?? []).map((r) => aRetencion(r as Record<string, unknown>)), input);
 }
@@ -786,7 +839,7 @@ export function filaGtDeNueva(input: NuevaRetencion, numero: { entero: number | 
  * solo para las practicadas (VF): una recibida anulada se vuelve a registrar
  * con el mismo número del cliente sin chocar.
  */
-function errorLegible(e: { code?: string; message?: string }): Error {
+function errorLegible(e: { code?: string; message?: string; details?: string | null; hint?: string | null }): Error {
   // D41: el único del número de comprobante lo dice errorRetencion por su nombre; otro único dice lo suyo.
   return errorRetencion(e, 'No se pudo registrar la retención.', { unico: 'Ya hay en el libro un comprobante de ese impuesto con el mismo número. Revisa el número del comprobante.' });
 }
@@ -943,6 +996,24 @@ export async function adjuntarComprobante(id: string, file: File, tipo?: string)
   const { data, error } = await supabase.from(T_RETENCIONES)
     .update({ comprobante_path: path, comprobante_nombre: tipo ? `${tipo} · ${file.name}` : file.name, updated_at: new Date().toISOString() })
     .eq('id', id).select('id');
+  if (error) throw error;
+  exigirFilas(data);
+}
+
+/** Enlaza un soporte ya subido en Storage a una o varias retenciones sin duplicar el archivo. */
+export async function vincularComprobanteExistente(ids: readonly string[], path: string, nombre: string): Promise<void> {
+  const unicos = ids.filter(Boolean);
+  if (!unicos.length || !path) return;
+  const tieneUpdatedAt = await columnaDisponible(T_RETENCIONES, 'updated_at').catch(() => false);
+  const patch: Record<string, unknown> = {
+    comprobante_path: path,
+    comprobante_nombre: nombre,
+    ...(tieneUpdatedAt ? { updated_at: new Date().toISOString() } : {}),
+  };
+  const { data, error } = await supabase.from(T_RETENCIONES)
+    .update(patch)
+    .in('id', unicos)
+    .select('id');
   if (error) throw error;
   exigirFilas(data);
 }

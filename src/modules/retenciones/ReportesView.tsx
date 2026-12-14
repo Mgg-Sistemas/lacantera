@@ -23,11 +23,16 @@ import { descargarCsv, lineaTotales, reporteExcel, reportePdf, type CabeceraRepo
 import { armarTxtIva, filasTxtIva, type PeriodoCampo2 } from './txtSeniatIva';
 import { armarXmlIslr, bytesIso88591, filasXmlIslr } from './xmlSeniatIslr';
 import { ReporteEstatusGeneralEmpresas } from './ReporteEstatusGeneralEmpresas';
+import { AuditoriaRetenciones } from '@/modules/libroFiscal/AuditoriaRetenciones';
+import { ReporteFacturasCargadas } from './ReporteFacturasCargadas';
 import { BotonReporteDia } from '@/shared/ui/RecordatorioJornada';
 
 interface PlantillaReporte { id: string; nombre: string; titulo: string }
 
 const PLANTILLAS_SISTEMA: PlantillaReporte[] = [
+  { id: 'traza_auditoria', nombre: 'Traza de auditoría · CSV', titulo: 'Traza de auditoría' },
+  { id: 'resumen_buzon', nombre: 'Resumen del Buzón por empresa', titulo: 'Resumen del Buzón por empresa' },
+  { id: 'facturas_cargadas', nombre: 'Facturas cargadas en el mes · Buzón', titulo: 'Facturas cargadas en el mes' },
   { id: 'estatus_empresas', nombre: '📊 Estatus general de empresas', titulo: 'Estatus general y consolidado de empresas' },
   { id: 'relacion_iva', nombre: 'Relación quincenal de IVA', titulo: 'Relación quincenal de IVA' },
   { id: 'relacion_islr', nombre: 'Relación mensual de ISLR', titulo: 'Relación mensual de ISLR' },
@@ -247,9 +252,10 @@ export function ReportesView({
     const dir = direccion === 'practicada' ? 'a proveedores' : direccion === 'recibida' ? 'de clientes' : 'todas las direcciones';
     const est = { '': 'sin anuladas', ok: 'registradas', declarada: 'declaradas', anulada: 'anuladas', todas: 'con anuladas' }[estado];
     const partes = [imp, dir, est, moneda ? `en ${moneda === 'Bs' ? 'Bs' : '$'}` : '', provQ.trim() ? `proveedor «${provQ.trim()}»` : '',
-      fBase === 'registro' ? 'por fecha de registro' : 'por fecha de la factura'];
+      fBase === 'registro' ? 'por fecha de registro' : 'por fecha de la factura',
+      ordenRep === 'comprobante' ? 'N° comprobante ascendente' : ordenRep === 'comprobante_desc' ? 'N° comprobante descendente' : `orden: ${ordenRep}`];
     return partes.filter(Boolean).join(' · ');
-  }, [impuestos, direccion, estado, moneda, provQ, fBase, impuestosReporteVista]);
+  }, [impuestos, direccion, estado, moneda, provQ, fBase, impuestosReporteVista, ordenRep]);
 
   const cabecera = (): CabeceraReporte | null => (rango ? {
     titulo, rango, filtros: textoFiltros, totales, registros: filas.length, orientacion,
@@ -389,7 +395,11 @@ export function ReportesView({
       </aside>
 
       {/* ── Constructor del reporte o Estatus General de Empresas ── */}
-      {plantillaId === 'estatus_empresas' && !propiaId ? (
+      {plantillaId === 'traza_auditoria' && !propiaId ? (
+        <section className="lfv8-rep-constructor" style={{ minWidth: 0 }}><AuditoriaRetenciones /></section>
+      ) : ['facturas_cargadas', 'resumen_buzon'].includes(plantillaId) && !propiaId ? (
+        <ReporteFacturasCargadas resumenGeneral={plantillaId === 'resumen_buzon'} empresaId={empresaId} empresaNombre={empresaNombre} config={config} />
+      ) : plantillaId === 'estatus_empresas' && !propiaId ? (
         <section className="lfv8-rep-constructor" style={{ minWidth: 0 }}>
           <ReporteEstatusGeneralEmpresas
             actor={actor}
@@ -520,6 +530,8 @@ export function ReportesView({
               <span>Ordenar por</span>
               <select className="lfv8-select" value={ordenRep} onChange={(e) => setOrdenRep(e.target.value as OrdenReporte)}>
                 <option value="fecha">Fecha</option>
+                <option value="comprobante">N° comprobante (menor primero)</option>
+                <option value="comprobante_desc">N° comprobante (mayor primero)</option>
                 <option value="proveedor">Proveedor</option>
                 <option value="retenido">Monto retenido (mayor primero)</option>
               </select>

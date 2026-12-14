@@ -1,32 +1,25 @@
 /* ============================================================
-   Golden Touch · Retenciones · Monto neto con que se pagó una OC
+   La Cantera · Retenciones · Monto pagado de una orden de compra
 
-   LECTURA CRUZADA A TESORERÍA — EXCEPCIÓN DE ALCANCE autorizada por el usuario
-   (1/11/2026). Solo lectura: NO escribe nada en Tesorería ni la modifica. Lee los
-   egresos reales del pago de la orden en `movimientos_caja` (los que de verdad
-   salieron de caja) para mostrar «Pagada: Bs X» en el estado y en el WhatsApp.
-
-   El pago de una OC crea egresos (tipo 'salida') con categoría 'pago_oc' y
-   `ref_orden_id` apuntando a la orden (ver tesoreria.repository.pagarOrden). El
-   excedente de un sobrepago sale aparte como 'reembolso_oc' y NO cuenta como pago.
-   Si el pago salió en más de una moneda (multi-caja) no se puede representar como
-   un solo monto: se devuelve null y quien llama cae a «✓ Pagada» sin monto.
+   Solo lectura: consulta `compras_ordenes` (`pago_monto`, `pago_moneda`) para
+   mostrar «Pagada: Bs X» / «Pagada: USD X» en el estado y en el WhatsApp.
+   En La Cantera los pagos de OC no viven en `movimientos_caja` sino en
+   `compras_ordenes` (sincronizado desde Tesorería).
    ============================================================ */
 import { supabase } from '@/shared/lib/supabase';
 
-const MOVIMIENTOS = 'movimientos_caja';
+const ORDENES = 'compras_ordenes';
 
 export interface MontoPagado { monto: number; moneda: string }
 
-/** Una fila de egreso que nos interesa (lo mínimo para sumar el neto). */
+/** Una fila de egreso que nos interesa (compatibilidad con helpers/tests). */
 export interface EgresoOc { monto: number | null; moneda: string | null; categoria?: string | null; tipo?: string | null }
 
 const r2 = (n: number) => Math.round((Number(n) || 0) * 100) / 100;
 
 /**
- * El neto pagado de una OC a partir de sus egresos: suma los 'pago_oc' por moneda.
- * Si hay una sola moneda con monto, la devuelve; si hay varias (multi-caja) o
- * ninguna, devuelve null (no se puede dar un monto fiable). Pura: sin base.
+ * El neto pagado de una OC a partir de egresos: suma los 'pago_oc' por moneda.
+ * Si hay una sola moneda con monto, la devuelve; si hay varias o ninguna, null.
  */
 export function netoPagadoOc(egresos: readonly EgresoOc[]): MontoPagado | null {
   const porMoneda = new Map<string, number>();
@@ -42,36 +35,42 @@ export function netoPagadoOc(egresos: readonly EgresoOc[]): MontoPagado | null {
   return { monto: r2(monto), moneda };
 }
 
-/** El neto pagado de una OC (lectura cruzada a Tesorería, solo lectura). */
+function aMontoPagadoOrden(row: { pago_monto?: unknown; pago_moneda?: unknown }): MontoPagado | null {
+  const monto = Number(row.pago_monto);
+  const moneda = String(row.pago_moneda ?? '').trim();
+  if (!moneda || !Number.isFinite(monto) || Math.abs(monto) <= 0.005) return null;
+  return { monto: r2(monto), moneda };
+}
+
+/** El monto pagado de una OC desde `compras_ordenes` (solo lectura). */
 export async function montoPagadoDeOrden(ordenId: string): Promise<MontoPagado | null> {
-  const { data, error } = await supabase.from(MOVIMIENTOS)
-    .select('monto, moneda, categoria, tipo')
-    .eq('ref_orden_id', ordenId).eq('tipo', 'salida').eq('categoria', 'pago_oc');
+  const idNum = Number(ordenId);
+  if (!Number.isInteger(idNum) || idNum <= 0) return null;
+  const { data, error } = await supabase.from(ORDENES)
+    .select('pago_monto, pago_moneda')
+    .eq('id', idNum)
+    .maybeSingle();
   if (error || !data) return null;
-  return netoPagadoOc(data as EgresoOc[]);
+  return aMontoPagadoOrden(data as { pago_monto?: unknown; pago_moneda?: unknown });
 }
 
 /**
- * El neto pagado de varias OC en una sola consulta (para listas). Devuelve solo
- * las que tienen un monto fiable. Lectura cruzada a Tesorería, solo lectura.
+ * El monto pagado de varias OC en una sola consulta (para listas). Devuelve solo
+ * las que tienen un monto fiable en `compras_ordenes`.
  */
 export async function montosPagadosDeOrdenes(ordenIds: readonly string[]): Promise<Map<string, MontoPagado>> {
   const out = new Map<string, MontoPagado>();
-  const ids = [...new Set(ordenIds)].filter(Boolean);
+  const ids = [...new Set(ordenIds)].map((x) => Number(x)).filter((n) => Number.isInteger(n) && n > 0);
   if (!ids.length) return out;
-  const { data, error } = await supabase.from(MOVIMIENTOS)
-    .select('ref_orden_id, monto, moneda, categoria, tipo')
-    .in('ref_orden_id', ids).eq('tipo', 'salida').eq('categoria', 'pago_oc');
+  const { data, error } = await supabase.from(ORDENES)
+    .select('id, pago_monto, pago_moneda')
+    .in('id', ids);
   if (error || !data) return out;
-  const porOrden = new Map<string, EgresoOc[]>();
-  for (const row of data as (EgresoOc & { ref_orden_id?: string | null })[]) {
-    const id = String(row.ref_orden_id ?? '');
+  for (const row of data as { id: number | string; pago_monto?: unknown; pago_moneda?: unknown }[]) {
+    const id = String(row.id ?? '');
     if (!id) continue;
-    (porOrden.get(id) ?? porOrden.set(id, []).get(id)!).push(row);
-  }
-  for (const [id, egresos] of porOrden) {
-    const neto = netoPagadoOc(egresos);
-    if (neto) out.set(id, neto);
+    const pagado = aMontoPagadoOrden(row);
+    if (pagado) out.set(id, pagado);
   }
   return out;
 }

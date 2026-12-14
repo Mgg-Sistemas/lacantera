@@ -22,8 +22,9 @@ function retenidoEnTexto(f: FacturaResumen): string {
   return xs.length ? xs.join(' · ') : 'Nada todavía';
 }
 
-export function FacturasRegistradas({ puedeRetener, onRetener, onClose }: {
+export function FacturasRegistradas({ puedeRetener, empresaId, onRetener, onClose }: {
   puedeRetener: boolean;
+  empresaId?: string | null;
   onRetener: (f: FacturaResumen) => void;
   onClose: () => void;
 }) {
@@ -33,9 +34,9 @@ export function FacturasRegistradas({ puedeRetener, onRetener, onClose }: {
   const [error, setError] = useState<string | null>(null);
 
   const cargar = useCallback(async () => {
-    try { setLista(await listFacturasResumen({ texto, soloRetenibles: soloPendientes, limite: 100 })); setError(null); }
+    try { setLista(await listFacturasResumen({ texto, empresaId, soloRetenibles: soloPendientes, limite: 100 })); setError(null); }
     catch (e) { setError(e instanceof Error ? e.message : 'No se pudieron leer las facturas.'); }
-  }, [texto, soloPendientes]);
+  }, [texto, empresaId, soloPendientes]);
   useEffect(() => { const t = setTimeout(() => { void cargar(); }, 250); return () => clearTimeout(t); }, [cargar]);
   useRealtime(['retencion_documentos', 'retenciones', 'retencion_decisiones'], () => { void cargar(); });
 

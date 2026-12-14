@@ -53,7 +53,7 @@ const ETIQUETA_ORIGEN: Record<OrigenRealizada, string> = {
 
 function perteneceAEmpresa(empItem: string | null | undefined, empresaId: string | null, esGt: boolean): boolean {
   if (esGt) {
-    return !empItem || empItem === 'empresa-golden-touch' || esEmpresaGt({ id: empItem });
+    return !empItem || empItem === 'empresa-mits' || esEmpresaGt({ id: empItem });
   }
   return Boolean(empresaId && empItem === empresaId);
 }

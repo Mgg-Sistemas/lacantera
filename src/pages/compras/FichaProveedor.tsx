@@ -23,6 +23,7 @@ import { DatosBancariosProveedor } from './DatosBancariosProveedor'
 import { SaldosDelProveedor } from './SaldosDelProveedor'
 import { RetencionesDelProveedor } from './RetencionesDelProveedor'
 import { dolares, enteros, fecha, fechaHora } from '@/lib/formato'
+import { PerfilFiscalProveedorModal, usePerfilFiscalProveedor } from '@/modules/proveedores/PerfilFiscalProveedorModal'
 
 /*
   LA FICHA DE UN PROVEEDOR
@@ -76,7 +77,10 @@ export function FichaProveedor() {
   const [abriendo, setAbriendo] = useState<number | null>(null)
   const [modalMapa, setModalMapa] = useState(false)
   const [puntoEdit, setPuntoEdit] = useState<PuntoMapa | null>(null)
+  const [verPerfilFiscal, setVerPerfilFiscal] = useState(false)
   const guardarUbicacion = useGuardarUbicacionProveedor()
+  const perfilFiscal = usePerfilFiscalProveedor(Number.isFinite(proveedorId) && proveedorId > 0 ? String(proveedorId) : null)
+  const activasFiscal = perfilFiscal.actividades.filter((a) => a.activa !== false)
 
   const p = proveedores?.find((x) => x.id === proveedorId)
   const puntoActual = puntoValido(p?.lat, p?.lng)
@@ -110,6 +114,16 @@ export function FichaProveedor() {
         description={[r.rif, p?.nombre_comercial].filter(Boolean).join(' · ')}
         actions={
           <>
+            {perfilFiscal.tienePerfil ? (
+              <Button
+                type="button"
+                variant="outline"
+                onClick={() => setVerPerfilFiscal(true)}
+                title="Visualizar perfil fiscal y actividades de Ordenanza ISAE configuradas en Retenciones"
+              >
+                🏛️ Ver perfil fiscal{activasFiscal.length > 0 ? ` (${activasFiscal.length} act.)` : ''}
+              </Button>
+            ) : null}
             {puede('RETENCIONES') ? (
               <Link to={`/app/retenciones?tab=libro&proveedor=${proveedorId}&titulo=${encodeURIComponent(r.nombre)}`}>
                 <Button variant="outline">Retenciones fiscales</Button>
@@ -363,6 +377,15 @@ export function FichaProveedor() {
         nombreArchivo={viendo?.nombre ?? 'papel'}
         titulo="Papel del proveedor"
       />
+
+      {verPerfilFiscal ? (
+        <PerfilFiscalProveedorModal
+          razonSocial={r.nombre}
+          rif={r.rif}
+          estado={perfilFiscal}
+          onClose={() => setVerPerfilFiscal(false)}
+        />
+      ) : null}
     </>
   )
 }

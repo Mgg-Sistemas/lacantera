@@ -17,38 +17,48 @@ import { notify } from '@/shared/lib/notify';
 import { SearchSelect } from '@/shared/ui/SearchSelect';
 import type { Proveedor } from '@/shared/lib/types';
 import { insert as insertProveedor, list as listProveedores, update as updateProveedor } from '@/modules/proveedores/proveedores.repository';
-import { diaVE, getTasaUsdDeFecha } from '@/modules/tesoreria/tasas.repository';
+import { diaVE } from '@/modules/tesoreria/tasas.repository';
+import { consultarTasaFactura } from './tasaFactura';
 import { normalizarRif, rifValido } from '@/shared/lib/rif';
 import { usePermissions } from '@/modules/auth/PermissionsContext';
 import { rutaFichaProveedor, textoRifInvalido } from './mensajeRif';
 import {
   CONFIG_RETENCION_DEFECTO, DIRECCIONES, SUJETOS, TIPOS_IMPUESTO,
-  calcularIgtf, calcularRetencionIslr, calcularRetencionIva, calcularRetencionLocal, conceptoConAlicuotaEmpresa, configDesdeFicha, desglosarIvaDeTotal, enBolivares, fechaTasaBcv,
+  calcularIgtf, calcularRetencionIslr, calcularRetencionIva, calcularRetencionLocal, conceptoConAlicuotaEmpresa, configDesdeFicha, desglosarIvaDeTotal, enBolivares,
   formatoComprobante, formatoSerie, labelImpuesto, labelSujeto, motivoCienTexto, motivoNoPuedePracticar, periodoDe, quincenaDe,
   type CalculoRetencion, type ConceptoRetencion, type ConfigRetencion, type DireccionRetencion,
   type FichaFiscalEmpresa, type SujetoRetenido, type TipoImpuesto,
 } from './retencionesCalculo';
 import {
-  adjuntarComprobante, consultarCorrelativoEstimado, getConfigRetencion, listConceptos, sujetoAGt, tipoAGt,
+  adjuntarComprobante, consultarCorrelativoEstimado, getConfigRetencion, listConceptos, sujetoAGt, tipoAGt, vincularComprobanteExistente,
   type CorrelativoEstimado, type DocKind,
 } from './retencionesFiscal.repository';
 import { configDeFecha } from './parametros.repository';
 import { supuestoAplicado, supuestosVigentes, type Supuesto } from './motivosSupuestos.repository';
 import { esCeroSinMotivo } from './motivoCero';
 import { sujetoFiscalProveedor, sugerirSujetoPorRif } from './residenciaSujeto';
-import { leerMonto, numeroATexto, validarArchivoFacturaObligatorio } from './validarCarga';
+import { leerMonto, limpiarEntradaMonto, numeroATexto, validarArchivoFacturaObligatorio } from './validarCarga';
 import { montoEscrito, municipioDeLinea, sujetoDeLineas } from './lineasRegistro';
 import { SeLeyo } from './SeLeyo';
 import { rotuloImpuesto } from './rotulos';
 import { BuscadorFactura } from './BuscadorFactura';
 import { pendientesComoTipos, r10Disponible, retenerDespues, type FacturaResumen } from './facturasResumen.repository';
-import { faltaEnDatosFactura, faltaEnFechaRetencion, faltaEnFechaEntrega, faltaEnBaseImponible, faltaEnTotalFactura, avisoEntregaIvaTardia, avisoRetenidoSuperaBase } from './facturaDocumento';
+import { avisoEntregaIvaTardia, avisoIvaPareceAlicuota, avisoRetenidoSuperaBase, avisoTotalPareceSubtotal, errorBaseIncluyeIvaDecreto1808, errorDesgloseExcedeTotal, faltaEnBaseImponible, faltaEnDatosFactura, faltaEnFechaEntrega, faltaEnFechaRetencion, faltaEnTotalFactura } from './facturaDocumento';
 import { r7Disponible } from './reglas.repository';
 import { calcularConReglaVigente, columnasDeRegla, type CalculoConRegla } from './reglaRegistro';
 import { useDescartar } from './confirmarDescartar';
-import { urlFacturaDeOrigen } from './documentosOrigen.repository';
+import {
+  cargarDatosDirectosPorIds, cargarSemillaDeFacturaOrigen, facturasPorRegistrar, urlFacturaDeOrigen,
+  type DatosDirectoExtra, type FacturaDeOrigen,
+} from './documentosOrigen.repository';
 import { SupuestosIvaAcordeon } from './SupuestosIvaAcordeon';
 import { nombrePeriodo, periodoEstaCerrado, type PeriodoFiscal } from './periodosRetencion.repository';
+import {
+  conceptoIdParaActividadProveedor,
+  conceptosMunicipalesDeOrdenanza,
+  fusionarConceptosConOrdenanza,
+} from './clasificaciones.repository';
+import { listActividades, type ActividadContraparte } from './perfilesFiscales.repository';
 import { previewArchivo } from '@/shared/lib/reportePreview';
 import {
   registrarFactura, type FacturaNueva, type LineaFacturaNueva, type TipoDocumento,
@@ -57,12 +67,19 @@ import { hoyVenezuela } from '@/shared/lib/rangosFecha';
 import { formatoParaImprimir } from './formatos.repository';
 import { verComprobanteRetencionPdf, verTodosComprobantesFacturaPdf } from './comprobanteRetencionPdf';
 import { soloImpuestosActivos, admiteDireccion, type ImpuestosActivos, type FichaRetencionVista } from '@/modules/retenciones/impuestosVista';
-import { usePuedePracticarEmpresa } from './practicaEmpresa';
+import { configConRegimenEfectivo, usePuedePracticarEmpresa } from './practicaEmpresa';
+import { documentosDeBuzon, referenciaBuzon } from './documentosBuzon.repository';
 import { CompartirWhatsapp } from '@/shared/ui/CompartirWhatsapp';
 import { mensajeRetencion, datosMensajeDeRetenciones } from '@/modules/retenciones/mensajeRetencion';
 import { montoPagadoDeOrden, type MontoPagado } from '@/modules/retenciones/pagoOrden.repository';
 import { supabase } from '@/shared/lib/supabase';
-import { listRetencionesPendientes, type RetencionItem } from '@/modules/retenciones/retenciones.repository';
+import { listOrdenesPorIds, listRetencionesHechas, listRetencionesPendientes, type RetencionItem } from '@/modules/retenciones/retenciones.repository';
+import { listRetenciones, tipoDeGt } from './retencionesFiscal.repository';
+import {
+  construirColaPorHacer, desglosarColaParaRegistro, type ImpuestoPendiente, type ItemColaPorHacer,
+  type OrigenSeleccionableRegistro, type Registradas,
+} from '@/modules/retenciones/colaPorHacer';
+import { noAplicaPorOrden } from './noAplica.repository';
 import { listFacturasBuzon, actualizarEstatusFacturaBuzon, type FacturaExternaBuzon } from '@/modules/retenciones/facturasBuzon.repository';
 import { FacturaEnsambladaModal } from './FacturaEnsambladaModal';
 
@@ -95,6 +112,7 @@ const money = (n: number, moneda: string) => {
 
 /** Con qué datos se abre el registro (desde una OC/compra, o vacío para manual). */
 export interface SemillaFactura {
+  buzonId?: string;
   direccion?: DireccionRetencion;
   tipoDocumento?: TipoDocumento;
   facturaAfectadaNro?: string | null;
@@ -121,6 +139,12 @@ export interface SemillaFactura {
   tipoInicial?: TipoImpuesto;
   /** R10: retener después sobre esta factura ya registrada (desde «Facturas registradas»). */
   documento?: FacturaResumen | null;
+  /** Cuando la factura ya existe en el módulo y se le agrega otro impuesto o se reemite una anulada. */
+  facturaYaRegistrada?: boolean;
+  /** Nota u observación heredada (p. ej. al agregar impuesto faltante o reemitir). */
+  nota?: string | null;
+  /** Número de comprobante anulado al que sustituye la reemisión. */
+  sustituyeAComprobante?: string | null;
 }
 
 interface LineaUI {
@@ -164,7 +188,7 @@ const nuevaLinea = (over: Partial<LineaUI> = {}): LineaUI => ({
 // esManual…) se deja intacto a propósito: «recibida» sigue existiendo para ventas.
 const OFRECER_DIRECCION: boolean = false;
 
-export function RegistrarFacturaRetencion({ semilla: s = {}, actor, actorName, onClose, onHecho, impuestosActivos, fichasImpuesto, empresaId = null, empresaFicha = null }: {
+export function RegistrarFacturaRetencion({ semilla: s = {}, actor, actorName, onClose, onHecho, impuestosActivos, fichasImpuesto, empresaId = null, empresaFicha = null, colaPendientes, directosExtra }: {
   semilla?: SemillaFactura;
   /** En una practicada, solo se ofrecen los proveedores con retenciones por realizar (si se pasa). */
   actor: string;
@@ -179,8 +203,13 @@ export function RegistrarFacturaRetencion({ semilla: s = {}, actor, actorName, o
   empresaId?: string | null;
   /** Multi-empresa: la ficha fiscal de la empresa (régimen y %); null = GT/single (config global). */
   empresaFicha?: FichaFiscalEmpresa | null;
+  /** Cola unificada «Por hacer» (OC, Compras directas, Servicios directos y Buzón) para alinear los selectores 1:1. */
+  colaPendientes?: ItemColaPorHacer[];
+  /** Datos de compras y servicios directos para prellenar desde el selector unificado. */
+  directosExtra?: Map<string, DatosDirectoExtra>;
 }) {
   const [configBase, setConfigBase] = useState<ConfigRetencion>(CONFIG_RETENCION_DEFECTO);
+  const [configCargada, setConfigCargada] = useState(false);
   // Con R3, los valores (UT, % del IVA) de la fecha de la factura; sin R3, los de Parámetros.
   const [config, setConfig] = useState<ConfigRetencion>(CONFIG_RETENCION_DEFECTO);
   const [avisoFecha, setAvisoFecha] = useState<string | null>(null);
@@ -188,6 +217,7 @@ export function RegistrarFacturaRetencion({ semilla: s = {}, actor, actorName, o
   const [supuestosIva, setSupuestosIva] = useState<Supuesto[] | null>(null);
   const [conceptos, setConceptos] = useState<ConceptoRetencion[]>([]);
   const [proveedores, setProveedores] = useState<Proveedor[]>([]);
+  const [actividadesProveedor, setActividadesProveedor] = useState<ActividadContraparte[]>([]);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const errorRef = useRef<HTMLDivElement>(null);
@@ -214,7 +244,7 @@ export function RegistrarFacturaRetencion({ semilla: s = {}, actor, actorName, o
   // - espera_reintegro: Pago completo al 100% al proveedor (espera reembolso post-pago, genera reintegro pendiente).
   const [modalidadLiquidacion, setModalidadLiquidacion] = useState<'deduccion_pago' | 'espera_reintegro'>('deduccion_pago');
 
-  const [direccion, setDireccion] = useState<DireccionRetencion>(OFRECER_DIRECCION ? (s.direccion ?? 'practicada') : 'practicada');
+  const [direccion, setDireccion] = useState<DireccionRetencion>(s.direccion ?? 'practicada');
   const verProveedores = usePermissions().can('proveedores');
   const [proveedorId, setProveedorId] = useState(s.contraparteId ?? '');
   const [contraparte, setContraparte] = useState(s.contraparteNombre ?? '');
@@ -230,13 +260,19 @@ export function RegistrarFacturaRetencion({ semilla: s = {}, actor, actorName, o
   const [fechaEntrega, setFechaEntrega] = useState(hoyIso());
   const [facturaTotal, setFacturaTotal] = useState(numeroATexto(s.facturaTotal ?? 0));
   const [ivaFacturaStr, setIvaFacturaStr] = useState(s.iva != null ? numeroATexto(s.iva) : '');
+  const [modoIvaRapido, setModoIvaRapido] = useState<'monto' | 'porcentaje'>('monto');
+  const [porcentajeIvaStr, setPorcentajeIvaStr] = useState('16');
   // D2b: ¿practica esta empresa el impuesto? NO-GT lee la RPC (L6) por empresa y fecha;
   // GT/single sigue con puedePracticar(config). Una sola fuente, también en el registro.
   const puedePracticarEmpresa = usePuedePracticarEmpresa(empresaFicha, empresaId, facturaFecha);
   const [exentoStr, setExentoStr] = useState(s.exento != null ? numeroATexto(s.exento) : '');
-  // Dato interno separado de exento: lo pide el requirente, no el Art. 18.8 de la 43.484.
-  const [sinDerechoStr, setSinDerechoStr] = useState('');
-  const [nota, setNota] = useState('');
+  const [confirmarIvaBajo, setConfirmarIvaBajo] = useState(false);
+  const [nota, setNota] = useState(() => {
+    const prefijo = s.sustituyeAComprobante ? `Sustituye al comprobante anulado N° ${s.sustituyeAComprobante}.` : '';
+    const obs = s.nota?.trim() || '';
+    if (prefijo && obs && !obs.includes(s.sustituyeAComprobante!)) return `${prefijo} ${obs}`;
+    return prefijo || obs;
+  });
   // R10: la factura sola (sin líneas, queda pendiente) y retener después sobre una ya registrada.
   const [conR10, setConR10] = useState(false);
   const [documento, setDocumento] = useState<FacturaResumen | null>(null);
@@ -253,7 +289,7 @@ export function RegistrarFacturaRetencion({ semilla: s = {}, actor, actorName, o
   const [adjuntoExistente, setAdjuntoExistente] = useState<{ nombre: string; bucket: string; path: string } | null>(null);
   const [soporteRemotoUrl, setSoporteRemotoUrl] = useState<string | null>(null);
 
-  const soporteActivo = s.adjunto ?? adjuntoExistente;
+  const soporteActivo = adjuntoExistente ?? s.adjunto;
 
   useEffect(() => {
     let vivo = true;
@@ -268,8 +304,9 @@ export function RegistrarFacturaRetencion({ semilla: s = {}, actor, actorName, o
   }, [soporteActivo]);
 
   const [modoOrigen, setModoOrigen] = useState<'oc' | 'buzon' | 'manual'>(() => {
+    if (s.buzonId) return 'buzon';
+    if (s.facturaYaRegistrada || s.docKind === 'compra_directa' || s.docKind === 'servicio_directo' || s.docKind === 'manual') return 'manual';
     if (empresaFicha) return 'buzon';
-    if (s.docKind === 'compra_directa' || s.docKind === 'servicio_directo') return 'manual';
     if (s.docKind === 'oc' || s.docId) return 'oc';
     return 'oc';
   });
@@ -280,10 +317,10 @@ export function RegistrarFacturaRetencion({ semilla: s = {}, actor, actorName, o
       setModoOrigen('buzon');
     }
   }, [empresaFicha, modoOrigen]);
-  const [ordenesPendientes, setOrdenesPendientes] = useState<RetencionItem[]>([]);
-  const [ordenSeleccionadaId, setOrdenSeleccionadaId] = useState<string>(s.docKind === 'oc' && s.docId ? s.docId : '');
-  const [buzonPendientes, setBuzonPendientes] = useState<FacturaExternaBuzon[]>([]);
-  const [buzonSeleccionadaId, setBuzonSeleccionadaId] = useState<string>('');
+  const [fallbackCola, setFallbackCola] = useState<ItemColaPorHacer[]>([]);
+  const [fallbackDirectos, setFallbackDirectos] = useState<Map<string, DatosDirectoExtra>>(new Map());
+  const [origenSeleccionadoId, setOrigenSeleccionadoId] = useState<string>(s.docKind === 'oc' && s.docId ? s.docId : '');
+  const [buzonSeleccionadaId, setBuzonSeleccionadaId] = useState<string>(s.buzonId ?? '');
 
   const fileInputRef = useRef<HTMLInputElement>(null);
 
@@ -436,15 +473,81 @@ export function RegistrarFacturaRetencion({ semilla: s = {}, actor, actorName, o
     }
   }
 
+  const esGtRegistro = !empresaFicha;
+
   useEffect(() => {
+    if (colaPendientes) return;
     let activo = true;
     if (direccion === 'practicada') {
-      listRetencionesPendientes()
-        .then((items) => {
+      Promise.all([
+        listRetencionesPendientes(configBase.estadosKanbanRetencion).catch(() => [] as RetencionItem[]),
+        listRetencionesHechas().catch(() => [] as RetencionItem[]),
+        listRetenciones({ direccion: 'practicada', empresaId: empresaId ?? undefined }).catch(() => []),
+        esGtRegistro ? facturasPorRegistrar().catch(() => [] as FacturaDeOrigen[]) : Promise.resolve([] as FacturaDeOrigen[]),
+        listFacturasBuzon().catch(() => [] as FacturaExternaBuzon[]),
+      ])
+        .then(async ([pend, hech, libro, fc, fb]) => {
           if (!activo) return;
-          setOrdenesPendientes(items);
+          const ordenesMap = new Map<string, RetencionItem>();
+          for (const item of [...pend, ...hech]) {
+            if (item?.orden?.id) ordenesMap.set(item.orden.id, item);
+          }
+          const missingOcIds = Array.from(new Set(
+            fc.filter((f) => f.origen.tipo === 'oc' && !ordenesMap.has(f.origen.id)).map((f) => f.origen.id),
+          ));
+          const [ordenesExtra, directos] = await Promise.all([
+            missingOcIds.length > 0 ? listOrdenesPorIds(missingOcIds).catch(() => [] as RetencionItem[]) : Promise.resolve([] as RetencionItem[]),
+            cargarDatosDirectosPorIds(fc).catch(() => new Map<string, DatosDirectoExtra>()),
+          ]);
+          if (!activo) return;
+          for (const item of ordenesExtra) {
+            if (item?.orden?.id) ordenesMap.set(item.orden.id, item);
+          }
+          const todas = Array.from(ordenesMap.values());
+          const reg: Registradas = new Map();
+          for (const r of libro) {
+            if (!r.docId) continue;
+            const sReg = reg.get(r.docId) ?? new Set<TipoImpuesto>();
+            sReg.add(r.tipo);
+            reg.set(r.docId, sReg);
+          }
+          const origenIds = [...new Set([...todas.map((i) => i.orden.id), ...fc.map((f) => f.origen.id)])];
+          const na = await noAplicaPorOrden(origenIds).catch(() => new Map<string, Set<TipoImpuesto>>());
+          for (const [id, tipos] of na) {
+            const sReg = reg.get(id) ?? new Set<TipoImpuesto>();
+            for (const t of tipos) sReg.add(t);
+            reg.set(id, sReg);
+          }
+          try {
+            const docsBuzon = await documentosDeBuzon(fb.filter((b) => b.estatus === 'recibida' || b.estatus === 'en_revision').map((b) => b.id));
+            for (const [id, doc] of docsBuzon) {
+              const resueltos = new Set<TipoImpuesto>(Object.entries(doc.decisiones).filter(([, d]) => d === 'no_aplica').map(([k]) => tipoDeGt(k)));
+              for (const clave of Object.keys(doc.retenido)) resueltos.add(tipoDeGt(clave));
+              reg.set(`buzon-${id}`, resueltos);
+            }
+          } catch { /* decisiones parciales best-effort */ }
+          if (!activo) return;
+          const practicaSet = new Set<ImpuestoPendiente>(
+            (['iva', 'islr', 'municipal'] as const).filter((k) => puedePracticarEmpresa(k, configEfectiva)),
+          );
+          const cola = construirColaPorHacer({
+            empresaId,
+            esGt: esGtRegistro,
+            facturasBuzon: fb,
+            facturasCompras: fc,
+            pendientesOrdenes: pend,
+            todasOrdenes: todas,
+            directosExtra: directos,
+            registradas: reg,
+            practica: practicaSet,
+            configFiscal: configEfectiva,
+            impuestosActivos: impuestosActivos?.claves ?? null,
+          });
+          setFallbackDirectos(directos);
+          setFallbackCola(cola);
+
           if (s.docKind === 'oc' && s.docId) {
-            const item = items.find((x) => x.orden.id === s.docId);
+            const item = todas.find((x) => x.orden.id === s.docId);
             if (item?.orden.items && item.orden.items.length > 0) {
               setRenglonesValery(item.orden.items.map((it, idx) => ({
                 id: `oc-item-${idx}-${Date.now()}`,
@@ -457,29 +560,58 @@ export function RegistrarFacturaRetencion({ semilla: s = {}, actor, actorName, o
           }
         })
         .catch(() => {});
-      listFacturasBuzon(empresaId ? { estatus: 'recibida', empresaId } : { estatus: 'recibida' })
-        .then((items) => {
-          if (activo) {
-            // Aislamiento estricto multiempresa: no mezclar facturas de una empresa en otra
-            const filtradas = empresaId
-              ? items.filter((b) => b.empresaId === empresaId || ((!empresaId || empresaId === 'empresa-mits' || empresaId === 'empresa-lacantera') && !b.empresaId))
-              : items;
-            setBuzonPendientes(filtradas);
-          }
-        })
-        .catch(() => {});
     }
     return () => { activo = false; };
-  }, [direccion, empresaId]);
+  }, [colaPendientes, direccion, empresaId, esGtRegistro, configBase.estadosKanbanRetencion, impuestosActivos]); // eslint-disable-line react-hooks/exhaustive-deps
 
-  const ordenesPendientesFiltradas = useMemo(() => {
-    if (!proveedorId) return ordenesPendientes;
-    return ordenesPendientes.filter((it) => it.orden.proveedor_id === proveedorId);
-  }, [ordenesPendientes, proveedorId]);
+  const { comprasYServicios, buzon: buzonPendientes } = useMemo(
+    () => desglosarColaParaRegistro(colaPendientes ?? fallbackCola, directosExtra ?? fallbackDirectos),
+    [colaPendientes, fallbackCola, directosExtra, fallbackDirectos],
+  );
 
-  function sugerirConceptoParaLinea(cs: ConceptoRetencion[], tipo: TipoImpuesto, sujeto: SujetoRetenido): string {
+  // Al abrir pre-sembrado con una OC desde fuera del modal, cargar sus ítems Valery si están disponibles
+  useEffect(() => {
+    if (!colaPendientes || s.docKind !== 'oc' || !s.docId) return;
+    const match = comprasYServicios.find((x) => x.docKind === 'oc' && x.docId === s.docId);
+    const items = match?.ordenItem?.orden.items;
+    if (items && items.length > 0 && renglonesValery.length === 0) {
+      setRenglonesValery(items.map((it, idx) => ({
+        id: `oc-item-${idx}-${Date.now()}`,
+        descripcion: it.nombre || it.sku || `Ítem ${idx + 1}`,
+        cantidad: Number(it.cantidad) || 1,
+        precioUnitario: (match.ordenItem!.orden.total_moneda === 'Bs' ? Number(it.precio) : Number(it.precio_usd || it.precio)) || 0,
+        alicuota: it.exento ? 0 : 16,
+      })));
+    }
+  }, [colaPendientes, comprasYServicios, s.docKind, s.docId]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  const origenesFiltrados = useMemo(() => {
+    if (!proveedorId) return comprasYServicios;
+    const provSel = proveedores.find((p) => p.id === proveedorId);
+    const nombreSel = (provSel?.razon_social ?? contraparte).trim().toLowerCase();
+    return comprasYServicios.filter((it) => {
+      if (it.proveedorId) return it.proveedorId === proveedorId;
+      if (nombreSel && it.proveedorNombre) return it.proveedorNombre.trim().toLowerCase() === nombreSel;
+      return true;
+    });
+  }, [comprasYServicios, proveedorId, proveedores, contraparte]);
+
+  function sugerirConceptoParaLinea(
+    cs: ConceptoRetencion[],
+    tipo: TipoImpuesto,
+    sujeto: SujetoRetenido,
+    actividades: ActividadContraparte[] = actividadesProveedor,
+  ): string {
+    if (tipo === 'municipal') {
+      const porActividad = conceptoIdParaActividadProveedor(cs, tipo, actividades);
+      if (porActividad) return porActividad;
+    }
     const candidatos = cs.filter((c) => c.tipo === tipo && c.activo !== false && (c.sujeto === sujeto || c.sujeto === 'todos'));
     if (!candidatos.length) return '';
+    if (tipo === 'municipal') {
+      const generico = candidatos.find((c) => !c.esActividadOrdenanza);
+      if (generico) return generico.id;
+    }
     if (tipo === 'islr') {
       const serv2 = candidatos.find((c) => (c.codigo?.includes('054') || c.nombre.toLowerCase().includes('servicio')) && c.porcentaje === 2);
       if (serv2) return serv2.id;
@@ -489,23 +621,42 @@ export function RegistrarFacturaRetencion({ semilla: s = {}, actor, actorName, o
     return candidatos[0].id;
   }
 
-  function elegirOrden(id: string) {
-    marcarSucio();
-    setOrdenSeleccionadaId(id);
-    if (!id) return;
-    const item = ordenesPendientes.find((x) => x.orden.id === id);
-    if (!item) return;
-    const o = item.orden;
-    const prov = proveedores.find((p) => p.id === o.proveedor_id);
-    setProveedorId(o.proveedor_id ?? '');
-    setRif(prov?.rif ?? '');
-    setContraparte(prov?.razon_social || item.proveedorNombre || '');
-    setMoneda(o.total_moneda === 'Bs' ? 'Bs' : 'USD');
-    setFacturaTotal(numeroATexto(o.total ?? 0));
-    setIvaFacturaStr(numeroATexto(o.iva_monto ?? 0));
-    const baseCalc = Math.max(0, (o.total ?? 0) - (o.iva_monto ?? 0) - (o.igtf_monto ?? 0));
-    const tipoSugerido = puedePracticarEmpresa('islr', config) ? 'islr' : 'iva';
-    const sujetoSugerido = sujetoFiscalProveedor(prov) ?? 'pj_domiciliada';
+  function resolverProveedorDeCatalogo(provId: string | null, nombre: string | null, rifItem: string | null): { id: string; nombre: string; rif: string; obj?: Proveedor } {
+    const porId = provId ? proveedores.find((p) => p.id === provId) : null;
+    if (porId) return { id: porId.id, nombre: porId.razon_social, rif: porId.rif ?? '', obj: porId };
+    const rifNorm = normalizarRif(rifItem);
+    const porRif = rifNorm ? proveedores.find((p) => normalizarRif(p.rif) === rifNorm) : null;
+    if (porRif) return { id: porRif.id, nombre: porRif.razon_social, rif: porRif.rif ?? '', obj: porRif };
+    const nomNorm = (nombre ?? '').trim().toLowerCase();
+    const porNom = nomNorm ? proveedores.find((p) => p.razon_social.trim().toLowerCase() === nomNorm) : null;
+    if (porNom) return { id: porNom.id, nombre: porNom.razon_social, rif: porNom.rif ?? '', obj: porNom };
+    return { id: provId ?? '', nombre: nombre || '', rif: rifItem || '' };
+  }
+
+  function aplicarSeleccionOrigen(item: OrigenSeleccionableRegistro, overrideSemilla?: Awaited<ReturnType<typeof cargarSemillaDeFacturaOrigen>>) {
+    const provInfo = resolverProveedorDeCatalogo(
+      overrideSemilla?.contraparteId ?? item.proveedorId,
+      overrideSemilla?.contraparteNombre ?? item.proveedorNombre,
+      overrideSemilla?.contraparteRif ?? item.proveedorRif,
+    );
+    if (provInfo.id) setProveedorId(provInfo.id);
+    setContraparte(provInfo.nombre);
+    setRif(provInfo.rif);
+
+    const o = item.ordenItem?.orden;
+    const monedaItem = overrideSemilla?.moneda ?? item.moneda;
+    const totalItem = Number(overrideSemilla?.facturaTotal ?? item.total) || 0;
+    const ivaItem = Number(overrideSemilla?.iva ?? item.ivaMonto) || 0;
+    const baseCalc = Math.max(0, Math.round((totalItem - ivaItem - (o?.igtf_monto ?? 0)) * 100) / 100);
+
+    setMoneda(monedaItem);
+    setFacturaTotal(numeroATexto(totalItem));
+    setIvaFacturaStr(numeroATexto(ivaItem));
+
+    const prefPend = item.impuestosPendientes.find((t) => puedePracticarEmpresa(t, config));
+    const tipoSugerido: TipoImpuesto = prefPend
+      ?? (puedePracticarEmpresa('islr', config) ? 'islr' : (puedePracticarEmpresa('municipal', config) ? 'municipal' : 'iva'));
+    const sujetoSugerido = sujetoFiscalProveedor(provInfo.obj) ?? sugerirSujetoPorRif(provInfo.rif)?.sujeto ?? 'pj_domiciliada';
     const conceptoSugerido = sugerirConceptoParaLinea(conceptos, tipoSugerido, sujetoSugerido);
 
     setLineas([nuevaLinea({
@@ -513,14 +664,26 @@ export function RegistrarFacturaRetencion({ semilla: s = {}, actor, actorName, o
       sujeto: sujetoSugerido,
       conceptoId: conceptoSugerido,
       baseStr: numeroATexto(baseCalc),
-      ivaStr: numeroATexto(o.iva_monto ?? 0),
+      ivaStr: numeroATexto(ivaItem),
     })]);
-    setAdjuntoExistente(o.factura_recepcion_path ? {
+
+    if (item.archivoPath) {
+      setAdjuntoExistente({
+        nombre: item.archivoNombre || `Factura ${item.codigo}`,
+        bucket: item.archivoBucket || 'compras-recepciones',
+        path: item.archivoPath,
+      });
+    } else if (o?.factura_recepcion_path) {
+      setAdjuntoExistente({
         nombre: o.factura_recepcion_nombre || `Factura ${o.oc_codigo || o.codigo}`,
         bucket: 'compras-recepciones',
         path: o.factura_recepcion_path,
-    } : null);
-    if (o.items && o.items.length > 0) {
+      });
+    } else {
+      setAdjuntoExistente(null);
+    }
+
+    if (o?.items && o.items.length > 0) {
       setRenglonesValery(o.items.map((it, idx) => ({
         id: `oc-item-${idx}-${Date.now()}`,
         descripcion: it.nombre || it.sku || `Ítem ${idx + 1}`,
@@ -528,13 +691,36 @@ export function RegistrarFacturaRetencion({ semilla: s = {}, actor, actorName, o
         precioUnitario: (o.total_moneda === 'Bs' ? Number(it.precio) : Number(it.precio_usd || it.precio)) || 0,
         alicuota: it.exento ? 0 : 16,
       })));
+    } else {
+      setRenglonesValery([]);
     }
   }
 
-  const ordenSeleccionadaObj = useMemo(() => {
-    if (!ordenSeleccionadaId) return null;
-    return ordenesPendientes.find((x) => x.orden.id === ordenSeleccionadaId)?.orden ?? null;
-  }, [ordenesPendientes, ordenSeleccionadaId]);
+  function elegirOrigenCompras(id: string) {
+    marcarSucio();
+    setOrigenSeleccionadoId(id);
+    if (!id) {
+      setAdjuntoExistente(null);
+      return;
+    }
+    const item = comprasYServicios.find((x) => x.id === id || (x.docKind === 'oc' && x.docId === id));
+    if (!item) return;
+    aplicarSeleccionOrigen(item);
+    if (item.docKind !== 'oc' && item.facturaOrigen) {
+      void cargarSemillaDeFacturaOrigen(item.facturaOrigen)
+        .then((semilla) => {
+          aplicarSeleccionOrigen(item, semilla);
+        })
+        .catch(() => {});
+    }
+  }
+
+  const origenSeleccionado = useMemo(() => {
+    if (!origenSeleccionadoId) return null;
+    return comprasYServicios.find((x) => x.id === origenSeleccionadoId || (x.docKind === 'oc' && x.docId === origenSeleccionadoId)) ?? null;
+  }, [comprasYServicios, origenSeleccionadoId]);
+
+  const ordenSeleccionadaObj = useMemo(() => origenSeleccionado?.ordenItem?.orden ?? null, [origenSeleccionado]);
 
   function cargarRenglonesDesdeOc() {
     if (!ordenSeleccionadaObj || !ordenSeleccionadaObj.items || !ordenSeleccionadaObj.items.length) {
@@ -606,12 +792,21 @@ export function RegistrarFacturaRetencion({ semilla: s = {}, actor, actorName, o
     setExentoStr(calculoValery.exento > 0 ? numeroATexto(calculoValery.exento) : '');
   }, [modoCaptura, calculoValery]);
 
-  function elegirFacturaBuzon(id: string) {
+  async function elegirFacturaBuzon(id: string) {
     marcarSucio();
-    setBuzonSeleccionadaId(id);
-    if (!id) return;
+    if (!id) { setBuzonSeleccionadaId(''); return; }
     const f = buzonPendientes.find((x) => x.id === id);
     if (!f) return;
+    try {
+      const doc = (await documentosDeBuzon([id])).get(id);
+      setBuzonSeleccionadaId(id);
+      if (doc) {
+        const a = f.adjuntos?.[0];
+        aplicarDocumento(doc, a ? { nombre: a.nombre || a.nombreOriginal || 'Factura del buzón', bucket: 'retenciones-facturas-externas', path: a.path } : null);
+        return;
+      }
+      setDocumento(null);
+    } catch (e) { setError(e instanceof Error ? e.message : 'No se pudo leer la factura del buzón.'); return; }
     const rifBuzon = normalizarRif(f.proveedorRif);
     const prov = rifBuzon ? proveedores.find((p) => p.estado === 'activo' && normalizarRif(p.rif) === rifBuzon) : undefined;
     setProveedorId(prov?.id ?? '');
@@ -690,7 +885,11 @@ export function RegistrarFacturaRetencion({ semilla: s = {}, actor, actorName, o
     async function cargarInicial() {
       let catalogConceptos: ConceptoRetencion[] = [];
       try {
-        catalogConceptos = await listConceptos(true);
+        const [csBase, ordenanza] = await Promise.all([
+          listConceptos(true),
+          conceptosMunicipalesDeOrdenanza(empresaFicha?.municipio, facturaFecha),
+        ]);
+        catalogConceptos = fusionarConceptosConOrdenanza(csBase, ordenanza);
         if (activo && catalogConceptos.length > 0) {
           setConceptos(catalogConceptos);
           setLineas((xs) => xs.map((l) => ({
@@ -708,9 +907,11 @@ export function RegistrarFacturaRetencion({ semilla: s = {}, actor, actorName, o
         if (activo) {
           setConfigBase(base);
           setConfig(base);
+          setConfigCargada(true);
         }
       } catch (e) {
         console.warn('Error al cargar config fiscal en formulario:', e);
+        if (activo) setConfigCargada(true);
       }
 
       try {
@@ -747,21 +948,21 @@ export function RegistrarFacturaRetencion({ semilla: s = {}, actor, actorName, o
     };
   }, [s.contraparteId, empresaFicha]);
 
-  // La tasa es la BCV de la fecha de la factura (sábado y domingo: la del lunes), no la del día en que se registra.
+  // Al abrir se ofrece la BCV de hoy; al indicar fecha se consulta la de la factura.
   useEffect(() => {
-    const f = fechaTasaBcv(facturaFecha);
-    if (!f) { setTasaBcv({ tasa: null, nota: 'Escribe la fecha de la factura: la tasa es la BCV de esa fecha.' }); return; }
     let vivo = true;
-    const cuando = f === facturaFecha ? fechaCorta(f) : `${fechaCorta(f)}, el lunes siguiente`;
-    getTasaUsdDeFecha(f)
-      .then((t) => {
+    setTasaBcv({ tasa: null, nota: 'Consultando tasa BCV…' });
+    if (moneda !== 'Bs') setTasaStr('');
+    consultarTasaFactura(facturaFecha, hoyIso())
+      .then((resultado) => {
         if (!vivo) return;
-        setTasaBcv(t != null
-          ? { tasa: t, nota: `Tasa BCV del ${cuando}, por la fecha de la factura.` }
-          : { tasa: null, nota: `No hay tasa BCV registrada del ${cuando}${moneda === 'Bs' ? '' : ': escríbela'}.` });
-        if (moneda !== 'Bs') setTasaStr(t != null ? numeroATexto(t) : '');
+        setTasaBcv(resultado);
+        if (moneda !== 'Bs') setTasaStr(resultado.tasa != null ? numeroATexto(resultado.tasa) : '');
       })
-      .catch(() => { if (vivo) setTasaBcv({ tasa: null, nota: 'No se pudo leer la tasa BCV.' }); });
+      .catch(() => {
+        if (!vivo) return;
+        setTasaBcv({ tasa: null, nota: 'No se pudo leer la tasa BCV. Reintenta o escríbela manualmente.' });
+      });
     return () => { vivo = false; };
   }, [facturaFecha, moneda]);
 
@@ -805,33 +1006,36 @@ export function RegistrarFacturaRetencion({ semilla: s = {}, actor, actorName, o
   }, [proveedores, proveedorId]);
 
   const opcionesOrdenes = useMemo(() => {
-    return ordenesPendientesFiltradas.map(({ orden: o, proveedorNombre }) => {
-      const ocCod = o.oc_codigo || o.codigo || `OC-${o.id.slice(0, 8)}`;
-      const prov = proveedorNombre || 'Proveedor sin nombre';
-      const totalTxt = money(o.total, o.total_moneda === 'Bs' ? 'Bs' : 'USD');
-      const fechaTxt = fechaCorta(o.created_at || '');
-      const tieneAdjunto = Boolean(o.factura_recepcion_path);
-      const label = `${ocCod} · ${prov} · ${totalTxt}`;
-      const hint = `${fechaTxt}${tieneAdjunto ? ' · 📎 Factura' : ''}`;
+    return origenesFiltrados.map((it) => {
+      const prefijo = it.docKind === 'oc' ? it.codigo : `${it.etiquetaTipo} · ${it.codigo}`;
+      const prov = it.proveedorNombre || 'Proveedor por definir';
+      const totalTxt = money(it.total, it.moneda);
+      const fechaTxt = it.fecha ? fechaCorta(it.fecha) : '';
+      const pendsTxt = it.impuestosPendientes.length > 0
+        ? ` · Pend.: ${it.impuestosPendientes.map((k) => rotuloImpuesto(k)).join(', ')}`
+        : '';
+      const label = `${prefijo} · ${prov} · ${totalTxt}`;
+      const hint = `${fechaTxt}${fechaTxt ? ' · ' : ''}📎 ${it.archivoNombre}${pendsTxt}`;
       const keywords = [
-        ocCod,
-        o.codigo || '',
+        it.codigo,
+        it.etiquetaTipo,
+        it.docKind === 'servicio_directo' ? 'servicio' : it.docKind === 'compra_directa' ? 'compra directa' : 'oc orden',
         prov,
+        it.proveedorRif || '',
         totalTxt,
-        String(o.total ?? ''),
+        String(it.total ?? ''),
         fechaTxt,
-        o.factura_recepcion_nombre || '',
-        o.notas || '',
+        it.archivoNombre,
       ].filter(Boolean);
 
       return {
-        value: o.id,
+        value: it.id,
         label,
         hint,
         keywords,
       };
     });
-  }, [ordenesPendientesFiltradas]);
+  }, [origenesFiltrados]);
 
   const opcionesBuzon = useMemo(() => {
     const candidatas = empresaId
@@ -865,7 +1069,7 @@ export function RegistrarFacturaRetencion({ semilla: s = {}, actor, actorName, o
     });
   }, [buzonPendientes, empresaId]);
 
-  const proveedorDeOrden = Boolean(documento || (modoOrigen === 'oc' && ordenSeleccionadaId));
+  const proveedorDeOrden = Boolean(documento || (modoOrigen === 'oc' && origenSeleccionado));
   const sujetoDelProveedor = sujetoFiscalProveedor(proveedores.find((p) => p.id === proveedorId));
 
   function elegirProveedor(id: string) {
@@ -894,13 +1098,13 @@ export function RegistrarFacturaRetencion({ semilla: s = {}, actor, actorName, o
     if (direccion === 'practicada' && !puedePracticarEmpresa(tipo, config)) {
       const motivo = (empresaFicha
         ? `La empresa no practica retención de ${labelImpuesto(tipo)} según su régimen en Parámetros.`
-        : motivoNoPuedePracticar(tipo, config)) || 'La empresa no practica retenciones para este impuesto.';
+        : motivoNoPuedePracticar(tipo, configEfectiva)) || 'La empresa no practica retenciones para este impuesto.';
       toast(motivo, 'warning');
       return;
     }
     const sujetoVal = sujetoDelProveedor ?? sugerirSujetoPorRif(rif)?.sujeto ?? 'pj_domiciliada';
     const conceptoDef = sugerirConceptoParaLinea(conceptos, tipo, sujetoVal);
-    const baseSugerida = (tipo === 'islr' || tipo === 'municipal') && baseNetaGravable > 0
+    const baseSugerida = (tipo === 'islr' || tipo === 'municipal' || tipo === 'regional') && baseNetaGravable > 0
       ? numeroATexto(baseNetaGravable)
       : tipo === 'iva' && ivaFacturaNum > 0
         ? numeroATexto(baseNetaGravable)
@@ -923,11 +1127,73 @@ export function RegistrarFacturaRetencion({ semilla: s = {}, actor, actorName, o
   const totalFacturaNum = nDec(facturaTotal);
   const exentoNum = nDec(exentoStr);
   const ivaFacturaNum = nDec(ivaFacturaStr);
+  const pctIvaRapidoNum = nDec(porcentajeIvaStr);
   const baseNetaGravable = Math.max(0, Math.round((totalFacturaNum - ivaFacturaNum - exentoNum) * 100) / 100);
+  const ivaParecePct = useMemo(
+    () => (modoIvaRapido === 'monto' ? avisoIvaPareceAlicuota(totalFacturaNum, ivaFacturaNum, aliIvaPct, exentoNum) : null),
+    [modoIvaRapido, totalFacturaNum, ivaFacturaNum, aliIvaPct, exentoNum],
+  );
+  const totalPareceSubtotal = useMemo(
+    () => (modoIvaRapido === 'monto' ? avisoTotalPareceSubtotal(totalFacturaNum, ivaFacturaNum, exentoNum, aliIvaPct) : null),
+    [modoIvaRapido, totalFacturaNum, ivaFacturaNum, exentoNum, aliIvaPct],
+  );
+  const desgloseExcede = useMemo(
+    () => errorDesgloseExcedeTotal(totalFacturaNum, ivaFacturaNum, exentoNum),
+    [totalFacturaNum, ivaFacturaNum, exentoNum],
+  );
+
+  // Cuando el operador elige indicar % de alícuota en Modo Rápido, el sistema desglosa el IVA desde el Total
+  useEffect(() => {
+    if (modoCaptura !== 'rapido' || modoIvaRapido !== 'porcentaje' || documento) return;
+    if (!(totalFacturaNum > 0)) {
+      setIvaFacturaStr('0');
+      return;
+    }
+    const { iva } = desglosarIvaDeTotal(totalFacturaNum, exentoNum, pctIvaRapidoNum);
+    setIvaFacturaStr(iva > 0 ? numeroATexto(iva) : '0');
+  }, [modoCaptura, modoIvaRapido, documento, totalFacturaNum, exentoNum, pctIvaRapidoNum]);
+
+  const esEspecialEmpresa = empresaFicha ? Boolean(empresaFicha.esContribuyenteEspecial) : config.esContribuyenteEspecial === true;
+  const configEfectiva = useMemo(
+    () => configConRegimenEfectivo(config, puedePracticarEmpresa, esEspecialEmpresa),
+    [config, puedePracticarEmpresa, esEspecialEmpresa],
+  );
+
+  // Sincronización automática de las bases e IVA de las líneas con la cabecera (Modo Rápido / Valery),
+  // sin pisar montos que el operador haya ajustado manualmente a otro valor distinto.
+  const prevAutoHeaderRef = useRef<{ base: number; iva: number }>({
+    base: baseNetaGravable,
+    iva: ivaFacturaNum,
+  });
+  useEffect(() => {
+    const prev = prevAutoHeaderRef.current;
+    prevAutoHeaderRef.current = { base: baseNetaGravable, iva: ivaFacturaNum };
+    const cambioBase = Math.abs(baseNetaGravable - prev.base) > 0.005;
+    const cambioIva = Math.abs(ivaFacturaNum - prev.iva) > 0.005;
+    if (!cambioBase && !cambioIva) return;
+
+    const sigBaseStr = numeroATexto(baseNetaGravable);
+    const sigIvaStr = ivaFacturaNum > 0 ? numeroATexto(ivaFacturaNum) : '0';
+    setLineas((xs) => xs.map((l) => {
+      let nextBase = l.baseStr;
+      let nextIva = l.ivaStr;
+      if (cambioBase) {
+        const bActual = nDec(l.baseStr);
+        const eraAuto = !l.baseStr.trim() || bActual === 0 || Math.abs(bActual - prev.base) < 0.01;
+        if (eraAuto && baseNetaGravable > 0) nextBase = sigBaseStr;
+      }
+      if (l.tipo === 'iva' && cambioIva) {
+        const iActual = nDec(l.ivaStr);
+        const eraIvaAuto = !l.ivaStr.trim() || iActual === 0 || Math.abs(iActual - prev.iva) < 0.01;
+        if (eraIvaAuto) nextIva = sigIvaStr;
+      }
+      return nextBase === l.baseStr && nextIva === l.ivaStr ? l : { ...l, baseStr: nextBase, ivaStr: nextIva };
+    }));
+  }, [baseNetaGravable, ivaFacturaNum]);
 
   // Gobernanza estricta de Parámetros: en retenciones practicadas, los impuestos no autorizados se purgan
   useEffect(() => {
-    if (direccion !== 'practicada') return;
+    if (direccion !== 'practicada' || !configCargada) return;
     setLineas((prev) => {
       const validas = prev.filter((l) => puedePracticarEmpresa(l.tipo, config));
       if (validas.length > 0 && validas.length === prev.length) return prev;
@@ -935,13 +1201,17 @@ export function RegistrarFacturaRetencion({ semilla: s = {}, actor, actorName, o
       const primerTipo: TipoImpuesto = puedePracticarEmpresa('islr', config)
         ? 'islr'
         : (puedePracticarEmpresa('municipal', config) ? 'municipal' : (puedePracticarEmpresa('iva', config) ? 'iva' : 'islr'));
+      const sujetoVal = sujetoDelProveedor ?? sugerirSujetoPorRif(rif)?.sujeto ?? 'pj_domiciliada';
+      const conceptoDef = sugerirConceptoParaLinea(conceptos, primerTipo, sujetoVal);
       return [nuevaLinea({
         tipo: primerTipo,
+        sujeto: sujetoVal,
+        conceptoId: conceptoDef,
         baseStr: numeroATexto(baseNetaGravable),
-        ivaStr: ivaFacturaStr,
+        ivaStr: ivaFacturaStr || '0',
       })];
     });
-  }, [config, puedePracticarEmpresa, direccion, baseNetaGravable, ivaFacturaStr]);
+  }, [config, configCargada, puedePracticarEmpresa, direccion, baseNetaGravable, ivaFacturaStr, rif, conceptos, sujetoDelProveedor]);
 
   const tiposLineas = lineas.map((l) => l.tipo).join(',');
   useEffect(() => {
@@ -986,13 +1256,13 @@ export function RegistrarFacturaRetencion({ semilla: s = {}, actor, actorName, o
     const concepto = conceptos.find((c) => c.id === l.conceptoId) ?? null;
     if (l.tipo === 'iva') {
       const supuesto = supuestosIva ? supuestoAplicado(l.motivos, supuestosIva) : undefined;
-      return calcularRetencionIva({ baseImponible: base, ivaFactura: nDec(l.ivaStr), motivos: l.motivos, supuesto }, config);
+      return calcularRetencionIva({ baseImponible: base, ivaFactura: nDec(l.ivaStr), motivos: l.motivos, supuesto }, configEfectiva);
     }
     // El mínimo en UT y el sustraendo están en Bs: el cálculo necesita la moneda y la tasa.
-    if (l.tipo === 'islr') return calcularRetencionIslr({ montoPago: base, concepto, moneda, tasa }, config);
-    if (l.tipo === 'igtf') return calcularIgtf({ montoPago: base, enDivisas: true }, config);
-    return calcularRetencionLocal({ montoPago: base, concepto: conceptoConAlicuotaEmpresa(concepto, config) }, l.tipo);
-  }, [conceptos, config, moneda, tasa, supuestosIva]);
+    if (l.tipo === 'islr') return calcularRetencionIslr({ montoPago: base, concepto, moneda, tasa }, configEfectiva);
+    if (l.tipo === 'igtf') return calcularIgtf({ montoPago: base, enDivisas: true }, configEfectiva);
+    return calcularRetencionLocal({ montoPago: base, concepto: conceptoConAlicuotaEmpresa(concepto, configEfectiva) }, l.tipo);
+  }, [conceptos, configEfectiva, moneda, tasa, supuestosIva]);
 
   // R7: con cada cambio de las líneas (o de la fecha, la moneda o la tasa), la regla vigente de cada practicada.
   const firmaReglas = JSON.stringify(lineas.map((l) => [l.id, l.tipo, l.sujeto, l.conceptoId, l.baseStr, l.ivaStr, l.motivos]));
@@ -1068,11 +1338,39 @@ export function RegistrarFacturaRetencion({ semilla: s = {}, actor, actorName, o
 
   const totalRetenidoBs = enBolivares(totalRetenido, moneda, tasa);
 
-  const conceptosDeLinea = (l: LineaUI) => conceptos.filter((c) => c.tipo === l.tipo && (c.sujeto === l.sujeto || c.sujeto === 'todos'));
+  const conceptosDeLinea = (l: LineaUI) => conceptos
+    .filter((c) => c.tipo === l.tipo && (c.sujeto === l.sujeto || c.sujeto === 'todos'))
+    .map((c) => conceptoConAlicuotaEmpresa(c, configEfectiva));
 
-  // Una practicada sin OC, CS ni compra directa queda «fuera del sistema»: se dice y se anota de dónde viene.
-  const tieneDocVinculado = Boolean(documento || s.docId || (modoOrigen === 'oc' && ordenSeleccionadaId));
-  const sinDocumento = direccion === 'practicada' && !tieneDocVinculado;
+  useEffect(() => {
+    let vivo = true;
+    if (!proveedorId) {
+      setActividadesProveedor([]);
+      return;
+    }
+    listActividades(proveedorId)
+      .then((xs) => { if (vivo) setActividadesProveedor(xs); })
+      .catch(() => { if (vivo) setActividadesProveedor([]); });
+    return () => { vivo = false; };
+  }, [proveedorId]);
+
+  useEffect(() => {
+    if (direccion !== 'practicada' || !conceptos.length) return;
+    const matchId = conceptoIdParaActividadProveedor(conceptos, 'municipal', actividadesProveedor);
+    const genericoId = conceptos.find((c) => c.tipo === 'municipal' && c.activo !== false && !c.esActividadOrdenanza)?.id ?? '';
+    const objetivo = matchId || genericoId;
+    if (!objetivo) return;
+    setLineas((xs) => xs.map((l) => {
+      if (l.tipo !== 'municipal') return l;
+      if (matchId && l.conceptoId !== matchId) return { ...l, conceptoId: matchId };
+      if (!l.conceptoId) return { ...l, conceptoId: objetivo };
+      return l;
+    }));
+  }, [direccion, proveedorId, actividadesProveedor, conceptos]);
+
+  // Una practicada sin OC, servicio ni compra directa queda «fuera del sistema»: se dice y se anota de dónde viene.
+  const tieneDocVinculado = Boolean(documento || s.docId || (modoOrigen === 'oc' && origenSeleccionado) || (modoOrigen === 'buzon' && buzonSeleccionadaId));
+  const sinDocumento = direccion === 'practicada' && !tieneDocVinculado && !s.facturaYaRegistrada;
   const rifMal = rif.trim() !== '' && !rifValido(rif);
   // D43: el mensaje dice cuál RIF y dónde se corrige (practicada: en la ficha del proveedor).
   const textoRif = rifMal ? textoRifInvalido({ direccion, rif, nombre: contraparte }) : null;
@@ -1080,8 +1378,7 @@ export function RegistrarFacturaRetencion({ semilla: s = {}, actor, actorName, o
     ...(moneda !== 'Bs' && leerMonto(tasaStr) == null ? ['Tasa'] : []),
     ...(leerMonto(facturaTotal) == null ? ['Total de la factura'] : []),
     ...(ivaFacturaStr.trim() !== '' && leerMonto(ivaFacturaStr) == null ? ['IVA de la factura'] : []),
-    ...(exentoStr.trim() !== '' && leerMonto(exentoStr) == null ? ['Monto exento'] : []),
-    ...(sinDerechoStr.trim() !== '' && leerMonto(sinDerechoStr) == null ? ['Sin derecho a crédito IVA'] : []),
+    ...(exentoStr.trim() !== '' && leerMonto(exentoStr) == null ? ['Monto exento / Sin derecho IVA'] : []),
     ...lineas.flatMap((l) => ([
       [l.tipo === 'iva' ? 'base imponible' : 'monto del pago', l.baseStr, true],
       ['IVA de la factura', l.ivaStr, l.tipo === 'iva'],
@@ -1109,6 +1406,16 @@ export function RegistrarFacturaRetencion({ semilla: s = {}, actor, actorName, o
     if (faltaEntrega) return faltaEntrega;
     const faltaTotal = faltaEnTotalFactura(nDec(facturaTotal));
     if (faltaTotal) return faltaTotal;
+    if (!esManual && !(totalFacturaNum > 0) && totalRetenido > 0) {
+      return 'Indica el total bruto de la factura mayor que 0.';
+    }
+    if (modoCaptura === 'rapido' && modoIvaRapido === 'porcentaje') {
+      const pctLeido = leerMonto(porcentajeIvaStr);
+      if (pctLeido == null || pctLeido < 0 || pctLeido > 100) {
+        return 'Indica un porcentaje de IVA válido (entre 0% y 100%).';
+      }
+    }
+    if (desgloseExcede) return desgloseExcede;
     if (avisoFecha) return avisoFecha;
     if (avisoRegla) return avisoRegla;
     if (ilegibles.length) return `No se entiende: ${ilegibles.join(', ')}. Escribe 1.234,56 o 1234,56.`;
@@ -1133,24 +1440,31 @@ export function RegistrarFacturaRetencion({ semilla: s = {}, actor, actorName, o
     }
     const sujeto = sujetoDeLineas(lineas);
     if (sujeto.error) return sujeto.error;
-    // Protección fiscal Decreto 1.808: si hay IVA en la factura, la base de ISLR/ISAE no puede ser igual al total con IVA
-    if (ivaFacturaNum > 0 && direccion === 'practicada') {
-      for (const l of lineas) {
-        if ((l.tipo === 'islr' || l.tipo === 'municipal') && totalFacturaNum > 0 && Math.abs(nDec(l.baseStr) - totalFacturaNum) < 0.01) {
-          return `${labelImpuesto(l.tipo)}: La base imponible coincide con el total de la factura (${facturaTotal}). Debe excluir el IVA (${ivaFacturaStr}) quedando en Bs ${numeroATexto(baseNetaGravable)} (Decreto 1.808). Indica el IVA de la factura o ajusta la base gravable.`;
-        }
-      }
+    if (ivaParecePct && !confirmarIvaBajo) {
+      return `Verifica el monto del IVA (${money(ivaFacturaNum, moneda)}): parece haberse escrito la alícuota (${ivaFacturaNum}%) en lugar del monto en ${moneda}. Usa el valor sugerido o marca la confirmación.`;
+    }
+    // Protección fiscal Decreto 1.808: si hay IVA en la factura, la base de ISLR/ISAE no puede incluirlo
+    for (const l of lineas) {
+      const errBase1808 = errorBaseIncluyeIvaDecreto1808({
+        tipo: l.tipo,
+        direccion,
+        base: nDec(l.baseStr),
+        totalFactura: totalFacturaNum,
+        ivaFactura: ivaFacturaNum,
+        exento: exentoNum,
+      });
+      if (errBase1808) return `${labelImpuesto(l.tipo)}: ${errBase1808}`;
     }
     for (const l of lineas) {
-      if (direccion === 'practicada') {
-        if (l.tipo === 'iva' && !puedePracticarEmpresa('iva', config)) {
+      if (direccion === 'practicada' && !puedePracticarEmpresa(l.tipo, config)) {
+        if (l.tipo === 'iva') {
           return 'La empresa no está configurada como Agente de Retención de IVA en Parámetros (Providencia SNAT/2025/000054). Debes remover la retención de IVA para registrar.';
         }
-        if (l.tipo === 'municipal' && !puedePracticarEmpresa('municipal', config)) {
+        if (l.tipo === 'municipal') {
           return 'La empresa no está configurada como Agente de Retención Municipal (ISAE) en Parámetros. Debes remover la retención de ISAE para registrar.';
         }
-        const m = motivoNoPuedePracticar(l.tipo, config);
-        if (m) return `${labelImpuesto(l.tipo)}: ${m}`;
+        const m = motivoNoPuedePracticar(l.tipo, configEfectiva);
+        return `${labelImpuesto(l.tipo)}: ${m || 'La empresa no practica este impuesto según su régimen en Parámetros.'}`;
       }
       const monto = montoDe(l);
       if (monto < 0) return `${labelImpuesto(l.tipo)}: el monto no puede ser negativo.`;
@@ -1173,7 +1487,7 @@ export function RegistrarFacturaRetencion({ semilla: s = {}, actor, actorName, o
   }
 
   /** Elegir una factura ya registrada: se precargan sus datos y se retiene sobre ella lo pendiente. */
-  function aplicarDocumento(f: FacturaResumen) {
+  function aplicarDocumento(f: FacturaResumen, soporte = s.adjunto) {
     marcarSucio();
     setDocumento(f); setDireccion('practicada');
     if (f.documentoId) {
@@ -1193,7 +1507,7 @@ export function RegistrarFacturaRetencion({ semilla: s = {}, actor, actorName, o
               path: primero.comprobante_path,
             });
           } else {
-            setAdjuntoExistente(null);
+            setAdjuntoExistente(soporte ?? null);
           }
         })
         .catch(() => { setAdjuntoExistente(null); });
@@ -1235,17 +1549,19 @@ export function RegistrarFacturaRetencion({ semilla: s = {}, actor, actorName, o
     try {
       const periodo = periodoDe(facturaFecha);
       const exentoNum = exentoStr.trim() ? nDec(exentoStr) : null;
-      const finalDocKind = modoOrigen === 'oc' && ordenSeleccionadaId
-        ? 'oc'
+      const finalDocKind = modoOrigen === 'oc' && origenSeleccionado
+        ? origenSeleccionado.docKind
         : modoOrigen === 'buzon' && buzonSeleccionadaId
           ? 'manual'
           : s.docKind ?? 'manual';
 
-      const finalDocId = modoOrigen === 'oc' && ordenSeleccionadaId
-        ? ordenSeleccionadaId
-        : modoOrigen === 'manual'
+      const finalDocId = modoOrigen === 'oc' && origenSeleccionado
+        ? origenSeleccionado.docId
+        : (modoOrigen === 'manual' || s.facturaYaRegistrada)
           ? s.docId ?? null
           : null;
+
+      const finalAdjuntoId = (modoOrigen === 'oc' ? origenSeleccionado?.adjuntoId : null) ?? s.adjuntoId ?? null;
 
       // Si la factura fue ensamblada en Modo Avanzado, se preserva el desglose renglón a renglón
       const renglonesTexto = modoCaptura === 'valery' && renglonesValery.length > 0
@@ -1272,7 +1588,7 @@ export function RegistrarFacturaRetencion({ semilla: s = {}, actor, actorName, o
 
       const notaFinal = [
         nota.trim() || null,
-        modoOrigen === 'buzon' && buzonSeleccionadaId ? `Procedente de Buzón Móvil (ID: ${buzonSeleccionadaId})` : null,
+        modoOrigen === 'buzon' && buzonSeleccionadaId ? referenciaBuzon(buzonSeleccionadaId) : null,
         renglonesTexto,
       ].filter(Boolean).join('\n\n') || null;
 
@@ -1280,7 +1596,7 @@ export function RegistrarFacturaRetencion({ semilla: s = {}, actor, actorName, o
         direccion,
         tipoDocumento,
         facturaAfectadaNro: tipoDocumento !== 'factura' ? facturaAfectadaNro.trim() || null : null,
-        docKind: finalDocKind, docId: finalDocId, adjuntoId: s.adjuntoId ?? null,
+        docKind: finalDocKind, docId: finalDocId, adjuntoId: finalAdjuntoId,
         contraparteId: direccion === 'practicada' ? proveedorId || null : null, contraparteRif: rif.trim() || null, contraparteNombre: contraparte.trim() || null,
         // El sujeto del ISLR es del proveedor: va en la cabecera (antes llegaba null).
         contraparteSujeto: sujetoDeLineas(lineas).sujeto,
@@ -1310,7 +1626,7 @@ export function RegistrarFacturaRetencion({ semilla: s = {}, actor, actorName, o
           impuestoCausado: l.tipo === 'iva'
             ? (esManual ? nDec(l.ivaStr) : calc.impuestoCausado)
             : (ivaFacturaStr.trim() && nDec(ivaFacturaStr) > 0 ? nDec(ivaFacturaStr) : (nDec(l.ivaStr) > 0 ? nDec(l.ivaStr) : 0)),
-          sinDerechoCreditoIva: l.tipo === 'iva' ? (sinDerechoStr.trim() ? nDec(sinDerechoStr) : 0) : null,
+          sinDerechoCreditoIva: l.tipo === 'iva' ? (exentoNum ?? 0) : null,
           fechaEntrega,
           // El texto del supuesto queda como foto en la retención.
           motivo: l.tipo === 'iva' && !esManual
@@ -1320,7 +1636,11 @@ export function RegistrarFacturaRetencion({ semilla: s = {}, actor, actorName, o
           tasa: moneda === 'Bs' ? null : tasa,
           baseBs: enBolivares(esManual ? nDec(l.baseStr) : calc.baseImponible, moneda, tasa) || null,
           montoBs: enBolivares(monto, moneda, tasa) || null,
-          conceptoCodigo: l.tipo === 'islr' ? (l.conceptoId.split(':')[0] || null) : null,
+          conceptoCodigo: l.tipo === 'islr'
+            ? (l.conceptoId.split(':')[0] || null)
+            : l.tipo === 'municipal'
+              ? (conceptos.find((c) => c.id === l.conceptoId)?.codigo ?? null)
+              : null,
           conceptoNombre: conceptos.find((c) => c.id === l.conceptoId)?.nombre ?? null,
           // El ISAE es del municipio de la empresa (antes llegaba null).
           municipio: municipioDeLinea(l.tipo, config),
@@ -1341,16 +1661,36 @@ export function RegistrarFacturaRetencion({ semilla: s = {}, actor, actorName, o
         montoUsd: moneda === 'USD' ? totalRetenido : (tasa > 0 ? totalRetenidoBs / tasa : null),
         tipoRetencion: lineasNuevas.map((l) => l.tipo.toUpperCase()).join(', '),
       } : undefined;
+      // El buzón guarda en un bucket distinto: conservar también el respaldo en
+      // las líneas permite abrirlo desde Control después de terminar el registro.
+      let respaldo = archivoFactura;
+      if (!respaldo && (buzonSeleccionadaId || (soporteActivo && soporteActivo.bucket !== 'retenciones-comprobantes')) && soporteActivo) {
+        const url = await urlFacturaDeOrigen(soporteActivo);
+        const respuesta = await fetch(url);
+        if (!respuesta.ok) throw new Error('No se pudo leer el archivo de la factura del buzón. Revisa la conexión y vuelve a intentar.');
+        const blob = await respuesta.blob();
+        const tipo = blob.type === 'application/pdf' || blob.type.startsWith('image/')
+          ? blob.type : (/\.pdf$/i.test(soporteActivo.nombre) ? 'application/pdf' : 'image/jpeg');
+        respaldo = new File([blob], soporteActivo.nombre, { type: tipo });
+      }
       const res = documento
         ? await retenerDespues(documento, lineasNuevas, { periodo, actorName, valorUt: config.valorUt, reintegro })
         : await registrarFactura(facturaNueva, lineasNuevas, reintegro);
-      if (archivoFactura && res.lineas?.length) {
+      if (respaldo && res.lineas?.length) {
+        let falloAdjunto = false;
         for (const l of res.lineas) {
           try {
-            await adjuntarComprobante(l.id, archivoFactura, 'Factura');
+            await adjuntarComprobante(l.id, respaldo, 'Factura');
           } catch {
-            // Continúa sin frenar la notificación
+            falloAdjunto = true;
           }
+        }
+        if (falloAdjunto) toast('La retención se guardó, pero no se pudo adjuntar la factura a todos los impuestos. El original sigue en el buzón; adjúntalo desde Control de Retenciones.', 'error');
+      } else if (soporteActivo?.path && soporteActivo.bucket === 'retenciones-comprobantes' && res.lineas?.length) {
+        try {
+          await vincularComprobanteExistente(res.lineas.map((l) => l.id), soporteActivo.path, soporteActivo.nombre);
+        } catch {
+          toast('La retención se guardó, pero no se pudo vincular el archivo de la factura ya cargada. Adjúntalo desde Control de Retenciones.', 'error');
         }
       }
       notify(`${etiquetaDoc} · ${res.lineas.length} línea(s) retenida(s) · ${money(totalRetenido, moneda)}`, 'success', { link: '#/app/retenciones' });
@@ -1563,7 +1903,25 @@ export function RegistrarFacturaRetencion({ semilla: s = {}, actor, actorName, o
       )}
 
       {/* ── 1. Origen y Vinculación con OC / Buzón ── */}
-      {direccion === 'practicada' && !documento && (
+      {s.facturaYaRegistrada && !documento && (
+        <div style={{
+          display: 'flex',
+          alignItems: 'center',
+          gap: '.5rem',
+          padding: '.55rem .85rem',
+          borderRadius: '8px',
+          background: 'rgba(34, 197, 94, 0.08)',
+          border: '1px solid rgba(34, 197, 94, 0.3)',
+          marginBottom: '.75rem',
+          fontSize: '.82rem',
+        }}>
+          <span>✓</span>
+          <span>
+            <strong>Factura {facturaNro || ''} ya registrada en el sistema:</strong> no necesitas volver a indicar su origen{soporteActivo ? ' ni recargar el archivo' : ''}; solo confirma la retención solicitada.
+          </span>
+        </div>
+      )}
+      {direccion === 'practicada' && !documento && !s.facturaYaRegistrada && (
         <div className="card" style={{ marginBottom: '.75rem', background: 'rgba(255, 255, 255, 0.02)', borderColor: 'var(--border)' }}>
           <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '.4rem', flexWrap: 'wrap', gap: '.4rem' }}>
             <div style={{ display: 'flex', alignItems: 'center', gap: '.4rem' }}>
@@ -1579,7 +1937,7 @@ export function RegistrarFacturaRetencion({ semilla: s = {}, actor, actorName, o
                   className={`btn btn-sm ${modoOrigen === 'oc' ? 'btn-primary' : 'btn-ghost'}`}
                   onClick={() => { marcarSucio(); setModoOrigen('oc'); }}
                 >
-                  📄 Orden de Compra (OC) {ordenesPendientes.length > 0 && `(${ordenesPendientes.length})`}
+                  📄 Compras, Servicios y OC {comprasYServicios.length > 0 && `(${comprasYServicios.length})`}
                 </button>
               )}
               <button
@@ -1592,9 +1950,9 @@ export function RegistrarFacturaRetencion({ semilla: s = {}, actor, actorName, o
               <button
                 type="button"
                 className={`btn btn-sm ${modoOrigen === 'manual' ? 'btn-primary' : 'btn-ghost'}`}
-                onClick={() => { marcarSucio(); setModoOrigen('manual'); setOrdenSeleccionadaId(''); setBuzonSeleccionadaId(''); }}
+                onClick={() => { marcarSucio(); setModoOrigen('manual'); setOrigenSeleccionadoId(''); setBuzonSeleccionadaId(''); }}
               >
-                🏷️ Compra sin OC (Gasto directo)
+                🏷️ Compra / Servicio sin doc. (Manual)
               </button>
             </div>
           </div>
@@ -1603,26 +1961,26 @@ export function RegistrarFacturaRetencion({ semilla: s = {}, actor, actorName, o
             <div style={{ marginTop: '.35rem' }}>
               <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '.25rem' }}>
                 <label style={{ fontSize: '.82rem', fontWeight: 600, margin: 0 }}>
-                  🔍 Buscar y seleccionar Orden de Compra (OC) pendiente ({ordenesPendientesFiltradas.length}):
+                  🔍 Buscar y seleccionar OC, Compra o Servicio pendiente ({origenesFiltrados.length}):
                 </label>
-                {ordenSeleccionadaId && (
+                {origenSeleccionadoId && (
                   <button
                     type="button"
                     className="btn btn-sm btn-ghost"
                     style={{ fontSize: '.72rem', padding: '1px 6px', color: 'var(--text-muted)' }}
-                    onClick={() => { marcarSucio(); setOrdenSeleccionadaId(''); }}
+                    onClick={() => { marcarSucio(); setOrigenSeleccionadoId(''); setAdjuntoExistente(null); }}
                   >
                     ✕ Limpiar selección
                   </button>
                 )}
               </div>
               <SearchSelect
-                value={ordenSeleccionadaId}
-                onChange={elegirOrden}
+                value={origenSeleccionado?.id ?? ''}
+                onChange={elegirOrigenCompras}
                 options={opcionesOrdenes}
-                placeholder="Escribe código de OC (ej. OC-2026-0152), proveedor o monto para buscar…"
+                placeholder="Escribe código (OC, CD, SD), servicio, proveedor o monto para buscar…"
               />
-              {ordenSeleccionadaId ? (
+              {origenSeleccionado ? (
                 <div style={{
                   display: 'flex',
                   justifyContent: 'space-between',
@@ -1636,15 +1994,17 @@ export function RegistrarFacturaRetencion({ semilla: s = {}, actor, actorName, o
                   gap: '.4rem',
                 }}>
                   <small style={{ color: 'var(--success, #22c55e)', fontWeight: 600, fontSize: '.82rem' }}>
-                    ✓ Vinculada a {ordenesPendientes.find((x) => x.orden.id === ordenSeleccionadaId)?.orden.oc_codigo || 'la OC'} · {contraparte} · {money(totalFacturaNum, moneda)}
+                    ✓ Vinculada a {origenSeleccionado.etiquetaTipo} · {origenSeleccionado.codigo} · {contraparte} · {money(totalFacturaNum, moneda)}
                   </small>
                   <small className="muted" style={{ fontSize: '.75rem' }}>
-                    Al registrar, la OC se marcará como «Retenida» automáticamente.
+                    {origenSeleccionado.docKind === 'oc'
+                      ? 'Al registrar, la OC se marcará como «Retenida» automáticamente.'
+                      : 'Al registrar, la factura quedará enlazada al documento de Compras.'}
                   </small>
                 </div>
               ) : (
                 <small className="hint muted" style={{ display: 'block', marginTop: '.25rem' }}>
-                  💡 Puedes escribir para filtrar por proveedor, N° de OC, fecha o monto. Si hay órdenes con montos iguales, verás su fecha y código para diferenciarlas.
+                  💡 Incluye Órdenes de Compra, Compras directas y Servicios directos con factura pendiente (sincronizado con «Por hacer»).
                 </small>
               )}
             </div>
@@ -2211,7 +2571,7 @@ export function RegistrarFacturaRetencion({ semilla: s = {}, actor, actorName, o
           {moneda !== 'Bs' && (
             <div className="form-row" style={{ flex: '0 1 140px' }}>
               <label>Tasa (Bs por $)</label>
-              <input className="input mono" value={tasaStr} onChange={(e) => { marcarSucio(); setTasaStr(e.target.value); }} inputMode="decimal" />
+              <input className="input mono" value={tasaStr} onChange={(e) => { marcarSucio(); setTasaStr(limpiarEntradaMonto(e.target.value)); }} inputMode="decimal" />
               <SeLeyo texto={tasaStr} decimales={4} />
             </div>
           )}
@@ -2227,9 +2587,9 @@ export function RegistrarFacturaRetencion({ semilla: s = {}, actor, actorName, o
             4. Datos Fiscales del Documento
           </label>
         </div>
-        <div style={{ display: 'flex', gap: '.6rem', flexWrap: 'wrap', marginBottom: '.6rem' }}>
-          <div className="form-row" style={{ flex: '1 1 140px' }}>
-            <label>Tipo de documento</label>
+        <div style={{ display: 'flex', gap: '.6rem', flexWrap: 'wrap', alignItems: 'flex-start', marginBottom: '.6rem' }}>
+          <div className="form-row" style={{ flex: '1 1 135px' }}>
+            <label style={{ whiteSpace: 'nowrap' }}>Tipo de documento</label>
             <select className="select" value={tipoDocumento} disabled={!!documento}
               onChange={(e) => { marcarSucio(); setTipoDocumento(e.target.value as TipoDocumento); }}>
               <option value="factura">Factura</option>
@@ -2237,43 +2597,49 @@ export function RegistrarFacturaRetencion({ semilla: s = {}, actor, actorName, o
               <option value="nota_debito">Nota de débito</option>
             </select>
           </div>
-          <div className="form-row" style={{ flex: '1 1 140px' }}>
-            <label>{tipoDocumento === 'factura' ? 'N° de factura' : tipoDocumento === 'nota_credito' ? 'N° Nota de crédito' : 'N° Nota de débito'}</label>
+          <div className="form-row" style={{ flex: '1 1 135px' }}>
+            <label style={{ whiteSpace: 'nowrap' }}>{tipoDocumento === 'factura' ? 'N° de factura' : tipoDocumento === 'nota_credito' ? 'N° Nota de crédito' : 'N° Nota de débito'}</label>
             {conR10 && direccion === 'practicada' && tipoDocumento === 'factura' ? (
-              <BuscadorFactura valor={facturaNro} onTexto={(t) => { marcarSucio(); setFacturaNro(t); }} proveedorId={proveedorId || null}
+              <BuscadorFactura valor={facturaNro} onTexto={(t) => { marcarSucio(); setFacturaNro(t); }} proveedorId={proveedorId || null} empresaId={empresaId}
                 onElegir={aplicarDocumento} elegida={documento} onSoltar={s.documento ? undefined : soltarDocumento} />
             ) : (
-              <input className="input mono" value={facturaNro} onChange={(e) => { marcarSucio(); setFacturaNro(e.target.value); }} placeholder="Número fiscal" maxLength={30} />
+              <input className="input mono" value={facturaNro} onChange={(e) => { marcarSucio(); setFacturaNro(e.target.value.replace(/[\r\n]/g, '')); }} placeholder="Número fiscal" maxLength={30} />
             )}
           </div>
           {tipoDocumento !== 'factura' && (
             <div className="form-row" style={{ flex: '1 1 150px' }}>
-              <label>N° Factura afectada <span style={{ color: 'var(--danger)' }}>*</span></label>
+              <label style={{ whiteSpace: 'nowrap' }}>N° Factura afectada <span style={{ color: 'var(--danger)' }}>*</span></label>
               <input className="input mono" value={facturaAfectadaNro} readOnly={!!documento}
-                onChange={(e) => { marcarSucio(); setFacturaAfectadaNro(e.target.value); }} placeholder="Factura que modifica" maxLength={30} />
+                onChange={(e) => { marcarSucio(); setFacturaAfectadaNro(e.target.value.replace(/[\r\n]/g, '')); }} placeholder="Factura que modifica" maxLength={30} />
               <small className="hint muted">Requerido por PA 071, Art. 15.</small>
             </div>
           )}
           <div className="form-row" style={{ flex: '1 1 120px' }}>
-            <label>N° de control</label>
-            <input className="input mono" value={facturaControl} readOnly={!!documento} onChange={(e) => { marcarSucio(); setFacturaControl(e.target.value); }} maxLength={30} />
+            <label style={{ whiteSpace: 'nowrap' }}>N° de control</label>
+            <input className="input mono" value={facturaControl} readOnly={!!documento} onChange={(e) => { marcarSucio(); setFacturaControl(e.target.value.replace(/[\r\n]/g, '')); }} maxLength={30} />
           </div>
           <div className="form-row" style={{ flex: '1 1 140px' }}>
-            <label>Fecha {tipoDocumento === 'factura' ? 'de la factura' : 'del documento'}</label>
+            <label style={{ whiteSpace: 'nowrap' }}>Fecha {tipoDocumento === 'factura' ? 'de la factura' : 'del documento'}</label>
             <input className="input" type="date" value={facturaFecha} max={hoyIso()} readOnly={!!documento} onChange={(e) => { marcarSucio(); setFacturaFecha(e.target.value); }} />
             {avisoFecha
               ? <small className="hint" style={{ color: 'var(--danger)' }}>{avisoFecha}</small>
-              : <small className="hint muted">Define período, quincena y tasa.</small>}
+              : (facturaFecha && facturaFecha > hoyIso())
+                ? <small className="hint" style={{ color: 'var(--danger)' }}>No puede ser futura.</small>
+                : <small className="hint muted">Define período, quincena y tasa.</small>}
           </div>
           <div className="form-row" style={{ flex: '1 1 140px' }}>
-            <label>Fecha de la retención</label>
+            <label style={{ whiteSpace: 'nowrap' }}>Fecha de la retención</label>
             <input className="input" type="date" value={fechaRetencion} max={hoyIso()} onChange={(e) => { marcarSucio(); setFechaRetencion(e.target.value); }} />
-            <small className="hint muted">Emisión del comprobante.</small>
+            {faltaEnFechaRetencion(fechaRetencion, facturaFecha, hoyIso())
+              ? <small className="hint" style={{ color: 'var(--danger)' }}>{faltaEnFechaRetencion(fechaRetencion, facturaFecha, hoyIso())}</small>
+              : <small className="hint muted">Emisión del comprobante.</small>}
           </div>
-          <div className="form-row" style={{ flex: '1 1 140px' }}>
-            <label>Fecha recibido (opcional)</label>
+          <div className="form-row" style={{ flex: '1 1 165px' }}>
+            <label style={{ whiteSpace: 'nowrap' }}>Fecha recibido (opc.)</label>
             <input className="input" type="date" value={fechaEntrega} min={fechaRetencion} max={hoyIso()} onChange={(e) => { marcarSucio(); setFechaEntrega(e.target.value); }} />
-            {entregaTardia && <small className="hint" style={{ color: 'var(--warning)' }}>{entregaTardia}</small>}
+            {faltaEnFechaEntrega(fechaEntrega, fechaRetencion, hoyIso())
+              ? <small className="hint" style={{ color: 'var(--danger)' }}>{faltaEnFechaEntrega(fechaEntrega, fechaRetencion, hoyIso())}</small>
+              : entregaTardia && <small className="hint" style={{ color: 'var(--warning)' }}>{entregaTardia}</small>}
           </div>
         </div>
 
@@ -2529,7 +2895,7 @@ export function RegistrarFacturaRetencion({ semilla: s = {}, actor, actorName, o
               </div>
             </div>
           ) : (
-            <div style={{ display: 'flex', gap: '.6rem', flexWrap: 'wrap' }}>
+            <div style={{ display: 'flex', gap: '.6rem', flexWrap: 'wrap', alignItems: 'flex-start' }}>
               <div className="form-row" style={{ flex: '2 1 180px' }}>
                 <label style={{ fontWeight: 700, color: 'var(--text-normal)' }}>
                   Total de la factura <span style={{ color: 'var(--danger)' }}>*</span>
@@ -2540,43 +2906,167 @@ export function RegistrarFacturaRetencion({ semilla: s = {}, actor, actorName, o
                   readOnly={!!documento}
                   onChange={(e) => {
                     marcarSucio();
-                    setFacturaTotal(e.target.value);
+                    setConfirmarIvaBajo(false);
+                    setFacturaTotal(limpiarEntradaMonto(e.target.value));
                   }}
                   inputMode="decimal"
                   placeholder="0,00"
                 />
                 <SeLeyo texto={facturaTotal} />
                 <small className="hint muted">Monto total bruto a pagar (con IVA y exento incluidos).</small>
+                {totalPareceSubtotal && !documento && (
+                  <div style={{ marginTop: '.3rem', padding: '.4rem .55rem', borderRadius: '6px', background: 'rgba(245, 158, 11, 0.12)', border: '1px solid rgba(245, 158, 11, 0.35)', fontSize: '.74rem', display: 'grid', gap: '.3rem' }}>
+                    <span style={{ color: 'var(--warning, #f59e0b)' }}>💡 {totalPareceSubtotal.mensaje}</span>
+                    <div>
+                      <button
+                        type="button"
+                        className="btn btn-sm btn-primary"
+                        style={{ fontSize: '.72rem', padding: '2px 8px' }}
+                        onClick={() => {
+                          marcarSucio();
+                          setConfirmarIvaBajo(false);
+                          setFacturaTotal(numeroATexto(totalPareceSubtotal.totalSugerido));
+                        }}
+                      >
+                        Usar Total {money(totalPareceSubtotal.totalSugerido, moneda)}
+                      </button>
+                    </div>
+                  </div>
+                )}
               </div>
 
-              <div className="form-row" style={{ flex: '2 1 200px' }}>
-                <label style={{ fontWeight: 600 }}>IVA de la factura ({aliIvaPct}%)</label>
-                <input
-                  className="input mono"
-                  value={ivaFacturaStr}
-                  readOnly={!!documento}
-                  onChange={(e) => {
-                    marcarSucio();
-                    setIvaFacturaStr(e.target.value);
-                  }}
-                  inputMode="decimal"
-                  placeholder="0,00"
-                />
-                <SeLeyo texto={ivaFacturaStr} />
-                <small className="hint muted">Monto del IVA impreso en la factura física (o 0 si no aplica).</small>
+              <div className="form-row" style={{ flex: '2 1 220px' }}>
+                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '.35rem', flexWrap: 'wrap', marginBottom: '.25rem' }}>
+                  <label style={{ fontWeight: 600, margin: 0 }}>
+                    {modoIvaRapido === 'porcentaje' ? `% Alícuota IVA (calcula)` : `Monto del IVA en ${moneda} (${aliIvaPct}%)`}
+                  </label>
+                  {!documento && (
+                    <div style={{ display: 'inline-flex', gap: '2px', background: 'rgba(255,255,255,0.05)', padding: '2px', borderRadius: '6px', border: '1px solid var(--border)' }}>
+                      <button
+                        type="button"
+                        className={`btn btn-sm ${modoIvaRapido === 'monto' ? 'btn-primary' : 'btn-ghost'}`}
+                        style={{ fontSize: '.68rem', padding: '1px 6px' }}
+                        onClick={() => setModoIvaRapido('monto')}
+                      >
+                        Monto
+                      </button>
+                      <button
+                        type="button"
+                        className={`btn btn-sm ${modoIvaRapido === 'porcentaje' ? 'btn-primary' : 'btn-ghost'}`}
+                        style={{ fontSize: '.68rem', padding: '1px 6px' }}
+                        onClick={() => {
+                          setConfirmarIvaBajo(false);
+                          setModoIvaRapido('porcentaje');
+                        }}
+                      >
+                        % Calcula
+                      </button>
+                    </div>
+                  )}
+                </div>
+                {modoIvaRapido === 'porcentaje' && !documento ? (
+                  <>
+                    <div style={{ display: 'flex', gap: '.3rem', alignItems: 'center', flexWrap: 'wrap' }}>
+                      <input
+                        className="input mono"
+                        style={{ width: '90px' }}
+                        value={porcentajeIvaStr}
+                        onChange={(e) => {
+                          marcarSucio();
+                          setConfirmarIvaBajo(false);
+                          setPorcentajeIvaStr(limpiarEntradaMonto(e.target.value));
+                        }}
+                        inputMode="decimal"
+                        placeholder="16"
+                        aria-label="Porcentaje de IVA"
+                      />
+                      <span className="muted" style={{ fontWeight: 700 }}>%</span>
+                      {[16, 8, 0].map((p) => (
+                        <button
+                          key={p}
+                          type="button"
+                          className={`btn btn-sm ${pctIvaRapidoNum === p ? 'btn-primary' : 'btn-ghost'}`}
+                          style={{ fontSize: '.72rem', padding: '2px 7px' }}
+                          onClick={() => {
+                            marcarSucio();
+                            setConfirmarIvaBajo(false);
+                            setPorcentajeIvaStr(String(p));
+                          }}
+                        >
+                          {p === 0 ? '0% Exenta' : `${p}%`}
+                        </button>
+                      ))}
+                    </div>
+                    <small className="hint" style={{ color: 'var(--primary)', fontWeight: 600 }}>
+                      IVA calculado ({pctIvaRapidoNum}%): <span className="mono">{money(ivaFacturaNum, moneda)}</span> · Base: <span className="mono">{money(baseNetaGravable, moneda)}</span>
+                    </small>
+                    <small className="hint muted">El sistema desglosa el IVA a partir del Total bruto menos el exento.</small>
+                  </>
+                ) : (
+                  <>
+                    <input
+                      className="input mono"
+                      value={ivaFacturaStr}
+                      readOnly={!!documento}
+                      onChange={(e) => {
+                        marcarSucio();
+                        setConfirmarIvaBajo(false);
+                        setIvaFacturaStr(limpiarEntradaMonto(e.target.value));
+                      }}
+                      inputMode="decimal"
+                      placeholder="0,00"
+                    />
+                    <SeLeyo texto={ivaFacturaStr} />
+                    <small className="hint muted">Monto en {moneda} impreso en la factura (no {aliIvaPct}; usa «% Calcula» si prefieres ingresar %).</small>
+                    {ivaParecePct && (
+                      <div style={{ marginTop: '.3rem', padding: '.4rem .55rem', borderRadius: '6px', background: 'rgba(245, 158, 11, 0.12)', border: '1px solid rgba(245, 158, 11, 0.35)', fontSize: '.74rem', display: 'grid', gap: '.3rem' }}>
+                        <span style={{ color: 'var(--warning, #f59e0b)' }}>⚠️ {ivaParecePct.mensaje}</span>
+                        {!documento && (
+                          <div style={{ display: 'flex', gap: '.4rem', alignItems: 'center', flexWrap: 'wrap' }}>
+                            <button
+                              type="button"
+                              className="btn btn-sm btn-primary"
+                              style={{ fontSize: '.72rem', padding: '2px 8px' }}
+                              onClick={() => {
+                                marcarSucio();
+                                setConfirmarIvaBajo(false);
+                                setIvaFacturaStr(numeroATexto(ivaParecePct.ivaSugerido));
+                              }}
+                            >
+                              Usar {money(ivaParecePct.ivaSugerido, moneda)}
+                            </button>
+                            <button
+                              type="button"
+                              className="btn btn-sm btn-ghost"
+                              style={{ fontSize: '.72rem', padding: '2px 8px' }}
+                              onClick={() => {
+                                marcarSucio();
+                                setConfirmarIvaBajo(false);
+                                setPorcentajeIvaStr(String(ivaFacturaNum));
+                                setModoIvaRapido('porcentaje');
+                              }}
+                            >
+                              Calcular como {ivaFacturaNum}%
+                            </button>
+                          </div>
+                        )}
+                        <label style={{ display: 'flex', gap: '.35rem', alignItems: 'center', cursor: 'pointer', margin: 0, fontWeight: 400 }}>
+                          <input type="checkbox" checked={confirmarIvaBajo} onChange={(e) => setConfirmarIvaBajo(e.target.checked)} />
+                          <span>Confirmo que el IVA impreso es exactamente {money(ivaFacturaNum, moneda)}</span>
+                        </label>
+                      </div>
+                    )}
+                  </>
+                )}
               </div>
 
-              <div className="form-row" style={{ flex: '1 1 130px' }}>
-                <label>Monto exento</label>
-                <input className="input mono" value={exentoStr} readOnly={!!documento} onChange={(e) => { marcarSucio(); setExentoStr(e.target.value); }} inputMode="decimal" placeholder="0,00" />
+              <div className="form-row" style={{ flex: '1 1 175px' }}>
+                <label>Monto exento / Sin derecho IVA</label>
+                <input className="input mono" value={exentoStr} readOnly={!!documento} onChange={(e) => { marcarSucio(); setConfirmarIvaBajo(false); setExentoStr(limpiarEntradaMonto(e.target.value)); }} inputMode="decimal" placeholder="0,00" />
                 <SeLeyo texto={exentoStr} />
-              </div>
-
-              <div className="form-row" style={{ flex: '1 1 150px' }}>
-                <label>Sin derecho a crédito IVA</label>
-                <input className="input mono" value={sinDerechoStr} onChange={(e) => { marcarSucio(); setSinDerechoStr(e.target.value); }} inputMode="decimal" placeholder="0,00" />
-                <SeLeyo texto={sinDerechoStr} />
-                <small className="hint muted">Dato interno; no deducible.</small>
+                {desgloseExcede
+                  ? <small className="hint" style={{ color: 'var(--danger)' }}>{desgloseExcede}</small>
+                  : <small className="hint muted">Compras exentas o sin derecho a crédito fiscal IVA (se resta de la base y va al comprobante).</small>}
               </div>
             </div>
           )}
@@ -2763,42 +3253,36 @@ export function RegistrarFacturaRetencion({ semilla: s = {}, actor, actorName, o
             </small>
           </div>
 
-          {/* Selector interactivo de retenciones por botón (ISLR, ISAE, IVA) gobernado por Parámetros */}
+          {/* Selector interactivo de retenciones por botón (ISLR, ISAE, IVA, Estadal, IGTF) gobernado por Parámetros */}
           <div style={{ display: 'flex', gap: '.35rem', flexWrap: 'wrap', alignItems: 'center' }}>
             <span style={{ fontSize: '.75rem', color: 'var(--text-muted)', fontWeight: 600 }}>Tributos a retener:</span>
-            {(direccion === 'recibida' || puedePracticarEmpresa('islr', config)) && (
-              <button
-                type="button"
-                className={`btn btn-sm ${lineas.some((l) => l.tipo === 'islr') ? 'btn-primary' : 'btn-ghost'}`}
-                style={{ fontSize: '.76rem', padding: '2px 8px' }}
-                title={lineas.some((l) => l.tipo === 'islr') ? 'Retención de ISLR activa (clic para quitar)' : 'Activar retención de ISLR para esta factura'}
-                onClick={() => toggleImpuesto('islr')}
-              >
-                {lineas.some((l) => l.tipo === 'islr') ? '✓ ISLR activo' : '+ Retener ISLR'}
-              </button>
-            )}
-            {(direccion === 'recibida' || puedePracticarEmpresa('municipal', config)) && (
-              <button
-                type="button"
-                className={`btn btn-sm ${lineas.some((l) => l.tipo === 'municipal') ? 'btn-primary' : 'btn-ghost'}`}
-                style={{ fontSize: '.76rem', padding: '2px 8px' }}
-                title={lineas.some((l) => l.tipo === 'municipal') ? 'Retención de ISAE activa (clic para quitar)' : 'Activar retención municipal ISAE'}
-                onClick={() => toggleImpuesto('municipal')}
-              >
-                {lineas.some((l) => l.tipo === 'municipal') ? '✓ ISAE activo' : '+ Retener ISAE (Municipal)'}
-              </button>
-            )}
-            {(direccion === 'recibida' || puedePracticarEmpresa('iva', config)) && (
-              <button
-                type="button"
-                className={`btn btn-sm ${lineas.some((l) => l.tipo === 'iva') ? 'btn-primary' : 'btn-ghost'}`}
-                style={{ fontSize: '.76rem', padding: '2px 8px' }}
-                title={lineas.some((l) => l.tipo === 'iva') ? 'Retención de IVA activa (clic para quitar)' : 'Activar retención de IVA (Solo agentes retenedores de IVA)'}
-                onClick={() => toggleImpuesto('iva')}
-              >
-                {lineas.some((l) => l.tipo === 'iva') ? '✓ Retener IVA activo' : '+ Retener IVA (Especial)'}
-              </button>
-            )}
+            {soloImpuestosActivos(TIPOS_IMPUESTO, impuestosActivos ?? null)
+              .filter((t) => admiteDireccion(fichasImpuesto?.get(t.key), direccion))
+              .filter((t) => direccion === 'recibida' || puedePracticarEmpresa(t.key, config))
+              .map((t) => {
+                const activo = lineas.some((l) => l.tipo === t.key);
+                const etq = t.key === 'islr'
+                  ? (activo ? '✓ ISLR activo' : '+ Retener ISLR')
+                  : t.key === 'municipal'
+                    ? (activo ? '✓ ISAE activo' : '+ Retener ISAE (Municipal)')
+                    : t.key === 'iva'
+                      ? (activo ? '✓ Retener IVA activo' : '+ Retener IVA (Especial)')
+                      : t.key === 'regional'
+                        ? (activo ? '✓ Estadal activo' : '+ Timbre Estadal')
+                        : (activo ? '✓ IGTF activo' : '+ Percibir IGTF');
+                return (
+                  <button
+                    key={t.key}
+                    type="button"
+                    className={`btn btn-sm ${activo ? 'btn-primary' : 'btn-ghost'}`}
+                    style={{ fontSize: '.76rem', padding: '2px 8px' }}
+                    title={activo ? `${t.label} activo (clic para quitar)` : `Activar ${t.label} para esta factura`}
+                    onClick={() => toggleImpuesto(t.key)}
+                  >
+                    {etq}
+                  </button>
+                );
+              })}
           </div>
         </div>
         {lineas.map((l) => {
@@ -2920,11 +3404,24 @@ export function RegistrarFacturaRetencion({ semilla: s = {}, actor, actorName, o
                 )}
                 {l.tipo !== 'iva' && l.tipo !== 'igtf' && (
                   <div className="form-row" style={{ margin: 0, flex: '2 1 200px' }}>
-                    <label>Concepto de retención</label>
-                    <select className="select" value={l.conceptoId} onChange={(e) => setLinea(l.id, { conceptoId: e.target.value })}>
-                      <option value="">— Seleccionar concepto —</option>
-                      {conceptosDeLinea(l).map((c) => <option key={c.id} value={c.id}>{c.codigo ? `${c.codigo} · ` : ''}{c.nombre} — {c.porcentaje}%</option>)}
-                    </select>
+                    <label>{l.tipo === 'municipal' ? 'Actividad económica (ordenanza)' : 'Concepto de retención'}</label>
+                    {l.tipo === 'municipal' ? (
+                      <SearchSelect
+                        options={conceptosDeLinea(l).map((c) => ({
+                          value: c.id,
+                          label: `${c.codigo ? `${c.codigo} · ` : ''}${c.nombre} — ${c.porcentaje}%`,
+                        }))}
+                        value={l.conceptoId}
+                        onChange={(v) => setLinea(l.id, { conceptoId: v })}
+                        placeholder="Buscar actividad económica por código, rubro o %…"
+                        emptyText="Sin actividades económicas coincidentes"
+                      />
+                    ) : (
+                      <select className="select" value={l.conceptoId} onChange={(e) => setLinea(l.id, { conceptoId: e.target.value })}>
+                        <option value="">— Seleccionar concepto —</option>
+                        {conceptosDeLinea(l).map((c) => <option key={c.id} value={c.id}>{c.codigo ? `${c.codigo} · ` : ''}{c.nombre} — {c.porcentaje}%</option>)}
+                      </select>
+                    )}
                   </div>
                 )}
                 <div className="form-row" style={{ margin: 0, flex: '1 1 150px' }}>
@@ -2939,7 +3436,7 @@ export function RegistrarFacturaRetencion({ semilla: s = {}, actor, actorName, o
                             : 'Monto del pago'}
                     </label>
                   </div>
-                  <input className="input mono" value={l.baseStr} onChange={(e) => setLinea(l.id, { baseStr: e.target.value })} inputMode="decimal" />
+                  <input className="input mono" value={l.baseStr} onChange={(e) => setLinea(l.id, { baseStr: limpiarEntradaMonto(e.target.value) })} inputMode="decimal" />
                   <SeLeyo texto={l.baseStr} />
                   {(l.tipo === 'islr' || l.tipo === 'municipal') && baseNetaGravable > 0 && Math.abs(nDec(l.baseStr) - baseNetaGravable) > 0.01 && (
                     <button
@@ -2956,7 +3453,7 @@ export function RegistrarFacturaRetencion({ semilla: s = {}, actor, actorName, o
                 {l.tipo === 'iva' && (
                   <div className="form-row" style={{ margin: 0, flex: '1 1 110px' }}>
                     <label>IVA de la factura</label>
-                    <input className="input mono" value={l.ivaStr} onChange={(e) => setLinea(l.id, { ivaStr: e.target.value })} inputMode="decimal" />
+                    <input className="input mono" value={l.ivaStr} onChange={(e) => setLinea(l.id, { ivaStr: limpiarEntradaMonto(e.target.value) })} inputMode="decimal" />
                     <SeLeyo texto={l.ivaStr} />
                   </div>
                 )}
@@ -2969,19 +3466,19 @@ export function RegistrarFacturaRetencion({ semilla: s = {}, actor, actorName, o
                     </div>
                     <div className="form-row" style={{ margin: 0, flex: '0 1 90px' }}>
                       <label>% ret.</label>
-                      <input className="input mono" value={l.pctStr} onChange={(e) => setLinea(l.id, { pctStr: e.target.value })} inputMode="decimal" />
+                      <input className="input mono" value={l.pctStr} onChange={(e) => setLinea(l.id, { pctStr: limpiarEntradaMonto(e.target.value) })} inputMode="decimal" />
                     </div>
                     <div className="form-row" style={{ margin: 0, flex: '1 1 120px' }}>
                       <label>Monto retenido</label>
-                      <input className="input mono" value={l.montoStr} onChange={(e) => setLinea(l.id, { montoStr: e.target.value })} inputMode="decimal"
+                      <input className="input mono" value={l.montoStr} onChange={(e) => setLinea(l.id, { montoStr: limpiarEntradaMonto(e.target.value) })} inputMode="decimal"
                         placeholder="Vacío = base × %" />
                       <SeLeyo texto={l.montoStr} />
                     </div>
                   </>
                 )}
-                <div style={{ flex: '1 1 120px', textAlign: 'right' }}>
-                  <div className="muted" style={{ fontSize: '.7rem' }}>Retenido ({calc.porcentaje}%)</div>
-                  <div className="mono" style={{ fontWeight: 700, color: monto > 0 ? 'var(--primary)' : 'var(--text-muted)' }}>{money(monto, moneda)}</div>
+                <div className="form-row" style={{ margin: 0, flex: '1 1 120px', textAlign: 'right' }}>
+                  <label>Retenido ({calc.porcentaje}%)</label>
+                  <div className="mono" style={{ fontWeight: 700, paddingTop: '.42rem', color: monto > 0 ? 'var(--primary)' : 'var(--text-muted)' }}>{money(monto, moneda)}</div>
                 </div>
               </div>
               {l.tipo === 'islr' && sugerido && sugerido.sujeto !== l.sujeto && (
@@ -3029,7 +3526,7 @@ export function RegistrarFacturaRetencion({ semilla: s = {}, actor, actorName, o
                   </div>
                 );
               })()}
-              {noPuede && <small className="hint" style={{ color: 'var(--warning)' }}>{empresaFicha ? `La empresa no practica retención de ${labelImpuesto(l.tipo)} según su régimen (Parámetros → Régimen).` : motivoNoPuedePracticar(l.tipo, config)}</small>}
+              {noPuede && <small className="hint" style={{ color: 'var(--warning)' }}>{empresaFicha ? `La empresa no practica retención de ${labelImpuesto(l.tipo)} según su régimen (Parámetros → Régimen).` : motivoNoPuedePracticar(l.tipo, configEfectiva)}</small>}
               {!esManual && <small className="hint muted">{calc.explicacion}</small>}
               {monto === 0 && (
                 <div className="form-row" style={{ margin: '.3rem 0 0' }}>

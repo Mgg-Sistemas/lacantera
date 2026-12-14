@@ -5,7 +5,6 @@ import { useSesion } from '@/lib/sesion';
 import { CompartirWhatsapp } from '@/shared/ui/CompartirWhatsapp';
 import {
   BannerRecordatorioJornada,
-  BotonReporteDia,
   ConfigRecordatorioJornadaModal,
   useRecordatorioJornada,
 } from '@/shared/ui/RecordatorioJornada';
@@ -17,6 +16,8 @@ import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent } fro
 import { EmptyState } from '@/shared/ui/EmptyState';
 import { Modal } from '@/shared/ui/Modal';
 import { toast } from '@/shared/ui/Toast';
+import { conEsperaOperacion } from '@/shared/lib/esperaOperacion';
+import { documentosDeBuzon } from '@/modules/libroFiscal/documentosBuzon.repository';
 import { previewArchivo } from '@/shared/lib/reportePreview';
 import { notify } from '@/shared/lib/notify';
 import { money, num, dateTime } from '@/shared/lib/format';
@@ -42,7 +43,8 @@ import { formatoParaImprimir } from '@/modules/libroFiscal/formatos.repository';
 import { diaVE } from '@/modules/tesoreria/tasas.repository';
 import { listImpuestos } from '@/modules/libroFiscal/impuestos.repository';
 import { soloImpuestosActivos, filtrarActivos, type ImpuestosActivos, type FichaRetencionVista } from './impuestosVista';
-import { impuestosQuePractica, noAplicaDisponible, noAplicaPorOrden } from '@/modules/libroFiscal/noAplica.repository';
+import { noAplicaDisponible, noAplicaPorOrden } from '@/modules/libroFiscal/noAplica.repository';
+import { resolverImpuestosPracticaEmpresa } from '@/modules/libroFiscal/practicaEmpresa';
 import { NoAplicaModal, type ObjetivoNoAplica } from '@/modules/libroFiscal/NoAplicaModal';
 import { PeriodosRetencion } from '@/modules/libroFiscal/PeriodosRetencion';
 import { AuditoriaRetenciones } from '@/modules/libroFiscal/AuditoriaRetenciones';
@@ -71,7 +73,7 @@ import { EmpresaActualSelector } from './EmpresaActualSelector';
 import { EditorFichasFiscalesEmpresa } from './EditorFichasFiscalesEmpresa';
 import { ReintegrosPendientesView } from './ReintegrosPendientesView';
 import { Link, useSearchParams } from 'react-router';
-import { useReintegrosPendientes } from '@/lib/api/retenciones';
+import { supabase } from '@/shared/lib/supabase';
 import '@/styles/gtCompat.css';
 import '@/modules/libroFiscal/libroFiscal.css';
 import '@/modules/libroFiscal/libroFiscalV8.css';
@@ -150,8 +152,8 @@ export function RetencionesPage() {
     }
   }, [params]);
 
-  // Gestión de reintegros diferidos
-  const { data: reintegros = [] } = useReintegrosPendientes();
+  // Gestión de reintegros diferidos (fuente real: tabla retencion_reintegros, filtrada por empresa)
+  const [reintegrosRows, setReintegrosRows] = useState<{ empresaId?: string | null; pendiente: boolean }[]>([]);
 
   const [perfilProveedor, setPerfilProveedor] = useState(false);
   const [parametros, setParametros] = useState(false);
@@ -217,7 +219,7 @@ export function RetencionesPage() {
   }, []);
   // Multi-empresa (andamiaje): la empresa actual del módulo. En single-empresa
   // queda inerte (multiempresa=false) y el selector no se muestra.
-  const { multiempresa, empresas, empresaId, empresaActual, setEmpresaId } = useEmpresaActual(configFiscal.multiempresaActivo !== false);
+  const { multiempresa, empresas, empresaId, empresaActual, setEmpresaId, refrescar: refrescarEmpresas } = useEmpresaActual(configFiscal.multiempresaActivo !== false);
   // La ficha fiscal a usar para config/régimen: solo para una empresa NO-GT. GT (o
   // single-empresa) → null, y el libro/registro/reportes usan la config global (R1), como hoy.
   const empresaFicha = multiempresa && empresaActual && !esEmpresaGt(empresaActual) ? empresaActual : null;
@@ -265,12 +267,9 @@ export function RetencionesPage() {
       'IGTF',
       'ESTADAL',
     ];
-    impuestosQuePractica(claves, hoyVE(), empresaId ?? 'empresa-mits')
+    const esEspecialEmpresa = esGt ? (configFiscal.esContribuyenteEspecial === true) : Boolean(empresaActual?.esContribuyenteEspecial);
+    resolverImpuestosPracticaEmpresa(claves, hoyVE(), empresaId ?? 'empresa-mits', esEspecialEmpresa)
       .then((s) => {
-        const esEspecial = esGt ? (configFiscal.esContribuyenteEspecial === true) : Boolean(empresaActual?.esContribuyenteEspecial);
-        if (s && !esEspecial) {
-          s.delete('IVA');
-        }
         setPracticaClaves(s);
         setPractica(s ? new Set(IMPUESTOS_PENDIENTES.map((t) => t.key).filter((k) => s.has(tipoAGt(k)))) : null);
       })
@@ -318,14 +317,21 @@ export function RetencionesPage() {
   const reload = useCallback(async () => {
     const cfg = await getConfigRetencion().catch(() => CONFIG_RETENCION_DEFECTO);
     setConfigFiscal(cfg);
-    const [p, h, libro, fc, fb, sf] = await Promise.all([
+    const [p, h, libro, fc, fb, sf, reintRes] = await Promise.all([
       listRetencionesPendientes(cfg.estadosKanbanRetencion).catch(() => [] as RetencionItem[]),
       listRetencionesHechas().catch(() => [] as RetencionItem[]),
       listRetenciones({ direccion: 'practicada' }).catch(() => []),
       facturasPorRegistrar().catch(() => [] as FacturaDeOrigen[]),
       listFacturasBuzon().catch(() => [] as FacturaBuzon[]),
       cargarSoportesFisicos().catch(() => ({} as SoportesFisicosMap)),
+      supabase.from('retencion_reintegros').select('id, datos, movimiento_id').is('cancelado_en', null),
     ]);
+    if (!reintRes.error && Array.isArray(reintRes.data)) {
+      setReintegrosRows(reintRes.data.map((row) => ({
+        empresaId: (row.datos as { empresaId?: string | null } | null)?.empresaId ?? null,
+        pendiente: !row.movimiento_id,
+      })));
+    }
     const reg: Registradas = new Map();
     for (const r of libro) {
       if (!r.docId) continue;
@@ -356,7 +362,16 @@ export function RetencionesPage() {
     const todas = Array.from(ordenesMap.values());
 
     // Lo marcado «no aplica» cuenta como resuelto para ese impuesto.
-    const na = await noAplicaPorOrden(todas.map((i) => i.orden.id)).catch(() => new Map<string, Set<TipoImpuesto>>());
+    const origenIds = [...new Set([...todas.map((i) => i.orden.id), ...fc.map((f) => f.origen.id)])];
+    const na = await noAplicaPorOrden(origenIds).catch(() => new Map<string, Set<TipoImpuesto>>());
+    try {
+      const docsBuzon = await documentosDeBuzon(fb.filter((b) => b.estatus === 'recibida' || b.estatus === 'en_revision').map((b) => b.id));
+      for (const [id, doc] of docsBuzon) {
+        const resueltos = new Set<TipoImpuesto>(Object.entries(doc.decisiones).filter(([, d]) => d === 'no_aplica').map(([k]) => tipoDeGt(k)));
+        for (const clave of Object.keys(doc.retenido)) resueltos.add(tipoDeGt(clave));
+        reg.set(`buzon-${id}`, resueltos);
+      }
+    } catch (e) { toast(e instanceof Error ? e.message : 'No se pudieron leer las decisiones del buzón', 'error'); }
     for (const [id, tipos] of na) {
       const s = reg.get(id) ?? new Set<TipoImpuesto>();
       for (const t of tipos) s.add(t);
@@ -426,7 +441,7 @@ export function RetencionesPage() {
   // C-g: se suma `retencion_facturas_externas` (solo con el buzón en la base) para que una
   // factura cargada desde el teléfono refresque el contador de nuevas aunque la vista esté cerrada.
   useRealtime(['compras_ordenes', 'retenciones', 'retencion_decisiones', 'retencion_agente_condiciones', 'parametros', 'retencion_impuestos',
-    'adjuntos_directos', 'retencion_documento_origenes',
+    'adjuntos_directos', 'retencion_documento_origenes', 'retencion_reintegros',
     ...(conBuzon ? ['retencion_facturas_externas'] : [])], () => {
     cargarImpuestosActivos();
     void reload();
@@ -493,7 +508,10 @@ export function RetencionesPage() {
       }
     }
     setBuzonEnRegistro(fac);
-    setRegistrarFactura(semillaFacturaDesdeBuzon(fac, contraparteId));
+    try {
+      const doc = (await documentosDeBuzon([fac.id])).get(fac.id);
+      setRegistrarFactura({ ...semillaFacturaDesdeBuzon(fac, contraparteId), documento: doc });
+    } catch (e) { toast(e instanceof Error ? e.message : 'No se pudo abrir la factura del buzón', 'error'); }
   }
 
   // «Ver en libro» deja de ser un enlace genérico: lleva la factura de la fila.
@@ -502,7 +520,8 @@ export function RetencionesPage() {
     const origenId = item.rawFacturaOrigen?.origen?.id ?? item.rawOrdenItem?.orden?.id ?? null;
     const etiqueta = [item.codigo, item.proveedorRif].filter(Boolean).join(' · ') || item.proveedorNombre;
     setFocoLibro({
-      texto: item.codigo || item.proveedorRif || item.proveedorNombre,
+      texto: item.rawBuzon ? (item.rawBuzon.facturaNumero || item.proveedorRif || item.proveedorNombre) : (item.codigo || item.proveedorRif || item.proveedorNombre),
+      buzonId: item.rawBuzon?.id,
       desde,
       origenIds: origenId ? [origenId] : [],
       titulo: etiqueta,
@@ -587,18 +606,25 @@ export function RetencionesPage() {
   );
 
   async function abrirComprobantePdf(r: RetencionPracticada) {
-    try {
-      const { verComprobanteRetencionPdf } = await import('@/modules/libroFiscal/comprobanteRetencionPdf');
-      const formato = await formatoParaImprimir(tipoAGt(r.tipo), diaVE(r.fecha || r.facturaFecha || r.createdAt) || null, hoyVE());
-      await verComprobanteRetencionPdf(r, configParaPdf, formato, {
-        incluirLogo: configParaPdf.incluirLogo !== false,
-        incluirFirma: configParaPdf.incluirFirma !== false,
-        incluirSello: configParaPdf.incluirSello !== false,
-      });
-    } catch (e) {
-      toast(e instanceof Error ? e.message : 'No se pudo generar el comprobante PDF', 'error');
-    }
+    await conEsperaOperacion('Preparando comprobante… Espera un momento.', async () => {
+      try {
+        const { verComprobanteRetencionPdf } = await import('@/modules/libroFiscal/comprobanteRetencionPdf');
+        const formato = await formatoParaImprimir(tipoAGt(r.tipo), diaVE(r.fecha || r.facturaFecha || r.createdAt) || null, hoyVE());
+        await verComprobanteRetencionPdf(r, configParaPdf, formato, {
+          incluirLogo: configParaPdf.incluirLogo !== false,
+          incluirFirma: configParaPdf.incluirFirma !== false,
+          incluirSello: configParaPdf.incluirSello !== false,
+        });
+      } catch (e) {
+        toast(e instanceof Error ? e.message : 'No se pudo generar el comprobante PDF', 'error');
+      }
+    });
   }
+
+  const reintegrosPendientesCount = useMemo(
+    () => reintegrosRows.filter((r) => r.pendiente && (esGt ? (!r.empresaId || esEmpresaGt({ id: r.empresaId })) : r.empresaId === empresaId)).length,
+    [reintegrosRows, esGt, empresaId],
+  );
 
   const conteosPorEmpresa = useMemo(() => {
     const map: Record<string, number> = {};
@@ -619,7 +645,7 @@ export function RetencionesPage() {
         <BannerRecordatorioJornada
           moduloLabel="Retenciones"
           rec={recJornada}
-          onAbrirReporte={() => setVerReporteDia(true)}
+          onAbrirReporte={() => { setVista('reportes'); setVerReporteDia(true); }}
           onAbrirConfig={recJornada.puedeConfigurar ? () => setVerConfigAviso(true) : undefined}
         />
       )}
@@ -635,11 +661,6 @@ export function RetencionesPage() {
         <div className="lfv8-cabeza-acciones">
           <button className="btn btn-ghost" onClick={() => setParametros(true)}>⚙ Parámetros</button>
           {canWrite && <button className="btn btn-ghost" onClick={() => setPerfilProveedor(true)}>Perfil fiscal de proveedor</button>}
-          <BotonReporteDia
-            avisoActivo={recJornada.avisoActivo}
-            onClick={() => setVerReporteDia(true)}
-            onConfigClick={recJornada.puedeConfigurar ? () => setVerConfigAviso(true) : undefined}
-          />
           {buzonVisible && puedeVista('retenciones') && (
             <Link to="/app/retenciones/telefono" className="btn btn-ghost" style={{ textDecoration: 'none', position: 'relative' }} title={buzonNuevas > 0 ? `${buzonNuevas} factura(s) nueva(s) en el buzón` : 'Abrir vista móvil de facturas'} onClick={marcarBuzonVisto}>
               📱 Teléfono
@@ -661,7 +682,7 @@ export function RetencionesPage() {
               Realizadas
             </button>
             <button className={vista === 'reintegros' ? 'active' : ''} onClick={() => setVista('reintegros')}>
-              Reintegros{reintegros.length ? ` (${reintegros.length})` : ''}
+              Reintegros{reintegrosPendientesCount ? ` (${reintegrosPendientesCount})` : ''}
             </button>
             <button className={vista === 'buzon' ? 'active' : ''} onClick={() => { setVista('buzon'); marcarBuzonVisto(); }}>
               📥 Buzón Móvil{buzonNuevas > 0 ? ` (${buzonNuevas})` : ''}
@@ -683,7 +704,18 @@ export function RetencionesPage() {
 
       {/* ── Libro fiscal consolidado (con switch interno entre vista por factura, lista o por impuesto) ── */}
       {(vista === 'agrupada' || vista === 'libro') && (
-        <LibroFiscalView canWrite={canWrite} actor={actor} actorName={actorName} empresaId={empresaId} empresaFicha={empresaFicha} foco={focoDeRuta ?? focoLibro} />
+        <LibroFiscalView
+          reportesEnPestana
+          canWrite={canWrite}
+          actor={actor}
+          actorName={actorName}
+          empresaId={empresaId}
+          empresaFicha={empresaFicha}
+          foco={focoDeRuta ?? focoLibro}
+          onRegistrarBuzon={abrirDesdeBuzon}
+          colaPendientes={colaPorHacer}
+          directosExtra={directosExtra}
+        />
       )}
 
       {/* ── Períodos fiscales (v8: filtros + atención + timeline) ── */}
@@ -925,7 +957,7 @@ export function RetencionesPage() {
           editorFiscalEmpresas={
             <EditorFichasFiscalesEmpresa
               puedeEditar={canWrite}
-              onEmpresaCambiada={() => { void reload(); }}
+              onEmpresaCambiada={() => { cargarPractica(); void refrescarEmpresas(); void reload(); }}
             />
           }
           empresasRegimen={multiempresa ? empresas.map((e) => ({ id: e.id, nombre: e.nombreCorto || e.nombre })) : []}
@@ -935,6 +967,7 @@ export function RetencionesPage() {
             setParametros(false);
             cargarPractica();
             cargarImpuestosActivos();
+            void refrescarEmpresas();
             void reload();
           }}
         />
@@ -957,6 +990,8 @@ export function RetencionesPage() {
           semilla={registrarFactura} actor={actor} actorName={actorName} impuestosActivos={impuestosActivos} fichasImpuesto={fichasImpuesto}
           empresaId={buzonEnRegistro ? buzonEnRegistro.empresaId : empresaId}
           empresaFicha={buzonEnRegistro ? fichaDeBuzon(buzonEnRegistro.empresaId) : empresaFicha}
+          colaPendientes={colaPorHacer}
+          directosExtra={directosExtra}
           onClose={() => { setRegistrarFactura(null); setBuzonEnRegistro(null); }}
           onHecho={async () => {
             const buz = buzonEnRegistro;
