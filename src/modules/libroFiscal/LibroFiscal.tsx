@@ -2238,7 +2238,9 @@ export function RegistrarRetencionModal({ semilla, actor, actorName, onClose, on
           </span>
         </div>
         <span style={{ fontSize: '.75rem', color: 'var(--text-muted)' }}>
-          {empresaFicha ? '📱 Recepción vía Buzón Móvil' : '🛒 Ciclo Compras / OCs + 📱 Buzón Móvil'}
+          {empresaFicha
+            ? (config.buzonActivo !== false ? '📱 Recepción vía Buzón Móvil' : '🏷️ Registro manual')
+            : (config.buzonActivo !== false ? '🛒 Ciclo Compras / OCs + 📱 Buzón Móvil' : '🛒 Ciclo Compras / OCs')}
         </span>
       </div>
 
@@ -3356,7 +3358,7 @@ export function ConfiguracionFiscalModal({ puedeEditar, onClose, editorFiscalEmp
                   Si se desactiva, se ocultan la pestaña «Buzón Móvil» y el acceso «📱 Teléfono» del módulo. Las facturas ya cargadas no se tocan.
                 </p>
               </div>
-              <p className="hint muted" style={{ fontSize: '.82rem' }}>El padrón de empresas receptoras se gestiona en el buzón; su edición unificada aquí llega en una próxima actualización.</p>
+              <p className="hint muted" style={{ fontSize: '.82rem' }}>El padrón de empresas receptoras se administra desde Parámetros → 🏢 Empresas.</p>
             </fieldset>
           )}
         </>

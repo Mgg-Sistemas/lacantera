@@ -22,6 +22,7 @@ import { Modal, ConfirmDialog } from '@/shared/ui/Modal';
 import { CompartirWhatsapp } from '@/shared/ui/CompartirWhatsapp';
 import { date, money } from '@/shared/lib/format';
 import { buzonDisponible } from '@/modules/libroFiscal/disponibilidad';
+import { getConfigRetencion } from '@/modules/libroFiscal/retencionesFiscal.repository';
 
 import {
   listEmpresasReceptoras,
@@ -119,11 +120,14 @@ export function RetencionesMovilView() {
   // no cambia pero el sello sí, así el aviso no se pierde (C-i). Igual que la vista PC.
   const prevUltimaCreacionRef = useRef<string | null>(null);
 
-  // Detector: sin las tablas del buzón no se consulta ni se suscribe a nada.
+  // Detector: si las tablas no existen o Parámetros desactivó el buzón, no se consulta ni se muestra el formulario.
   useEffect(() => {
     let cancel = false;
-    buzonDisponible()
-      .then((ok) => { if (!cancel) setDisponible(ok); })
+    Promise.all([
+      buzonDisponible(),
+      getConfigRetencion().then((c) => c.buzonActivo !== false).catch(() => true),
+    ])
+      .then(([okBase, okParam]) => { if (!cancel) setDisponible(okBase && okParam); })
       .catch(() => { if (!cancel) setDisponible(false); });
     return () => { cancel = true; };
   }, []);
@@ -261,10 +265,10 @@ export function RetencionesMovilView() {
         >
           <div style={{ fontSize: '2.2rem', marginBottom: '0.5rem' }}>🧾</div>
           <p style={{ fontWeight: 700, margin: '0 0 0.3rem' }}>
-            El buzón de facturas todavía no está activo en la base.
+            El buzón de facturas y la vista teléfono no están activos.
           </p>
           <p className="muted" style={{ fontSize: '0.85rem', margin: '0 0 1rem' }}>
-            Cuando esté listo, aquí podrás cargar las facturas desde el teléfono.
+            Para usarlos, activa «Buzón / Vista teléfono» en ⚙ Parámetros de Retenciones.
           </p>
           <Link
             to={rutaVolver}

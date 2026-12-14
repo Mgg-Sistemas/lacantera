@@ -303,20 +303,23 @@ export function RegistrarFacturaRetencion({ semilla: s = {}, actor, actorName, o
     return () => { vivo = false; };
   }, [soporteActivo]);
 
+  const buzonHabilitado = configBase.buzonActivo !== false;
   const [modoOrigen, setModoOrigen] = useState<'oc' | 'buzon' | 'manual'>(() => {
-    if (s.buzonId) return 'buzon';
+    if (s.buzonId && buzonHabilitado) return 'buzon';
     if (s.facturaYaRegistrada || s.docKind === 'compra_directa' || s.docKind === 'servicio_directo' || s.docKind === 'manual') return 'manual';
-    if (empresaFicha) return 'buzon';
+    if (empresaFicha) return buzonHabilitado ? 'buzon' : 'manual';
     if (s.docKind === 'oc' || s.docId) return 'oc';
     return 'oc';
   });
 
-  // Empresas receptoras secundarias solo reciben por Buzón Móvil (ajenas al flujo de compras de MITS)
+  // Empresas receptoras secundarias son ajenas al flujo de compras de MITS; si el buzón está apagado en Parámetros, nunca ofrecer/usar 'buzon'.
   useEffect(() => {
     if (empresaFicha && modoOrigen === 'oc') {
-      setModoOrigen('buzon');
+      setModoOrigen(buzonHabilitado ? 'buzon' : 'manual');
+    } else if (!buzonHabilitado && modoOrigen === 'buzon') {
+      setModoOrigen(empresaFicha ? 'manual' : 'oc');
     }
-  }, [empresaFicha, modoOrigen]);
+  }, [empresaFicha, modoOrigen, buzonHabilitado]);
   const [fallbackCola, setFallbackCola] = useState<ItemColaPorHacer[]>([]);
   const [fallbackDirectos, setFallbackDirectos] = useState<Map<string, DatosDirectoExtra>>(new Map());
   const [origenSeleccionadoId, setOrigenSeleccionadoId] = useState<string>(s.docKind === 'oc' && s.docId ? s.docId : '');
@@ -484,7 +487,7 @@ export function RegistrarFacturaRetencion({ semilla: s = {}, actor, actorName, o
         listRetencionesHechas().catch(() => [] as RetencionItem[]),
         listRetenciones({ direccion: 'practicada', empresaId: empresaId ?? undefined }).catch(() => []),
         esGtRegistro ? facturasPorRegistrar().catch(() => [] as FacturaDeOrigen[]) : Promise.resolve([] as FacturaDeOrigen[]),
-        listFacturasBuzon().catch(() => [] as FacturaExternaBuzon[]),
+        buzonHabilitado ? listFacturasBuzon().catch(() => [] as FacturaExternaBuzon[]) : Promise.resolve([] as FacturaExternaBuzon[]),
       ])
         .then(async ([pend, hech, libro, fc, fb]) => {
           if (!activo) return;
@@ -1875,7 +1878,7 @@ export function RegistrarFacturaRetencion({ semilla: s = {}, actor, actorName, o
             </span>
           </div>
           <span style={{ fontSize: '.75rem', color: 'var(--primary, #d97706)', background: 'rgba(217, 119, 6, 0.12)', border: '1px solid rgba(217, 119, 6, 0.25)', padding: '2px 8px', borderRadius: '4px', fontWeight: 600 }}>
-            📱 Recepción vía Buzón Móvil (ajeno al flujo de compras)
+            {buzonHabilitado ? '📱 Recepción vía Buzón Móvil (ajeno al flujo de compras)' : '🏷️ Registro manual (ajeno al flujo de compras)'}
           </span>
         </div>
       ) : (
@@ -1897,7 +1900,7 @@ export function RegistrarFacturaRetencion({ semilla: s = {}, actor, actorName, o
             <span>Empresa agente de retención: <strong>{config.razonSocial || 'MINERIA INTERNACIONAL TS, C.A.'}</strong> <code style={{ fontSize: '.78rem', padding: '1px 5px' }}>{config.rif || 'J-50209170-0'}</code></span>
           </div>
           <span style={{ fontSize: '.75rem', color: 'var(--text-muted)' }}>
-            🛒 Ciclo Compras / OCs + 📱 Buzón Móvil
+            {buzonHabilitado ? '🛒 Ciclo Compras / OCs + 📱 Buzón Móvil' : '🛒 Ciclo Compras / OCs'}
           </span>
         </div>
       )}
@@ -1940,13 +1943,15 @@ export function RegistrarFacturaRetencion({ semilla: s = {}, actor, actorName, o
                   📄 Compras, Servicios y OC {comprasYServicios.length > 0 && `(${comprasYServicios.length})`}
                 </button>
               )}
-              <button
-                type="button"
-                className={`btn btn-sm ${modoOrigen === 'buzon' ? 'btn-primary' : 'btn-ghost'}`}
-                onClick={() => { marcarSucio(); setModoOrigen('buzon'); }}
-              >
-                📱 Buzón Móvil {buzonPendientes.length > 0 && `(${buzonPendientes.length})`}
-              </button>
+              {buzonHabilitado && (
+                <button
+                  type="button"
+                  className={`btn btn-sm ${modoOrigen === 'buzon' ? 'btn-primary' : 'btn-ghost'}`}
+                  onClick={() => { marcarSucio(); setModoOrigen('buzon'); }}
+                >
+                  📱 Buzón Móvil {buzonPendientes.length > 0 && `(${buzonPendientes.length})`}
+                </button>
+              )}
               <button
                 type="button"
                 className={`btn btn-sm ${modoOrigen === 'manual' ? 'btn-primary' : 'btn-ghost'}`}

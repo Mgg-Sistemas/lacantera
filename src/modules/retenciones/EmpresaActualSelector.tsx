@@ -21,6 +21,7 @@ export interface EmpresaActualSelectorProps {
   onChange: (id: string) => void;
   conteos?: Record<string, number>;
   esEspecial?: boolean;
+  buzonActivo?: boolean;
 }
 
 const DEFAULT_EMPRESA_MITS: EmpresaReceptora = {
@@ -45,6 +46,7 @@ export function EmpresaActualSelector({
   onChange,
   conteos,
   esEspecial,
+  buzonActivo = true,
 }: EmpresaActualSelectorProps) {
   const activas = empresas.filter((e) => e.activo);
   const listaBase = activas.length ? activas : empresas;
@@ -219,7 +221,9 @@ export function EmpresaActualSelector({
                 {empresaActiva.municipio && <span>· Municipio {empresaActiva.municipio}</span>}
                 <span style={{ color: 'var(--border)' }}>|</span>
                 <span style={{ color: esGtActiva ? 'var(--text-normal)' : 'var(--primary, #d97706)', fontWeight: 600 }}>
-                  {esGtActiva ? '🛒 Compras / OCs + 📱 Buzón Móvil' : '📱 Solo Buzón Móvil (Recepción Externa)'}
+                  {esGtActiva
+                    ? (buzonActivo ? '🛒 Compras / OCs + 📱 Buzón Móvil' : '🛒 Compras / OCs')
+                    : (buzonActivo ? '📱 Solo Buzón Móvil (Recepción Externa)' : '🏢 Empresa receptora (Buzón desactivado)')}
                 </span>
               </div>
             </div>

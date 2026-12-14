@@ -211,7 +211,8 @@ export function RetencionesPage() {
       prevUltimaBuzonAlertaRef.current = ultima;
     } catch { /* el badge es best-effort: sin lectura, queda como estaba */ }
   }, []);
-  useEffect(() => { if (conBuzon) void refrescarBuzonNuevas(false); }, [conBuzon, refrescarBuzonNuevas]);
+  useEffect(() => { if (buzonVisible) void refrescarBuzonNuevas(false); }, [buzonVisible, refrescarBuzonNuevas]);
+  useEffect(() => { if (!buzonVisible && vista === 'buzon') setVistaState('agrupada'); }, [buzonVisible, vista]);
   // Al abrir el buzón (teléfono o vista PC) se marca lo visto y el badge se limpia.
   const marcarBuzonVisto = useCallback(() => {
     if (buzonUltimaRef.current) { buzonVistoRef.current = buzonUltimaRef.current; guardarBuzonVisto(buzonUltimaRef.current); }
@@ -322,7 +323,7 @@ export function RetencionesPage() {
       listRetencionesHechas().catch(() => [] as RetencionItem[]),
       listRetenciones({ direccion: 'practicada' }).catch(() => []),
       facturasPorRegistrar().catch(() => [] as FacturaDeOrigen[]),
-      listFacturasBuzon().catch(() => [] as FacturaBuzon[]),
+      cfg.buzonActivo !== false ? listFacturasBuzon().catch(() => [] as FacturaBuzon[]) : Promise.resolve([] as FacturaBuzon[]),
       cargarSoportesFisicos().catch(() => ({} as SoportesFisicosMap)),
       supabase.from('retencion_reintegros').select('id, datos, movimiento_id').is('cancelado_en', null),
     ]);
@@ -440,13 +441,13 @@ export function RetencionesPage() {
   // Realtime multiusuario: lo que registra otro (o paga Tesorería o cambia en Régimen/Parámetros) se refleja al instante.
   // C-g: se suma `retencion_facturas_externas` (solo con el buzón en la base) para que una
   // factura cargada desde el teléfono refresque el contador de nuevas aunque la vista esté cerrada.
-  useRealtime(['compras_ordenes', 'retenciones', 'retencion_decisiones', 'retencion_agente_condiciones', 'parametros', 'retencion_impuestos',
+  useRealtime(['compras_ordenes', 'retenciones', 'retencion_decisiones', 'retencion_agente_condiciones', 'parametros', 'config', 'retencion_impuestos',
     'adjuntos_directos', 'retencion_documento_origenes', 'retencion_reintegros',
-    ...(conBuzon ? ['retencion_facturas_externas'] : [])], () => {
+    ...(buzonVisible ? ['retencion_facturas_externas'] : [])], () => {
     cargarImpuestosActivos();
     void reload();
     cargarPractica();
-    if (conBuzon) void refrescarBuzonNuevas(true);
+    if (buzonVisible) void refrescarBuzonNuevas(true);
   });
 
   // Cola unificada «Por hacer»: facturas con archivo adjunto listas para retener, por empresa.
@@ -454,7 +455,7 @@ export function RetencionesPage() {
     () => construirColaPorHacer({
       empresaId,
       esGt,
-      facturasBuzon,
+      facturasBuzon: buzonVisible ? facturasBuzon : [],
       facturasCompras,
       pendientesOrdenes: pendientes,
       todasOrdenes,
@@ -657,6 +658,7 @@ export function RetencionesPage() {
           onChange={setEmpresaId}
           conteos={conteosPorEmpresa}
           esEspecial={esGt ? (configFiscal.esContribuyenteEspecial === true) : Boolean(empresaActual?.esContribuyenteEspecial)}
+          buzonActivo={buzonVisible}
         />
         <div className="lfv8-cabeza-acciones">
           <button className="btn btn-ghost" onClick={() => setParametros(true)}>⚙ Parámetros</button>
@@ -684,9 +686,11 @@ export function RetencionesPage() {
             <button className={vista === 'reintegros' ? 'active' : ''} onClick={() => setVista('reintegros')}>
               Reintegros{reintegrosPendientesCount ? ` (${reintegrosPendientesCount})` : ''}
             </button>
-            <button className={vista === 'buzon' ? 'active' : ''} onClick={() => { setVista('buzon'); marcarBuzonVisto(); }}>
-              📥 Buzón Móvil{buzonNuevas > 0 ? ` (${buzonNuevas})` : ''}
-            </button>
+            {buzonVisible && (
+              <button className={vista === 'buzon' ? 'active' : ''} onClick={() => { setVista('buzon'); marcarBuzonVisto(); }}>
+                📥 Buzón Móvil{buzonNuevas > 0 ? ` (${buzonNuevas})` : ''}
+              </button>
+            )}
             <button className={vista === 'periodos' ? 'active' : ''} onClick={() => setVista('periodos')}>
               Períodos
             </button>
@@ -750,7 +754,7 @@ export function RetencionesPage() {
       {vista === 'auditoria' && <AuditoriaRetenciones />}
 
       {/* ── Buzón Móvil y Multi-Empresa (facturas externas y soportes) ── */}
-      {vista === 'buzon' && <BuzonFacturasExternasView onRegistrar={abrirDesdeBuzon} />}
+      {vista === 'buzon' && buzonVisible && <BuzonFacturasExternasView onRegistrar={abrirDesdeBuzon} />}
 
       {/* ── Reintegros pendientes de proveedores (post-pago diferidos) ── */}
       {vista === 'reintegros' && (
@@ -777,6 +781,7 @@ export function RetencionesPage() {
           empresaNombre={empresaActual?.nombre}
           loading={loading}
           canWrite={canWrite}
+          buzonActivo={buzonVisible}
           usuariosDirectorio={usuariosDirectorio}
           onCambiarSoporteFisico={cambiarSoporteFisico}
           onRegistrarBuzon={abrirDesdeBuzon}

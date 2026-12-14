@@ -30,6 +30,7 @@ export interface ColaPorHacerViewProps {
   empresaNombre?: string;
   loading: boolean;
   canWrite: boolean;
+  buzonActivo?: boolean;
   usuariosDirectorio?: { id?: string; email: string; nombre?: string }[];
   onCambiarSoporteFisico?: (
     item: ItemColaPorHacer,
@@ -51,6 +52,7 @@ export function ColaPorHacerView({
   empresaNombre,
   loading,
   canWrite,
+  buzonActivo = true,
   onCambiarSoporteFisico,
   onRegistrarBuzon,
   onRegistrarArchivo,
@@ -78,6 +80,7 @@ export function ColaPorHacerView({
       if (fImp) {
         if (!it.impuestosPendientes.includes(fImp as ImpuestoPendiente)) return false;
       }
+      if (!buzonActivo && it.origen === 'buzon') return false;
       if (fOrigen) {
         if (fOrigen === 'buzon' && it.origen !== 'buzon') return false;
         if (fOrigen === 'compras' && it.origen === 'buzon') return false;
@@ -90,7 +93,7 @@ export function ColaPorHacerView({
       }
       return true;
     });
-  }, [items, q, fImp, fOrigen, fFisico]);
+  }, [items, q, fImp, fOrigen, fFisico, buzonActivo]);
 
   const ordenadas = useMemo(() => {
     const xs = [...filtradas];
@@ -167,7 +170,7 @@ export function ColaPorHacerView({
               onChange={(e) => { setFOrigen(e.target.value as '' | 'buzon' | 'compras'); setPag(1); }}
             >
               <option value="">Todas</option>
-              <option value="buzon">📱 Buzón Móvil</option>
+              {buzonActivo && <option value="buzon">📱 Buzón Móvil</option>}
               <option value="compras">🛒 Compras</option>
             </select>
           </label>
