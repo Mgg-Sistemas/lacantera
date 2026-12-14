@@ -5,7 +5,7 @@ import type { FilaHistorialCruda } from './delivery.repository';
 import {
   ALMACEN_RETIRO, MOTIVO_RECIBIDA_ALMACEN, UBICACION_VIEJA_MS, destinoDe, esRetiroAlmacen,
   mensajeAceptado, mensajeCancelado, mensajeEnRuta, mensajeEntregado, minutosEntre,
-  resumenPorDelivery, type EstadoDelivery, type OrigenDelivery, type PedidoDelivery,
+  resumenPorDelivery, type EstadoDelivery, type FotoDelivery, type OrigenDelivery, type PedidoDelivery,
 } from './delivery';
 
 export type RangoDelivery = 'hoy' | 'semana' | 'mes';
@@ -79,6 +79,8 @@ export function escaparHtml(s: string | null | undefined): string {
 }
 
 export interface FilaHistorialDelivery {
+  repartidor_id?: string | null;
+  evidencias?: { recibo: FotoDelivery[]; factura: FotoDelivery[]; entrega: FotoDelivery[] };
   id: string;
   orden_id: number;
   origen: OrigenDelivery;
@@ -97,6 +99,7 @@ export interface FilaHistorialDelivery {
   total: number;
   moneda: string;
   minutos: number | null;
+  productos?: string;
 }
 
 export function armarFilasHistorial(rows: FilaHistorialCruda[], proveedores: Map<number, string>): FilaHistorialDelivery[] {
@@ -105,6 +108,13 @@ export function armarFilasHistorial(rows: FilaHistorialCruda[], proveedores: Map
     const retiro = r.origen === 'almacen';
     const recibidaPorAlmacen = !retiro && (r.estado === 'aceptado' || r.estado === 'en_ruta') && !!o?.recibida_en;
     const estado = (recibidaPorAlmacen ? 'cancelado' : r.estado) as EstadoDelivery;
+    const recibo = Array.isArray(r.fotos_recibo) ? (r.fotos_recibo as FotoDelivery[]) : [];
+    const factura = Array.isArray(r.fotos_factura) ? (r.fotos_factura as FotoDelivery[]) : [];
+    const entrega = Array.isArray(r.fotos_entrega) ? (r.fotos_entrega as FotoDelivery[]) : [];
+    const productos = (o?.items ?? [])
+      .map((x) => (x?.nombre ?? '').trim())
+      .filter(Boolean)
+      .join(', ');
     return {
       id: r.id,
       orden_id: r.orden_id,
@@ -113,6 +123,8 @@ export function armarFilasHistorial(rows: FilaHistorialCruda[], proveedores: Map
       oc: o ? (retiro ? o.codigo : (o.oc_codigo || o.codigo)) : '—',
       proveedor: retiro ? ALMACEN_RETIRO : ((o?.proveedor_id != null && proveedores.get(o.proveedor_id)) || '—'),
       repartidor: r.repartidor_nombre || r.repartidor_email || '—',
+      repartidor_id: r.repartidor_id ?? null,
+      evidencias: { recibo, factura, entrega },
       estado,
       en_ruta_en: r.en_ruta_en,
       entregado_en: r.entregado_en,
@@ -120,13 +132,11 @@ export function armarFilasHistorial(rows: FilaHistorialCruda[], proveedores: Map
       motivo_cancel: recibidaPorAlmacen ? MOTIVO_RECIBIDA_ALMACEN : r.motivo_cancel,
       almacen_entrega: r.almacen_entrega,
       nota_entrega: r.nota_entrega ?? null,
-      fotos:
-        (Array.isArray(r.fotos_recibo) ? r.fotos_recibo.length : 0)
-        + (Array.isArray(r.fotos_entrega) ? r.fotos_entrega.length : 0)
-        + (Array.isArray(r.fotos_factura) ? r.fotos_factura.length : 0),
+      fotos: recibo.length + entrega.length + factura.length,
       total: retiro ? 0 : (Number(o?.total) || 0),
       moneda: o?.moneda || 'USD',
       minutos: estado === 'entregado' ? minutosEntre(r.aceptado_en, r.entregado_en) : null,
+      ...(productos ? { productos } : {}),
     };
   });
 }

@@ -36,7 +36,10 @@ export interface EventoDelivery {
 }
 
 export interface PedidoDelivery {
+  evidencia_registrada_en?: string | null;
   orden_id: number;
+  tipo?: 'oc' | 'retiro_almacen';
+  flota?: CanalDelivery;
   oc_codigo: string | null;
   codigo: string;
   total: number;
@@ -82,6 +85,14 @@ export interface PedidoDelivery {
   solicitante_nombre?: string | null;
   solicitante_telefono?: string | null;
   revisada_en?: string | null;
+  vehiculo_id?: string | null;
+  vehiculo_etiqueta?: string | null;
+  vehiculo_placa?: string | null;
+  vehiculo_icono?: string | null;
+  vehiculo_color?: string | null;
+  tipo_vehiculo_nombre?: string | null;
+  tipo_requerido_id?: string | null;
+  tipo_requerido_nombre?: string | null;
 }
 
 export interface UbicacionDelivery {

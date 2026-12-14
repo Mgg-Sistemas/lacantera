@@ -1,8 +1,9 @@
 /* ============================================================
    La Cantera · Delivery · Hook GPS del dispositivo
    ============================================================ */
-import { useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { distanciaMetros, errorUbicacion } from './deliveryMovil';
+import { solicitarGps } from './gpsNavegacion';
 
 export interface PosicionGps {
   lat: number;
@@ -16,10 +17,15 @@ export interface PosicionGps {
 const POS_METROS = 10;
 const POS_MS = 15_000;
 
-export function usePosicionGps(activo = true): { pos: PosicionGps | null; error: string | null } {
+export function usePosicionGps(activo = true): {
+  pos: PosicionGps | null;
+  error: string | null;
+  actualizar: () => Promise<PosicionGps>;
+} {
   const [pos, setPos] = useState<PosicionGps | null>(null);
   const [error, setError] = useState<string | null>(null);
   const ultima = useRef<PosicionGps | null>(null);
+  const pendiente = useRef<Promise<PosicionGps> | null>(null);
 
   useEffect(() => {
     if (!activo) return;
@@ -39,7 +45,7 @@ export function usePosicionGps(activo = true): { pos: PosicionGps | null; error:
           precision: g.coords.accuracy ?? null,
           velocidad: g.coords.speed ?? null,
           rumbo: g.coords.heading ?? null,
-          t: Date.now(),
+          t: g.timestamp || Date.now(),
         };
         const u = ultima.current;
         setError(null);
@@ -53,5 +59,25 @@ export function usePosicionGps(activo = true): { pos: PosicionGps | null; error:
     return () => navigator.geolocation.clearWatch(id);
   }, [activo]);
 
-  return { pos, error };
+  const actualizar = useCallback(() => {
+    if (pendiente.current) return pendiente.current;
+    if (!activo || typeof navigator === 'undefined') return Promise.reject(new Error('GPS no disponible.'));
+    pendiente.current = solicitarGps(navigator.geolocation)
+      .then((nueva) => {
+        ultima.current = nueva;
+        setPos(nueva);
+        setError(null);
+        return nueva;
+      })
+      .catch((e) => {
+        setError(e instanceof Error ? e.message : 'No se pudo leer el GPS.');
+        throw e;
+      })
+      .finally(() => {
+        pendiente.current = null;
+      });
+    return pendiente.current;
+  }, [activo]);
+
+  return { pos, error, actualizar };
 }

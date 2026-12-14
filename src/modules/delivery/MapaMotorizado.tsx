@@ -1,15 +1,17 @@
 /* ============================================================
    La Cantera · Delivery · Mapa del Conductor / Repartidor
    Lienzo completo interactivo con OpenStreetMap y Esri Satelital.
-   Modo Navegación activa con vehículo que avanza en la calzada,
-   orientación de rumbo, flujo dinámico de ruta y auto-seguimiento.
    ============================================================ */
 import { useEffect, useRef, useState } from 'react';
 import L from 'leaflet';
 import 'leaflet/dist/leaflet.css';
 import { ALMACEN_RETIRO, CENTRO_MAPA_DEFECTO } from './delivery';
 import { escaparHtml } from './deliveryPanel';
-import { distanciaTxt, type ParadaRuta, type PuntoMapa, type RutaCalculada } from './deliveryRutas';
+import {
+  LUGAR_ALMACEN_GENERAL, distanciaTxt, puntoLugar,
+  type LugarDelivery, type ParadaRuta, type PuntoMapa, type RutaCalculada,
+} from './deliveryRutas';
+import type { AtencionDelivery } from './atenciones';
 import type { PosicionGps } from './usePosicionGps';
 
 export interface DestinoMapa {
@@ -46,30 +48,47 @@ export function MapaMotorizado({
   yo,
   destinos,
   almacenGeneral,
+  lugares = [],
   ruta,
   iconoVehiculo = '🛵',
+  atenciones = [],
+  atencionEnfocar,
+  ubicacionSolicitada,
   onElegir,
 }: {
   yo: PosicionGps | null;
   destinos: DestinoMapa[];
   almacenGeneral: PuntoMapa | null;
+  lugares?: LugarDelivery[];
   ruta: { ruta: RutaCalculada | null; paradas: ParadaRuta[] } | null;
   iconoVehiculo?: string;
+  atenciones?: AtencionDelivery[];
+  atencionEnfocar?: AtencionDelivery | null;
+  ubicacionSolicitada?: PosicionGps | null;
   onElegir?: (clave: string) => void;
 }) {
   const contenedor = useRef<HTMLDivElement | null>(null);
   const mapa = useRef<L.Map | null>(null);
   const capaDestinos = useRef<L.LayerGroup | null>(null);
+  const capaLugares = useRef<L.LayerGroup | null>(null);
+  const capaYo = useRef<L.LayerGroup | null>(null);
+  const capaAtenciones = useRef<L.LayerGroup | null>(null);
   const capaRuta = useRef<L.LayerGroup | null>(null);
   const capaBaliza = useRef<L.LayerGroup | null>(null);
   const yoMarker = useRef<L.Marker | null>(null);
   const yoCirculo = useRef<L.Circle | null>(null);
   const centrado = useRef(false);
   const [autoSeguir, setAutoSeguir] = useState(true);
+
+  useEffect(() => {
+    if (!ubicacionSolicitada || !mapa.current) return;
+    setAutoSeguir(true);
+    mapa.current.setView([ubicacionSolicitada.lat, ubicacionSolicitada.lng], Math.max(16, mapa.current.getZoom()), { animate: true });
+  }, [ubicacionSolicitada]);
+
   const elegir = useRef(onElegir);
   useEffect(() => { elegir.current = onElegir; }, [onElegir]);
 
-  // Inicializar mapa Leaflet con capas oficiales (Calles OSM y Esri Satelital)
   useEffect(() => {
     if (!contenedor.current || mapa.current) return;
     const centroInicial: [number, number] = almacenGeneral
@@ -79,7 +98,7 @@ export function MapaMotorizado({
       center: centroInicial,
       zoom: 13,
       zoomControl: false,
-      attributionControl: false,
+      attributionControl: true,
     });
 
     const calles = L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', {
@@ -91,33 +110,48 @@ export function MapaMotorizado({
       attribution: 'Imágenes &copy; Esri',
     });
     calles.addTo(m);
-    L.control.layers({ Calles: calles, Satelital: satelital }, undefined, { position: 'topright' }).addTo(m);
 
     capaRuta.current = L.layerGroup().addTo(m);
     capaBaliza.current = L.layerGroup().addTo(m);
     capaDestinos.current = L.layerGroup().addTo(m);
-    mapa.current = m;
+    capaLugares.current = L.layerGroup().addTo(m);
+    capaYo.current = L.layerGroup().addTo(m);
+    capaAtenciones.current = L.layerGroup().addTo(m);
 
-    // Pausar auto-seguimiento si el conductor arrastra el mapa manualmente
+    L.control.layers({ Calles: calles, Satelital: satelital }, {
+      Atención: capaAtenciones.current,
+      Proveedores: capaDestinos.current,
+      'Puntos de interés': capaLugares.current,
+      'Mi vehículo': capaYo.current,
+      Ruta: capaRuta.current,
+    }, { position: 'topright' }).addTo(m);
+
+    const resize = new ResizeObserver(() => m.invalidateSize());
+    resize.observe(contenedor.current);
+    mapa.current = m;
     m.on('dragstart', () => setAutoSeguir(false));
 
     const t = setTimeout(() => m.invalidateSize(), 200);
     return () => {
+      resize.disconnect();
       clearTimeout(t);
       m.remove();
       mapa.current = null;
       capaDestinos.current = null;
+      capaLugares.current = null;
+      capaYo.current = null;
+      capaAtenciones.current = null;
       capaRuta.current = null;
       capaBaliza.current = null;
       yoMarker.current = null;
       yoCirculo.current = null;
     };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
-  // Posición del conductor en vivo y modo navegación activa
   useEffect(() => {
     const m = mapa.current;
-    if (!m || !yo) return;
+    if (!m || !yo || !capaYo.current) return;
     const ll = L.latLng(yo.lat, yo.lng);
     const radio = Math.min(Math.max(yo.precision ?? 0, 8), 600);
 
@@ -129,12 +163,12 @@ export function MapaMotorizado({
         fillColor: '#38bdf8',
         fillOpacity: 0.14,
         interactive: false,
-      }).addTo(m);
+      }).addTo(capaYo.current);
 
       yoMarker.current = L.marker(ll, {
         icon: iconoConductor(iconoVehiculo, yo.rumbo),
         zIndexOffset: 1200,
-      }).addTo(m);
+      }).addTo(capaYo.current);
     } else {
       yoMarker.current.setLatLng(ll);
       yoMarker.current.setIcon(iconoConductor(iconoVehiculo, yo.rumbo));
@@ -153,7 +187,6 @@ export function MapaMotorizado({
     }
   }, [yo, autoSeguir, iconoVehiculo]);
 
-  // Proveedores por tomar y Almacén General
   const claveDestinos = destinos.map((d) => `${d.clave}:${d.punto.lat},${d.punto.lng}:${d.cercano ? 1 : 0}:${Math.round((d.metros ?? -1) / 50)}`).join('|')
     + `|alm:${almacenGeneral ? `${almacenGeneral.lat},${almacenGeneral.lng}` : '-'}`;
   const destinosRef = useRef(destinos);
@@ -161,8 +194,10 @@ export function MapaMotorizado({
 
   useEffect(() => {
     const g = capaDestinos.current;
-    if (!g) return;
+    const gl = capaLugares.current;
+    if (!g || !gl) return;
     g.clearLayers();
+    gl.clearLayers();
 
     for (const d of destinosRef.current) {
       const dist = d.metros != null ? ` · ${distanciaTxt(d.metros)}` : '';
@@ -183,11 +218,20 @@ export function MapaMotorizado({
       L.marker([almacenGeneral.lat, almacenGeneral.lng], {
         icon: chipDestino(txtAlm, 'rgba(109, 40, 217, 0.92)', '#8b5cf6'),
         zIndexOffset: 700,
-      }).addTo(g);
+      }).addTo(gl);
     }
-  }, [claveDestinos, almacenGeneral]);
 
-  // Trazado de ruta óptima con animación de avance hacia el destino
+    for (const lugar of lugares) {
+      if (lugar.clave === LUGAR_ALMACEN_GENERAL) continue;
+      const pt = puntoLugar(lugares, lugar.clave);
+      if (pt) {
+        L.marker([pt.lat, pt.lng], {
+          icon: chipDestino(`📍 ${escaparHtml(lugar.nombre)}`, '#334155', '#94a3b8'),
+        }).addTo(gl);
+      }
+    }
+  }, [claveDestinos, almacenGeneral, lugares]);
+
   useEffect(() => {
     const g = capaRuta.current;
     const gb = capaBaliza.current;
@@ -237,6 +281,25 @@ export function MapaMotorizado({
       m.fitBounds(linea.getBounds(), { padding: [60, 60], maxZoom: 16 });
     }
   }, [ruta, autoSeguir]);
+
+  useEffect(() => {
+    const g = capaAtenciones.current;
+    if (!g) return;
+    g.clearLayers();
+    for (const a of atenciones) {
+      L.marker([a.punto.lat, a.punto.lng], {
+        icon: chipDestino('<span class="dlv-atencion-pulso">⚠ ATENCIÓN</span>', '#92400e', '#fbbf24'),
+        zIndexOffset: 2200,
+      }).bindPopup(`<div style="color:#1f2937"><b>⚠ ${escaparHtml(a.autor)}</b><p>${escaparHtml(a.nota)}</p></div>`).addTo(g);
+    }
+  }, [atenciones]);
+
+  useEffect(() => {
+    if (!atencionEnfocar || !mapa.current || !capaAtenciones.current) return;
+    setAutoSeguir(false);
+    capaAtenciones.current.addTo(mapa.current);
+    mapa.current.setView([atencionEnfocar.punto.lat, atencionEnfocar.punto.lng], 17);
+  }, [atencionEnfocar]);
 
   const centrarEnMi = () => {
     setAutoSeguir(true);

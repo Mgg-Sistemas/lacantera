@@ -13,6 +13,7 @@ import {
   type PedidoDelivery, type RechazoDelivery, type TipoFotoDelivery, type UbicacionDelivery,
 } from './delivery';
 import { puntoValido, type LugarDelivery, type PuntoMapa, type UbicacionesProveedores } from './deliveryRutas';
+import { listVehiculosDePedidos } from './vehiculos.repository';
 
 const BUCKET = 'delivery-fotos';
 const CONFIG_KEY_DELIVERY = 'compras.delivery';
@@ -100,12 +101,68 @@ export async function listAlmacenesEntrega(): Promise<AlmacenEntrega[]> {
 export async function listPedidosDelivery(incluirCerrados = false, canal: CanalDelivery = 'delivery'): Promise<PedidoDelivery[]> {
   const { data, error } = await supabase.rpc('delivery_listado_canal', { p_incluir_cerrados: incluirCerrados, p_canal: canal });
   if (error) throw err(error, 'No se pudieron leer los pedidos.');
-  return ((data ?? []) as Record<string, unknown>[]).map(normalizar);
+  const pedidos = ((data ?? []) as Record<string, unknown>[]).map(normalizar);
+
+  const conPedido = Array.from(new Set(pedidos.map((p) => p.pedido_id).filter((x): x is string => !!x)));
+  if (conPedido.length) {
+    try {
+      const { data: protecciones, error: protErr } = await supabase
+        .from('delivery_pedidos')
+        .select('id, evidencia_registrada_en')
+        .in('id', conPedido);
+      if (!protErr && protecciones) {
+        for (const p of pedidos) {
+          p.evidencia_registrada_en = protecciones.find((x) => x.id === p.pedido_id)?.evidencia_registrada_en ?? null;
+        }
+      }
+    } catch { /* migración de evidencia aún no aplicada */ }
+
+    try {
+      const vehiculos = await listVehiculosDePedidos(conPedido);
+      for (const p of pedidos) {
+        const v = p.pedido_id ? vehiculos.get(p.pedido_id) : null;
+        if (!v) continue;
+        p.vehiculo_id = v.vehiculo_id;
+        p.vehiculo_etiqueta = v.vehiculo_etiqueta;
+        p.vehiculo_placa = v.vehiculo_placa;
+        p.vehiculo_icono = v.vehiculo_icono;
+        p.vehiculo_color = v.vehiculo_color;
+        p.tipo_vehiculo_nombre = v.tipo_vehiculo_nombre;
+        p.tipo_requerido_id = v.tipo_requerido_id;
+        p.tipo_requerido_nombre = v.tipo_requerido_nombre;
+      }
+    } catch { /* catálogo de vehículos aún no aplicado */ }
+  }
+
+  return pedidos;
 }
 
 export async function tomarPedido(ordenId: number, origen: OrigenDelivery = 'compra'): Promise<void> {
   const { error } = await supabase.rpc('delivery_tomar_origen', { p_orden_id: ordenId, p_origen: origen });
   if (error) throw err(error, 'No se pudo aceptar el pedido.');
+}
+
+export async function tomarRecorrido(pedidos: PedidoDelivery[]): Promise<void> {
+  const payload = pedidos.map((p) => ({
+    orden_id: p.orden_id,
+    pedido_id: p.pedido_id,
+    origen: p.origen === 'almacen' ? 'almacen' : 'compra',
+    tipo: p.origen === 'almacen' ? 'retiro_almacen' : 'oc',
+  }));
+  const { error } = await supabase.rpc('delivery_tomar_recorrido', { p_pedidos: payload });
+  if (!error) return;
+  if (error.code === 'PGRST202' || error.code === '42883' || /delivery_tomar_recorrido/i.test(error.message ?? '')) {
+    for (const p of pedidos.filter((x) => !x.pedido_id || x.estado === 'por_tomar' || x.estado === 'cancelado')) {
+      await tomarPedido(p.orden_id, p.origen ?? 'compra');
+    }
+    return;
+  }
+  throw err(error, 'No se pudo confirmar el recorrido.');
+}
+
+export async function liberarPedidoAdmin(pedidoId: string, motivo: string): Promise<void> {
+  const { error } = await supabase.rpc('delivery_liberar_admin', { p_pedido_id: pedidoId, p_motivo: motivo });
+  if (error) throw err(error, 'No se pudo liberar el pedido.');
 }
 
 export async function rechazarPedido(ordenId: number, origen: OrigenDelivery, motivo: string): Promise<void> {
@@ -342,6 +399,7 @@ export async function listRastroDelivery(pedidoIds: (string | null | undefined)[
 }
 
 export interface FilaHistorialCruda {
+  repartidor_id?: string | null;
   id: string;
   orden_id: number;
   estado: string;
@@ -368,6 +426,7 @@ export interface FilaHistorialCruda {
     solicitante_nombre?: string | null;
     recibida_en?: string | null;
     modalidad_entrega?: string | null;
+    items?: Array<{ nombre?: string }> | null;
   } | null;
 }
 
@@ -378,8 +437,22 @@ export async function listHistorialDelivery(desde: string, hasta: string, canal:
     p_canal: canal,
   });
   if (error) throw err(error, 'No se pudo leer el histórico.');
-  return ((data ?? []) as unknown as FilaHistorialCruda[])
+  const rows = ((data ?? []) as unknown as FilaHistorialCruda[])
     .filter((f) => (f.origen === 'almacen' ? canal === 'delivery' : esDelCanal(f.orden?.modalidad_entrega, canal)));
+
+  const ids = Array.from(new Set(rows.map((r) => r.id).filter(Boolean)));
+  if (ids.length) {
+    try {
+      const { data: reps } = await supabase.from('delivery_pedidos').select('id, repartidor_id').in('id', ids);
+      if (reps) {
+        const mapa = new Map((reps as Array<{ id: string; repartidor_id: string | null }>).map((x) => [x.id, x.repartidor_id]));
+        for (const r of rows) {
+          if (mapa.has(r.id)) r.repartidor_id = mapa.get(r.id) ?? null;
+        }
+      }
+    } catch { /* sin enriquecimiento de id */ }
+  }
+  return rows;
 }
 
 export interface ArchivoComprobanteDelivery {

@@ -27,23 +27,26 @@ import {
 } from './delivery';
 import {
   cancelarPedido, listHistorialDelivery, listPedidosDelivery, listProveedoresMapa,
-  listRechazosDelivery, listUbicaciones, urlFotoDelivery, type FilaHistorialCruda,
+  listRechazosDelivery, listUbicaciones, urlFotoDelivery, useDeliveryConectado, type FilaHistorialCruda,
 } from './delivery.repository';
 import {
   RANGOS_DELIVERY, armarFilasHistorial, conteoPorEstado, duracionTxt, mensajeDelPedido,
-  minutosTxt, minutosPromedio, rangoDelivery, rangoDeliveryActivo, repartidoresDe,
-  resumenHistorial, sePuedeCancelar, totalesResumen, type FilaHistorialDelivery,
+  minutosTxt, minutosPromedio, rangoDelivery, rangoDeliveryActivo,
+  sePuedeCancelar, type FilaHistorialDelivery,
 } from './deliveryPanel';
-import {
-  ESTADOS_FILTRO, ORIGENES_FILTRO, filtrarHistorial, textoReporteGeneral, textoReportePedido,
-  type FiltroEstadoDelivery, type FiltroOrigenDelivery,
-} from './deliveryReporte';
+import { textoReportePedido } from './deliveryReporte';
 import { DeliveryMapa } from './DeliveryMapa';
-import { pdfFotosDelivery, pdfHistorialDelivery, pdfPedidoDelivery, pdfPorDelivery } from './deliveryPdf';
+import { pdfFotosDelivery, pdfPedidoDelivery } from './deliveryPdf';
 import { WhatsappDeliveryModal } from './WhatsappDeliveryModal';
 import { ComprobantePagoCuerpo } from './ComprobantePagoDelivery';
 import { EditarFotosDeliveryModal, puedeEditarFotosDelivery } from './EditarFotosDelivery';
 import { guardarAliasRepartidor, obtenerDiferenciador } from './deliveryIdentificadores';
+import { ChatDeliveryModal, ChatDeliveryPanel, useChatDeliveryNoLeidos } from './ChatDelivery';
+import { etiquetaChatPedido } from './chatDelivery.utils';
+import { CambiarVehiculoModal, VehiculosDrawer } from './VehiculosPanel';
+import { cambiarTipoRequeridoPedido, listTiposVehiculo } from './vehiculos.repository';
+import type { TipoVehiculo } from './vehiculos';
+import { HistoricoTab, PorDeliveryTab, TrazabilidadTab } from './DeliveryAnalystTabs';
 import './deliveryPanel.css';
 
 type Vista = 'tablero' | 'repartidores' | 'trazabilidad' | 'historico' | 'por_delivery';
@@ -86,11 +89,18 @@ export function DeliveryPage({ canal: canalInicial = 'delivery' }: { canal?: Can
   }, [canalInicial]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const cfgCanal = CANALES_DELIVERY[canal];
+  const conectado = useDeliveryConectado();
   const supervisor = isAdmin || puede(cfgCanal.modulo, 'TOTAL') || acciones.puede(`${cfgCanal.modulo}.CONTROL`);
+  const canWrite =
+    isAdmin
+    || puede(cfgCanal.modulo, 'ESCRITURA')
+    || acciones.puede(`${cfgCanal.modulo}.OPERAR`)
+    || acciones.puede(`${cfgCanal.modulo}.CONTROL`);
   const tieneTelefono = isAdmin || acciones.puede(`${cfgCanal.modulo}.TELEFONO`);
   const puedeAmbos = flotas.length > 1;
   const [vista, setVista] = useState<Vista>('tablero');
   const [repartidorEnfocar, setRepartidorEnfocar] = useState<string | null>(null);
+  const [vehiculosPanel, setVehiculosPanel] = useState(false);
 
   const hoy = useMemo(hoyVenezuela, []);
   const [verCerrados, setVerCerrados] = useState(false);
@@ -104,6 +114,7 @@ export function DeliveryPage({ canal: canalInicial = 'delivery' }: { canal?: Can
   const [hasta, setHasta] = useState(hoy);
   const [historial, setHistorial] = useState<FilaHistorialDelivery[]>([]);
   const [cargandoHist, setCargandoHist] = useState(false);
+  const [errorHist, setErrorHist] = useState<string | null>(null);
   const [proveedores, setProveedores] = useState<Map<number, string>>(() => new Map());
 
   useEffect(() => {
@@ -129,19 +140,24 @@ export function DeliveryPage({ canal: canalInicial = 'delivery' }: { canal?: Can
 
   const enHistorico = vista === 'historico' || vista === 'por_delivery' || vista === 'trazabilidad';
   const recargarHistorial = useCallback(async () => {
-    if (!desde || !hasta || desde > hasta) return;
+    if (!desde || !hasta || desde > hasta) {
+      setHistorial([]);
+      setErrorHist('Selecciona un período válido: la fecha inicial debe ser anterior o igual a la final.');
+      return;
+    }
     setCargandoHist(true);
+    setErrorHist(null);
     try {
       setHistorial(filasConNombres(await listHistorialDelivery(desde, hasta, canal), proveedores));
     } catch (e) {
-      toast(msgError(e, 'No se pudo leer el histórico.'), 'error');
+      setErrorHist(msgError(e, 'No se pudo leer el histórico.'));
     } finally {
       setCargandoHist(false);
     }
   }, [desde, hasta, proveedores, canal]);
   useEffect(() => { if (enHistorico) void recargarHistorial(); }, [enHistorico, recargarHistorial]);
 
-  useRealtime(['delivery_pedidos', 'delivery_rechazos', 'compras_ordenes', 'solicitudes_pedido'], () => {
+  useRealtime(['delivery_pedidos', 'delivery_rechazos', 'compras_ordenes', 'solicitudes_pedido', 'delivery_vehiculos'], () => {
     void recargarTablero();
     if (enHistorico) void recargarHistorial();
   });
@@ -174,10 +190,29 @@ export function DeliveryPage({ canal: canalInicial = 'delivery' }: { canal?: Can
             </div>
           )}
           {tieneTelefono && <Link to={cfgCanal.rutaTelefono} className="btn btn-ghost btn-sm">📱 Vista de teléfono</Link>}
+          <button
+            type="button"
+            className="btn btn-sm"
+            style={{ background: 'var(--surface-3)', border: '1px solid var(--border-strong)', color: 'var(--text)' }}
+            onClick={() => setVehiculosPanel(true)}
+            title="Abrir catálogo de vehículos, tipos y grupos (panel lateral)"
+          >
+            ⚙️ Vehículos
+          </button>
         </div>
       </div>
 
-      {errorCarga && (
+      {conectado === false && (
+        <div className="aviso info" style={{ marginBottom: '1rem' }}>
+          <span className="aviso-icono">ℹ</span>
+          <div>
+            <strong>Delivery todavía no está conectado a Compras.</strong> Cuando la administración lo active, acá llegarán las órdenes
+            de productos autorizadas para despacho.
+          </div>
+        </div>
+      )}
+
+      {errorCarga && conectado !== false && (
         <div className="aviso warning" style={{ marginBottom: '1rem' }}>
           <span className="aviso-icono">⚠</span><div>{errorCarga}</div>
         </div>
@@ -220,9 +255,18 @@ export function DeliveryPage({ canal: canalInicial = 'delivery' }: { canal?: Can
       {enHistorico && (
         <BarraRango hoy={hoy} desde={desde} hasta={hasta} setDesde={setDesde} setHasta={setHasta} cargando={cargandoHist} />
       )}
-      {vista === 'trazabilidad' && <TrazabilidadTab filas={historial} cargando={cargandoHist} />}
-      {vista === 'historico' && <HistoricoTab filas={historial} desde={desde} hasta={hasta} />}
-      {vista === 'por_delivery' && <PorDeliveryTab filas={historial} desde={desde} hasta={hasta} />}
+      {enHistorico && cargandoHist && <p role="status">Cargando registros del período…</p>}
+      {enHistorico && errorHist && (
+        <div className="aviso warning" role="alert">
+          {errorHist}
+          <button type="button" className="btn btn-ghost btn-sm" onClick={() => void recargarHistorial()}>Reintentar</button>
+        </div>
+      )}
+      {!cargandoHist && !errorHist && vista === 'trazabilidad' && <TrazabilidadTab filas={historial} cargando={cargandoHist} />}
+      {!cargandoHist && !errorHist && vista === 'historico' && <HistoricoTab filas={historial} desde={desde} hasta={hasta} />}
+      {!cargandoHist && !errorHist && vista === 'por_delivery' && <PorDeliveryTab filas={historial} desde={desde} hasta={hasta} />}
+
+      {vehiculosPanel && <VehiculosDrawer canal={canal} canWrite={canWrite} onClose={() => setVehiculosPanel(false)} />}
     </div>
   );
 }
@@ -266,12 +310,67 @@ function TableroTab({
   const [whatsapp, setWhatsapp] = useState<{ titulo: string; texto: string } | null>(null);
   const [cancelar, setCancelar] = useState<PedidoDelivery | null>(null);
   const [comprobante, setComprobante] = useState<PedidoDelivery | null>(null);
+  const [chatDe, setChatDe] = useState<PedidoDelivery | null>(null);
+  const [cambiarVehiculo, setCambiarVehiculo] = useState<PedidoDelivery | null>(null);
   const [generando, setGenerando] = useState<string | null>(null);
+  const [filtroEstado, setFiltroEstado] = useState<'todos' | 'por_tomar' | 'en_ruta' | 'entregado' | 'cancelado'>('todos');
+  const [buscarCola, setBuscarCola] = useState('');
+  const [modoVista, setModoVista] = useState<'centro' | 'tabla'>('centro');
+  const [mapaExpandido, setMapaExpandido] = useState(false);
+  const [selClave, setSelClave] = useState<string | null>(null);
+  const [tiposVehiculo, setTiposVehiculo] = useState<TipoVehiculo[]>([]);
+  const [ahoraIso, setAhoraIso] = useState(() => new Date().toISOString());
+
+  useEffect(() => {
+    const t = window.setInterval(() => setAhoraIso(new Date().toISOString()), 30_000);
+    return () => window.clearInterval(t);
+  }, []);
+
+  useEffect(() => {
+    listTiposVehiculo().then((ts) => setTiposVehiculo(ts.filter((t) => t.activo))).catch(() => setTiposVehiculo([]));
+  }, []);
+
+  const ordenIds = useMemo(() => Array.from(new Set(pedidos.map((p) => p.orden_id))), [pedidos]);
+  const noLeidosChat = useChatDeliveryNoLeidos(ordenIds);
 
   const orden: Record<string, number> = { por_tomar: 0, aceptado: 1, en_ruta: 2, entregado: 3, cancelado: 4 };
   const lista = [...pedidos].sort((a, b) => (orden[a.estado] - orden[b.estado])
     || (Number(b.urgente) - Number(a.urgente))
     || String(a.pagada_en ?? a.revisada_en ?? a.aceptado_en ?? '').localeCompare(String(b.pagada_en ?? b.revisada_en ?? b.aceptado_en ?? '')));
+
+  const listaFiltrada = useMemo(() => {
+    const q = buscarCola.trim().toLowerCase();
+    return lista.filter((p) => {
+      if (filtroEstado === 'por_tomar' && p.estado !== 'por_tomar') return false;
+      if (filtroEstado === 'en_ruta' && p.estado !== 'aceptado' && p.estado !== 'en_ruta') return false;
+      if (filtroEstado === 'entregado' && p.estado !== 'entregado') return false;
+      if (filtroEstado === 'cancelado' && p.estado !== 'cancelado') return false;
+      if (!q) return true;
+      return [
+        ocDe(p), p.codigo, p.proveedor_nombre, p.almacen_destino, p.almacen_entrega,
+        p.repartidor_nombre, p.vehiculo_etiqueta, p.vehiculo_placa,
+      ].some((x) => (x ?? '').toLowerCase().includes(q));
+    });
+  }, [lista, filtroEstado, buscarCola]);
+
+  const pedidoSel = useMemo(() => {
+    if (selClave) {
+      const found = lista.find((p) => `${claveDelivery(p)}-${p.pedido_id ?? 'libre'}` === selClave);
+      if (found) return found;
+    }
+    return listaFiltrada[0] ?? lista[0] ?? null;
+  }, [lista, listaFiltrada, selClave]);
+
+  async function cambiarTipoReq(p: PedidoDelivery, tipoId: string) {
+    if (!p.pedido_id) return;
+    try {
+      await cambiarTipoRequeridoPedido(p.pedido_id, tipoId || null);
+      toast('Tipo de vehículo requerido actualizado.', 'success');
+      onCambio();
+    } catch (e) {
+      toast(msgError(e, 'No se pudo actualizar el tipo requerido.'), 'error');
+    }
+  }
 
   function pdfPedido(p: PedidoDelivery) {
     const k = `${claveDelivery(p)}-${p.pedido_id ?? 'libre'}`;
@@ -281,158 +380,475 @@ function TableroTab({
       .finally(() => setGenerando(null));
   }
 
+  const kpisStrip = (
+    <div className={`dlv-metricas ${modoVista === 'centro' ? 'dlv-metricas-compact' : ''}`}>
+      <div className="dlv-metrica naranja">
+        <div className="ico" aria-hidden="true">💰</div>
+        <div><div className="val">{c.por_tomar}</div><div className="lbl">Por tomar</div>
+          <div className="sub">{[urgentes ? `${urgentes} urgente(s)` : 'Sin pendientes', retirosPorTomar ? `📦 ${retirosPorTomar} retiro(s)` : '', rechazos.length ? `✕ ${rechazos.length} rechazo(s)` : ''].filter(Boolean).join(' · ')}</div></div>
+      </div>
+      <div className="dlv-metrica azul">
+        <div className="ico" aria-hidden="true">🚚</div>
+        <div><div className="val">{c.en_ruta + c.aceptado}</div><div className="lbl">En tránsito</div>
+          <div className="sub">En camino / recogiendo</div></div>
+      </div>
+      <div className="dlv-metrica verde">
+        <div className="ico" aria-hidden="true">✅</div>
+        <div><div className="val">{entregadosHoy}</div><div className="lbl">Entregados hoy</div>
+          <div className="sub">{canceladosHoy ? `${canceladosHoy} cancelado(s)` : 'Sin cancelaciones'}</div></div>
+      </div>
+      <div className="dlv-metrica morado">
+        <div className="ico" aria-hidden="true">⏱</div>
+        <div><div className="val">{promedioHoy != null ? minutosTxt(promedioHoy) : '0 min'}</div><div className="lbl">Tiempo promedio</div>
+          <div className="sub">Meta SLA ≤ 45 min</div></div>
+      </div>
+    </div>
+  );
+
+  const atrasados = useMemo(() => pedidos.filter((p) => {
+    if (p.estado !== 'por_tomar' && p.estado !== 'aceptado' && p.estado !== 'en_ruta') return false;
+    const ref = p.estado === 'por_tomar' ? (p.pagada_en ?? p.revisada_en) : p.aceptado_en;
+    const mins = minutosEntre(ref, ahoraIso);
+    return !!p.urgente && mins != null && mins >= 15;
+  }), [pedidos, ahoraIso]);
+
+  const sinVehiculoActivos = useMemo(
+    () => pedidos.filter((p) => (p.estado === 'aceptado' || p.estado === 'en_ruta') && !p.vehiculo_id).length,
+    [pedidos],
+  );
+
   return (
     <>
-      <div className="dlv-metricas">
-        <div className="dlv-metrica naranja">
-          <div className="ico" aria-hidden="true">💰</div>
-          <div><div className="val">{c.por_tomar}</div><div className="lbl">Por tomar</div>
-            <div className="sub">{[urgentes ? `${urgentes} urgente(s)` : 'Listas para retiro', retirosPorTomar ? `📦 ${retirosPorTomar} en Almacén` : '', rechazos.length ? `✕ ${rechazos.length} no disponible` : ''].filter(Boolean).join(' · ')}</div></div>
-        </div>
-        <div className="dlv-metrica azul">
-          <div className="ico" aria-hidden="true">🚚</div>
-          <div><div className="val">{c.en_ruta + c.aceptado}</div><div className="lbl">En tránsito</div>
-            <div className="sub">Aceptados por un delivery, sin entregar</div></div>
-        </div>
-        <div className="dlv-metrica verde">
-          <div className="ico" aria-hidden="true">✅</div>
-          <div><div className="val">{entregadosHoy}</div><div className="lbl">Entregados hoy</div>
-            <div className="sub">{canceladosHoy ? `${canceladosHoy} cancelado(s) hoy` : 'Sin cancelaciones hoy'}</div></div>
-        </div>
-        <div className="dlv-metrica morado">
-          <div className="ico" aria-hidden="true">⏱</div>
-          <div><div className="val">{minutosTxt(promedioHoy)}</div><div className="lbl">Tiempo promedio</div>
-            <div className="sub">De tomado a entregado, hoy</div></div>
-        </div>
-      </div>
+      {modoVista === 'tabla' && kpisStrip}
 
-      <div className="card dlv-mapa-card">
-        <DeliveryMapa pedidos={pedidos} canal={canal} repartidorEnfocar={repartidorEnfocar} />
-      </div>
+      {modoVista === 'centro' ? (
+        <div className={`dlv-centro-grid ${mapaExpandido ? 'mapa-expandido' : ''}`}>
+          <section className="dlv-cola-panel" aria-label="Cola de pedidos">
+            <div className="dlv-cola-head">
+              <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '.5rem' }}>
+                <strong style={{ fontSize: '.9rem' }}>📦 Cola ({listaFiltrada.length})</strong>
+                <div className="dlv-vista-mini">
+                  <button type="button" className="on" title="Vista Cola + Mapa + Chat">🖥 Cabina</button>
+                  <button type="button" onClick={() => setModoVista('tabla')} title="Cambiar a tabla clásica">📋 Tabla</button>
+                </div>
+              </div>
+              <input
+                className="input"
+                style={{ width: '100%', height: 32, fontSize: '.8rem' }}
+                value={buscarCola}
+                onChange={(e) => setBuscarCola(e.target.value)}
+                placeholder="🔎 Buscar OC, proveedor, conductor, placa…"
+              />
+              <div className="dlv-cola-chips">
+                {([
+                  ['todos', 'Todos', lista.length],
+                  ['por_tomar', 'Por tomar', c.por_tomar],
+                  ['en_ruta', 'En ruta', c.en_ruta + c.aceptado],
+                  ['entregado', 'Entregados', c.entregado],
+                  ['cancelado', 'Cancelados', c.cancelado],
+                ] as const).map(([k, lbl, cnt]) => (
+                  <button
+                    key={k}
+                    type="button"
+                    className={`dlv-cola-chip ${filtroEstado === k ? 'on' : ''}`}
+                    onClick={() => {
+                      setFiltroEstado(k);
+                      if (k === 'entregado' || k === 'cancelado') {
+                        if (!verCerrados) setVerCerrados(true);
+                      } else if (k === 'por_tomar' || k === 'en_ruta') {
+                        if (verCerrados) setVerCerrados(false);
+                      }
+                    }}
+                  >
+                    {lbl} <span>{cnt}</span>
+                  </button>
+                ))}
+              </div>
+            </div>
 
-      <div className="card">
-        <div className="card-title" style={{ display: 'flex', alignItems: 'center', gap: '.6rem', flexWrap: 'wrap' }}>
-          <span>📦 Pedidos</span>
-          <label style={{ marginLeft: 'auto', display: 'inline-flex', alignItems: 'center', gap: '.4rem', fontSize: '.85rem', fontWeight: 400 }}>
-            <input type="checkbox" checked={verCerrados} onChange={(e) => setVerCerrados(e.target.checked)} />
-            Ver también entregados y cancelados
-          </label>
+            <div className="dlv-cola-lista">
+              {cargando ? <p className="muted" style={{ padding: '.5rem' }}>Cargando…</p> : !listaFiltrada.length ? (
+                <p className="muted" style={{ padding: '.5rem' }}>No hay pedidos con este filtro.</p>
+              ) : listaFiltrada.map((p) => {
+                const retiro = esRetiroAlmacen(p);
+                const est = ESTADO_DELIVERY[p.estado];
+                const nFotos = p.fotos_recibo.length + p.fotos_entrega.length + p.fotos_factura.length;
+                const msg = mensajeDelPedido(p);
+                const clave = `${claveDelivery(p)}-${p.pedido_id ?? 'libre'}`;
+                const destino = retiro ? (p.almacen_entrega || destinoRetiro(p)) : p.almacen_destino;
+                const dif = p.repartidor_id ? obtenerDiferenciador(p.repartidor_id, p.repartidor_nombre, canal) : null;
+                const sinLeer = noLeidosChat.get(p.orden_id) ?? 0;
+                const esSel = pedidoSel ? `${claveDelivery(pedidoSel)}-${pedidoSel.pedido_id ?? 'libre'}` === clave : false;
+                const refTiempo = p.estado === 'por_tomar' ? (p.pagada_en ?? p.revisada_en) : p.aceptado_en;
+                const slaMin = (p.estado === 'por_tomar' || p.estado === 'aceptado' || p.estado === 'en_ruta')
+                  ? minutosEntre(refTiempo, ahoraIso)
+                  : null;
+                const slaTono = !p.urgente || slaMin == null ? '' : slaMin >= 30 ? 'danger' : slaMin >= 15 ? 'warning' : '';
+
+                return (
+                  <div
+                    key={clave}
+                    className={`dlv-cola-card ${esSel ? 'sel' : ''} ${p.urgente ? 'urg' : ''}`}
+                    onClick={() => {
+                      setSelClave(clave);
+                      if (p.repartidor_id) setRepartidorEnfocar(p.repartidor_id);
+                    }}
+                  >
+                    <div className="dlv-cola-card-top">
+                      <strong style={{ fontSize: '.86rem', fontFamily: 'var(--font-mono)' }}>{retiro ? p.codigo : ocDe(p)}</strong>
+                      {p.urgente && <span className="badge danger">URGENTE</span>}
+                      {slaMin != null && (
+                        <span className={`dlv-sla ${slaTono}`} title={`Tiempo: ${slaMin} min`}>
+                          ⏱ {duracionTxt(slaMin)}
+                        </span>
+                      )}
+                      <span className={`dlv-pill est-${p.estado}`} style={{ marginLeft: 'auto' }}>
+                        {cerradoPorRecepcion(p) ? '📥' : est?.emoji} {etiquetaEstado(p.estado, p.origen, p.motivo_cancel)}
+                      </span>
+                      {sinLeer > 0 && (
+                        <span className="badge danger" title={`${sinLeer} mensaje(s) sin leer`}>
+                          💬 {sinLeer}
+                        </span>
+                      )}
+                    </div>
+
+                    <div className="dlv-cola-ruta">
+                      <div>
+                        {retiro ? `📦 Retiro en ${ALMACEN_RETIRO}` : `🏭 ${p.proveedor_nombre ?? 'Proveedor'}`}
+                        {destino ? <> → <strong>{destino}</strong></> : null}
+                      </div>
+                      {p.repartidor_nombre && (
+                        <div style={{ display: 'flex', alignItems: 'center', gap: 5, flexWrap: 'wrap', marginTop: 2 }}>
+                          {dif && <span className="dlv-badge-id" style={{ background: dif.color }}>{dif.codigo}</span>}
+                          <strong>{dif?.nombreVisible ?? quien(p.repartidor_nombre)}</strong>
+                          {p.vehiculo_etiqueta && (
+                            <span
+                              className="dlv-veh-chip"
+                              style={{
+                                borderColor: `${p.vehiculo_color ?? '#94a3b8'}88`,
+                                background: `${p.vehiculo_color ?? '#94a3b8'}22`,
+                                color: 'var(--text)',
+                              }}
+                            >
+                              {p.vehiculo_icono || '🚚'} {p.vehiculo_etiqueta}
+                              {p.vehiculo_placa ? ` · ${p.vehiculo_placa}` : ''}
+                            </span>
+                          )}
+                        </div>
+                      )}
+                      {(p.tipo_requerido_nombre || (supervisor && p.pedido_id && tiposVehiculo.length > 0)) && (
+                        <div style={{ display: 'flex', alignItems: 'center', gap: 6, marginTop: 3 }} onClick={(e) => e.stopPropagation()}>
+                          <span className="muted" style={{ fontSize: '.72rem' }}>Req:</span>
+                          {supervisor && p.pedido_id && tiposVehiculo.length > 0 ? (
+                            <select
+                              className="input"
+                              style={{ height: 24, fontSize: '.72rem', padding: '0 6px', maxWidth: 160 }}
+                              value={p.tipo_requerido_id ?? ''}
+                              onChange={(e) => void cambiarTipoReq(p, e.target.value)}
+                              title="Tipo de vehículo requerido (aviso, no bloqueo)"
+                            >
+                              <option value="">Sin especificar</option>
+                              {tiposVehiculo.map((t) => (
+                                <option key={t.id} value={t.id}>{t.icono} {t.nombre}</option>
+                              ))}
+                            </select>
+                          ) : (
+                            <span className="dlv-veh-chip">{p.tipo_requerido_nombre}</span>
+                          )}
+                        </div>
+                      )}
+                    </div>
+
+                    <div className="dlv-cola-acciones" onClick={(e) => e.stopPropagation()}>
+                      {p.pedido_id && (p.estado === 'aceptado' || p.estado === 'en_ruta') && supervisor && (
+                        <button type="button" className="btn btn-ghost btn-sm" style={{ padding: '2px 6px', fontSize: '.72rem' }} onClick={() => setCambiarVehiculo(p)}>
+                          🔁 Vehículo
+                        </button>
+                      )}
+                      {!retiro && (
+                        <button type="button" className="btn btn-ghost btn-sm" style={{ padding: '2px 6px', fontSize: '.72rem' }} onClick={() => setComprobante(p)}>
+                          🧾 Pago
+                        </button>
+                      )}
+                      <button
+                        type="button"
+                        className="btn btn-ghost btn-sm"
+                        style={{ padding: '2px 6px', fontSize: '.72rem' }}
+                        disabled={!nFotos && p.estado !== 'entregado'}
+                        onClick={() => setFotos(p)}
+                      >
+                        📷 {nFotos}
+                      </button>
+                      {msg && (
+                        <button type="button" className="btn btn-ghost btn-sm" style={{ padding: '2px 6px', fontSize: '.72rem' }} onClick={() => setWhatsapp(msg)}>
+                          💬 WA
+                        </button>
+                      )}
+                      <button type="button" className="btn btn-ghost btn-sm" style={{ padding: '2px 6px', fontSize: '.72rem' }} disabled={generando === clave} onClick={() => pdfPedido(p)}>
+                        📄 PDF
+                      </button>
+                      {supervisor && sePuedeCancelar(p) && (
+                        <button type="button" className="btn btn-ghost btn-sm" style={{ padding: '2px 6px', fontSize: '.72rem', color: 'var(--danger)' }} onClick={() => setCancelar(p)}>
+                          ⛔
+                        </button>
+                      )}
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
+          </section>
+
+          <section className="dlv-mapa-col" aria-label="Mapa en vivo">
+            {kpisStrip}
+            <DeliveryMapa
+              pedidoEnfocar={pedidoSel}
+              pedidos={pedidos}
+              canal={canal}
+              repartidorEnfocar={repartidorEnfocar}
+              expandido={mapaExpandido}
+              onToggleExpandir={() => setMapaExpandido((v) => !v)}
+            />
+          </section>
+
+          <aside className="dlv-chat-panel" aria-label="Chat y alertas operativas">
+            {pedidoSel ? (
+              <>
+                <div className="dlv-chat-panel-head">
+                  <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '.5rem' }}>
+                    <strong style={{ fontSize: '.92rem', fontFamily: 'var(--font-mono)' }}>
+                      💬 {esRetiroAlmacen(pedidoSel) ? pedidoSel.codigo : ocDe(pedidoSel)}
+                    </strong>
+                    {pedidoSel.vehiculo_etiqueta && (
+                      <span className="dlv-veh-chip" style={{ borderColor: `${pedidoSel.vehiculo_color ?? '#94a3b8'}88` }}>
+                        {pedidoSel.vehiculo_icono || '🚚'} {pedidoSel.vehiculo_etiqueta}
+                      </span>
+                    )}
+                  </div>
+                  <span className="muted" style={{ fontSize: '.74rem' }}>
+                    {esRetiroAlmacen(pedidoSel) ? `Retiro en ${ALMACEN_RETIRO}` : (pedidoSel.proveedor_nombre ?? 'Proveedor')}
+                    {pedidoSel.almacen_destino ? ` → ${pedidoSel.almacen_destino}` : ''}
+                  </span>
+                </div>
+                <div className="dlv-chat-panel-body">
+                  <ChatDeliveryPanel key={pedidoSel.orden_id} ordenId={pedidoSel.orden_id} ordenLabel={etiquetaChatPedido(pedidoSel)} />
+                </div>
+              </>
+            ) : (
+              <div className="dlv-radar-panel">
+                <div className="dlv-chat-panel-head">
+                  <strong style={{ fontSize: '.9rem' }}>📡 Radar operativo</strong>
+                  <span className="muted" style={{ fontSize: '.74rem' }}>Excepciones, retrasos y estado de la operación</span>
+                </div>
+                <div className="dlv-radar-body">
+                  <div className={`dlv-radar-item ${atrasados.length ? 'danger' : 'ok'}`}>
+                    <strong>{atrasados.length ? `⚠ ${atrasados.length} pedido(s) urgente(s) con ≥ 15 min` : '✅ Sin alertas de tiempo en urgentes'}</strong>
+                    <span>{atrasados.length ? 'Revisa la cola o reasigna unidad.' : 'Las órdenes no urgentes conservan su tiempo informativo.'}</span>
+                  </div>
+                  <div className={`dlv-radar-item ${rechazos.length ? 'warn' : 'ok'}`}>
+                    <strong>{rechazos.length ? `✕ ${rechazos.length} reporte(s) "No disponible"` : '👍 Sin rechazos recientes'}</strong>
+                    <span>{rechazos.length ? 'Motorizados reportaron novedad al tomar.' : 'Sin bloqueos reportados por la flota.'}</span>
+                  </div>
+                  <div className={`dlv-radar-item ${sinVehiculoActivos ? 'warn' : 'ok'}`}>
+                    <strong>{sinVehiculoActivos ? `🚚 ${sinVehiculoActivos} en curso sin vehículo` : '🛵 Flota asignada al día'}</strong>
+                    <span>{sinVehiculoActivos ? 'Asigna el vehículo actual desde la cola.' : 'Sin viajes activos pendientes de vehículo.'}</span>
+                  </div>
+                  <div className="dlv-radar-item">
+                    <strong>📊 Jornada de hoy</strong>
+                    <span>
+                      {entregadosHoy} entregado(s) · {canceladosHoy} cancelado(s) · Promedio {promedioHoy != null ? minutosTxt(promedioHoy) : '0 min'}
+                    </span>
+                  </div>
+                </div>
+              </div>
+            )}
+          </aside>
         </div>
-        {cargando ? <p className="muted">Cargando…</p> : !lista.length ? (
-          <p className="muted" style={{ margin: '.4rem 0' }}>No hay pedidos {verCerrados ? '' : 'por tomar ni en curso '}por ahora.</p>
-        ) : (
-          <div className="table-wrap">
-            <table className="table" style={{ fontSize: '.85rem' }}>
-              <thead>
-                <tr>
-                  <th>OC / SP</th><th>Proveedor / Origen</th><th>Delivery</th><th>Estado</th><th>Tiempos</th><th>Monto</th><th style={{ textAlign: 'right' }}>Acciones</th>
-                </tr>
-              </thead>
-              <tbody>
-                {lista.map((p) => {
-                  const retiro = esRetiroAlmacen(p);
-                  const est = ESTADO_DELIVERY[p.estado];
-                  const nFotos = p.fotos_recibo.length + p.fotos_entrega.length + p.fotos_factura.length;
-                  const msg = mensajeDelPedido(p);
-                  const fin = p.estado === 'cancelado' ? p.cancelado_en : p.entregado_en;
-                  const clave = `${claveDelivery(p)}-${p.pedido_id ?? 'libre'}`;
-                  const noDisp = rechazosDe(p, rechazos);
-                  const destino = retiro ? (p.almacen_entrega || destinoRetiro(p)) : p.almacen_destino;
-                  const dif = p.repartidor_id ? obtenerDiferenciador(p.repartidor_id, p.repartidor_nombre, canal) : null;
-                  return (
-                    <tr key={clave}>
-                      <td>
-                        <strong>{retiro ? p.codigo : ocDe(p)}</strong>
-                        {p.urgente && <> <span className="badge danger">URGENTE</span></>}
-                        {destino && <div className="muted" style={{ fontSize: '.75rem' }}>🏬 {retiro ? `Entregar a: ${destino}` : destino}</div>}
-                      </td>
-                      <td>
-                        {retiro ? <span className="badge info">{ORIGEN_DELIVERY.almacen.emoji} Retiro en {ALMACEN_RETIRO}</span> : (p.proveedor_nombre ?? '—')}
-                        {!retiro && p.proveedor_direccion && <div className="muted" style={{ fontSize: '.75rem' }}>📍 {p.proveedor_direccion}</div>}
-                        {retiro && p.analista_nombre && <div className="muted" style={{ fontSize: '.75rem' }}>Revisó: {p.analista_nombre}</div>}
-                      </td>
-                      <td>
-                        {p.repartidor_nombre ? (
-                          <div style={{ display: 'flex', alignItems: 'center', gap: 6, flexWrap: 'wrap' }}>
-                            {dif && (
-                              <span className="dlv-badge-id" style={{ background: dif.color }}>
-                                {dif.codigo}
-                              </span>
+      ) : (
+        <>
+          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '.6rem', gap: '.5rem', flexWrap: 'wrap' }}>
+            <label style={{ display: 'inline-flex', alignItems: 'center', gap: '.4rem', fontSize: '.82rem', color: 'var(--text-muted)' }}>
+              <input type="checkbox" checked={verCerrados} onChange={(e) => setVerCerrados(e.target.checked)} />
+              Ver también entregados y cancelados
+            </label>
+            <div className="dlv-vista-mini">
+              <button type="button" onClick={() => setModoVista('centro')}>🖥 Cabina</button>
+              <button type="button" className="on">📋 Tabla</button>
+            </div>
+          </div>
+
+          <div className="card dlv-mapa-card">
+            <DeliveryMapa pedidos={pedidos} canal={canal} repartidorEnfocar={repartidorEnfocar} />
+          </div>
+
+          <div className="card">
+            <div className="card-title" style={{ display: 'flex', alignItems: 'center', gap: '.6rem', flexWrap: 'wrap' }}>
+              <span>📦 Pedidos</span>
+            </div>
+            {cargando ? <p className="muted">Cargando…</p> : !lista.length ? (
+              <p className="muted" style={{ margin: '.4rem 0' }}>No hay pedidos {verCerrados ? '' : 'por tomar ni en curso '}por ahora.</p>
+            ) : (
+              <div className="table-wrap">
+                <table className="table" style={{ fontSize: '.85rem' }}>
+                  <thead>
+                    <tr>
+                      <th>OC / SP</th><th>Proveedor / Origen</th><th>Delivery</th><th>Vehículo</th><th>Estado</th><th>Tiempos</th><th>Monto</th><th style={{ textAlign: 'right' }}>Acciones</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {lista.map((p) => {
+                      const retiro = esRetiroAlmacen(p);
+                      const est = ESTADO_DELIVERY[p.estado];
+                      const nFotos = p.fotos_recibo.length + p.fotos_entrega.length + p.fotos_factura.length;
+                      const msg = mensajeDelPedido(p);
+                      const fin = p.estado === 'cancelado' ? p.cancelado_en : p.entregado_en;
+                      const clave = `${claveDelivery(p)}-${p.pedido_id ?? 'libre'}`;
+                      const noDisp = rechazosDe(p, rechazos);
+                      const destino = retiro ? (p.almacen_entrega || destinoRetiro(p)) : p.almacen_destino;
+                      const dif = p.repartidor_id ? obtenerDiferenciador(p.repartidor_id, p.repartidor_nombre, canal) : null;
+                      const sinLeer = noLeidosChat.get(p.orden_id) ?? 0;
+                      return (
+                        <tr key={clave}>
+                          <td>
+                            <strong>{retiro ? p.codigo : ocDe(p)}</strong>
+                            {p.urgente && <> <span className="badge danger">URGENTE</span></>}
+                            {destino && <div className="muted" style={{ fontSize: '.75rem' }}>🏬 {retiro ? `Entregar a: ${destino}` : destino}</div>}
+                          </td>
+                          <td>
+                            {retiro ? <span className="badge info">{ORIGEN_DELIVERY.almacen.emoji} Retiro en {ALMACEN_RETIRO}</span> : (p.proveedor_nombre ?? '—')}
+                            {!retiro && p.proveedor_direccion && <div className="muted" style={{ fontSize: '.75rem' }}>📍 {p.proveedor_direccion}</div>}
+                            {retiro && p.analista_nombre && <div className="muted" style={{ fontSize: '.75rem' }}>Revisó: {p.analista_nombre}</div>}
+                          </td>
+                          <td>
+                            {p.repartidor_nombre ? (
+                              <div style={{ display: 'flex', alignItems: 'center', gap: 6, flexWrap: 'wrap' }}>
+                                {dif && (
+                                  <span className="dlv-badge-id" style={{ background: dif.color }}>
+                                    {dif.codigo}
+                                  </span>
+                                )}
+                                <strong>{dif?.nombreVisible ?? quien(p.repartidor_nombre)}</strong>
+                                {p.repartidor_id && (
+                                  <button
+                                    type="button"
+                                    className="btn btn-ghost btn-sm"
+                                    style={{ padding: '0 6px', fontSize: '.72rem', height: 22 }}
+                                    onClick={() => {
+                                      setRepartidorEnfocar(p.repartidor_id);
+                                      window.scrollTo({ top: 180, behavior: 'smooth' });
+                                    }}
+                                    title="Enfocar ruta en el mapa del controlador"
+                                  >
+                                    🎯 Ver
+                                  </button>
+                                )}
+                              </div>
+                            ) : (
+                              <span className="muted">—</span>
                             )}
-                            <strong>{dif?.nombreVisible ?? quien(p.repartidor_nombre)}</strong>
-                            {p.repartidor_id && (
+                            {noDisp.map((r) => (
+                              <div key={r.id} className="muted" style={{ fontSize: '.75rem', color: 'var(--danger)' }}
+                                title={`${fechaHoraVE(r.created_at)} · ${r.motivo}`}>
+                                ✕ No disponible: {r.repartidor_nombre ? quien(r.repartidor_nombre) : (r.repartidor_email ?? '—')} — {r.motivo}
+                              </div>
+                            ))}
+                          </td>
+                          <td>
+                            {p.vehiculo_etiqueta ? (
+                              <div style={{ display: 'flex', alignItems: 'center', gap: 6, flexWrap: 'wrap' }}>
+                                <span
+                                  aria-hidden="true"
+                                  style={{
+                                    display: 'inline-flex', alignItems: 'center', justifyContent: 'center',
+                                    width: 28, height: 28, borderRadius: 8, fontSize: '.95rem',
+                                    background: `${p.vehiculo_color ?? '#94a3b8'}22`,
+                                    border: `1px solid ${p.vehiculo_color ?? '#94a3b8'}66`,
+                                  }}
+                                >
+                                  {p.vehiculo_icono || '🚚'}
+                                </span>
+                                <div>
+                                  <strong style={{ fontSize: '.82rem' }}>{p.vehiculo_etiqueta}</strong>
+                                  <div className="muted" style={{ fontSize: '.72rem' }}>
+                                    {[p.tipo_vehiculo_nombre, p.vehiculo_placa].filter(Boolean).join(' · ') || 'Vehículo actual'}
+                                  </div>
+                                </div>
+                              </div>
+                            ) : (
+                              <span className="muted" style={{ fontSize: '.78rem' }}>Sin vehículo</span>
+                            )}
+                            {p.pedido_id && (p.estado === 'aceptado' || p.estado === 'en_ruta') && supervisor && (
                               <button
                                 type="button"
                                 className="btn btn-ghost btn-sm"
-                                style={{ padding: '0 6px', fontSize: '.72rem', height: 22 }}
-                                onClick={() => {
-                                  setRepartidorEnfocar(p.repartidor_id);
-                                  window.scrollTo({ top: 180, behavior: 'smooth' });
-                                }}
-                                title="Enfocar ruta en el mapa del controlador"
+                                style={{ padding: '0 6px', fontSize: '.72rem', height: 22, marginTop: 3 }}
+                                onClick={() => setCambiarVehiculo(p)}
                               >
-                                🎯 Ver
+                                🔁 Cambiar
                               </button>
                             )}
-                          </div>
-                        ) : (
-                          <span className="muted">—</span>
-                        )}
-                        {noDisp.map((r) => (
-                          <div key={r.id} className="muted" style={{ fontSize: '.75rem', color: 'var(--danger)' }}
-                            title={`${fechaHoraVE(r.created_at)} · ${r.motivo}`}>
-                            ✕ No disponible: {r.repartidor_nombre ? quien(r.repartidor_nombre) : (r.repartidor_email ?? '—')} — {r.motivo}
-                          </div>
-                        ))}
-                      </td>
-                      <td>
-                        <span className={`badge ${est?.badge ?? ''}`}>{cerradoPorRecepcion(p) ? '📥' : est?.emoji} {etiquetaEstado(p.estado, p.origen, p.motivo_cancel)}</span>
-                        {esRetornoPendiente(p) && (
-                          <div style={{ fontSize: '.72rem', color: '#38bdf8', fontWeight: 600, marginTop: 3 }}>
-                            📸 Foto tomada · Posible retorno
-                          </div>
-                        )}
-                        {p.estado === 'cancelado' && p.motivo_cancel && <div className="muted" style={{ fontSize: '.75rem' }}>{p.motivo_cancel}</div>}
-                      </td>
-                      <td style={{ fontSize: '.78rem', whiteSpace: 'nowrap' }}>
-                        {!retiro && p.retiro_confirmado_en && <div>📦 Retiro listo {fechaHoraVE(p.retiro_confirmado_en)}</div>}
-                        {!retiro && !p.retiro_confirmado_en && p.pagada_en && <div>💰 Pagada {fechaHoraVE(p.pagada_en)}</div>}
-                        {retiro && p.revisada_en && <div>📦 Revisada {fechaHoraVE(p.revisada_en)}</div>}
-                        {p.aceptado_en && <div>🛵 Aceptada {fechaHoraVE(p.aceptado_en)}</div>}
-                        {p.en_ruta_en && p.en_ruta_en !== p.aceptado_en && <div>🚚 En camino {fechaHoraVE(p.en_ruta_en)}</div>}
-                        {fin && <div>{p.estado === 'cancelado' ? '⛔' : '✅'} {fechaHoraVE(fin)}</div>}
-                        {p.estado === 'entregado' && <div className="muted">⏳ {duracionTxt(minutosEntre(p.aceptado_en, p.entregado_en))}</div>}
-                      </td>
-                      <td style={{ whiteSpace: 'nowrap' }}>{retiro ? <span className="muted">—</span> : montoTxt(p.total, p.moneda)}</td>
-                      <td>
-                        <div style={{ display: 'flex', gap: '.3rem', justifyContent: 'flex-end', flexWrap: 'wrap' }}>
-                          {!retiro && <button type="button" className="btn btn-ghost btn-sm" onClick={() => setComprobante(p)} title="Comprobante de pago adjunto">🧾 Comprobante de pago</button>}
-                          <button type="button" className="btn btn-ghost btn-sm" disabled={!nFotos && p.estado !== 'entregado'} onClick={() => setFotos(p)} title={nFotos ? 'Ver fotos' : p.estado === 'entregado' ? 'Sin fotos: puedes agregarlas' : 'Sin fotos todavía'}>📷 {nFotos}</button>
-                          {msg && <button type="button" className="btn btn-ghost btn-sm" onClick={() => setWhatsapp(msg)}>💬 WhatsApp</button>}
-                          <button type="button" className="btn btn-ghost btn-sm" disabled={generando === clave} onClick={() => pdfPedido(p)}
-                            title="Reporte del pedido en PDF (vista previa)">
-                            {generando === clave ? 'Generando…' : '📄 PDF'}
-                          </button>
-                          <button type="button" className="btn btn-ghost btn-sm" title="Reporte del pedido por WhatsApp"
-                            onClick={() => setWhatsapp({ titulo: `Reporte del pedido ${retiro ? p.codigo : ocDe(p)}`, texto: textoReportePedido(p, quienSync) })}>
-                            📋 Reporte
-                          </button>
-                          {supervisor && sePuedeCancelar(p) && (
-                            <button type="button" className="btn btn-ghost btn-sm" style={{ color: 'var(--danger)' }} onClick={() => setCancelar(p)}>⛔ Cancelar</button>
-                          )}
-                        </div>
-                      </td>
-                    </tr>
-                  );
-                })}
-              </tbody>
-            </table>
+                          </td>
+                          <td>
+                            <span className={`badge ${est?.badge ?? ''}`}>{cerradoPorRecepcion(p) ? '📥' : est?.emoji} {etiquetaEstado(p.estado, p.origen, p.motivo_cancel)}</span>
+                            {esRetornoPendiente(p) && (
+                              <div style={{ fontSize: '.72rem', color: '#38bdf8', fontWeight: 600, marginTop: 3 }}>
+                                📸 Foto tomada · Posible retorno
+                              </div>
+                            )}
+                            {p.estado === 'cancelado' && p.motivo_cancel && <div className="muted" style={{ fontSize: '.75rem' }}>{p.motivo_cancel}</div>}
+                          </td>
+                          <td style={{ fontSize: '.78rem', whiteSpace: 'nowrap' }}>
+                            {!retiro && p.retiro_confirmado_en && <div>📦 Retiro listo {fechaHoraVE(p.retiro_confirmado_en)}</div>}
+                            {!retiro && !p.retiro_confirmado_en && p.pagada_en && <div>💰 Pagada {fechaHoraVE(p.pagada_en)}</div>}
+                            {retiro && p.revisada_en && <div>📦 Revisada {fechaHoraVE(p.revisada_en)}</div>}
+                            {p.aceptado_en && <div>🛵 Aceptada {fechaHoraVE(p.aceptado_en)}</div>}
+                            {p.en_ruta_en && p.en_ruta_en !== p.aceptado_en && <div>🚚 En camino {fechaHoraVE(p.en_ruta_en)}</div>}
+                            {fin && <div>{p.estado === 'cancelado' ? '⛔' : '✅'} {fechaHoraVE(fin)}</div>}
+                            {p.estado === 'entregado' && <div className="muted">⏳ {duracionTxt(minutosEntre(p.aceptado_en, p.entregado_en))}</div>}
+                          </td>
+                          <td style={{ whiteSpace: 'nowrap' }}>{retiro ? <span className="muted">—</span> : montoTxt(p.total, p.moneda)}</td>
+                          <td>
+                            <div style={{ display: 'flex', gap: '.3rem', justifyContent: 'flex-end', flexWrap: 'wrap' }}>
+                              <button type="button" className="btn btn-ghost btn-sm" onClick={() => setChatDe(p)} title="Chat interno con Compras">
+                                💬 Chat {sinLeer > 0 && <span className="badge danger" style={{ marginLeft: 4 }}>{sinLeer}</span>}
+                              </button>
+                              {!retiro && <button type="button" className="btn btn-ghost btn-sm" onClick={() => setComprobante(p)}>🧾 Comprobante de pago</button>}
+                              <button type="button" className="btn btn-ghost btn-sm" disabled={!nFotos && p.estado !== 'entregado'} onClick={() => setFotos(p)}>📷 {nFotos}</button>
+                              {msg && <button type="button" className="btn btn-ghost btn-sm" onClick={() => setWhatsapp(msg)}>💬 WhatsApp</button>}
+                              <button type="button" className="btn btn-ghost btn-sm" disabled={generando === clave} onClick={() => pdfPedido(p)}>
+                                {generando === clave ? 'Generando…' : '📄 PDF'}
+                              </button>
+                              <button type="button" className="btn btn-ghost btn-sm"
+                                onClick={() => setWhatsapp({ titulo: `Reporte del pedido ${retiro ? p.codigo : ocDe(p)}`, texto: textoReportePedido(p, quienSync) })}>
+                                📋 Reporte
+                              </button>
+                              {supervisor && sePuedeCancelar(p) && (
+                                <button type="button" className="btn btn-ghost btn-sm" style={{ color: 'var(--danger)' }} onClick={() => setCancelar(p)}>⛔ Cancelar</button>
+                              )}
+                            </div>
+                          </td>
+                        </tr>
+                      );
+                    })}
+                  </tbody>
+                </table>
+              </div>
+            )}
           </div>
-        )}
-      </div>
+        </>
+      )}
 
       {fotos && <FotosModal pedido={fotos} onClose={() => setFotos(null)} onCambio={onCambio} />}
       {comprobante && <ComprobanteModal pedido={comprobante} onClose={() => setComprobante(null)} />}
+      {chatDe && <ChatDeliveryModal pedido={chatDe} onClose={() => setChatDe(null)} />}
+      {cambiarVehiculo && (
+        <CambiarVehiculoModal
+          pedido={cambiarVehiculo}
+          canal={canal}
+          onClose={() => setCambiarVehiculo(null)}
+          onCambio={onCambio}
+        />
+      )}
       {whatsapp && <WhatsappDeliveryModal titulo={whatsapp.titulo} texto={whatsapp.texto} onClose={() => setWhatsapp(null)} />}
       {cancelar && (
         <CancelarModal pedido={cancelar} onClose={() => setCancelar(null)}
@@ -663,154 +1079,7 @@ function BarraRango({ hoy, desde, hasta, setDesde, setHasta, cargando }: {
   );
 }
 
-/* ───────────── Histórico ───────────── */
 
-function HistoricoTab({ filas, desde, hasta }: { filas: FilaHistorialDelivery[]; desde: string; hasta: string }) {
-  const [repartidor, setRepartidor] = useState('');
-  const [estado, setEstado] = useState<FiltroEstadoDelivery>('');
-  const [origen, setOrigen] = useState<FiltroOrigenDelivery>('');
-  const repartidores = useMemo(() => repartidoresDe(filas), [filas]);
-  const visibles = useMemo(() => filtrarHistorial(filas, { estado, repartidor, origen }), [filas, estado, repartidor, origen]);
-  const [generando, setGenerando] = useState(false);
-  const [whatsapp, setWhatsapp] = useState<string | null>(null);
-
-  function pdf() {
-    setGenerando(true);
-    pdfHistorialDelivery({ desde, hasta, repartidor: repartidor || null, estado: estado || null, origen: origen || null, filas: visibles })
-      .catch((e) => toast(msgError(e, 'No se pudo generar el PDF.'), 'error'))
-      .finally(() => setGenerando(false));
-  }
-
-  return (
-    <div className="card">
-      <div className="card-title" style={{ display: 'flex', alignItems: 'center', gap: '.6rem', flexWrap: 'wrap' }}>
-        <span>📜 Histórico ({visibles.length})</span>
-        <select className="select" style={{ width: 'auto', minWidth: 180 }} value={origen}
-          onChange={(e) => setOrigen(e.target.value as FiltroOrigenDelivery)} aria-label="Filtrar por origen">
-          {ORIGENES_FILTRO.map((x) => <option key={x.valor} value={x.valor}>{x.label}</option>)}
-        </select>
-        <select className="select" style={{ width: 'auto', minWidth: 180 }} value={estado}
-          onChange={(e) => setEstado(e.target.value as FiltroEstadoDelivery)} aria-label="Filtrar por estado">
-          {ESTADOS_FILTRO.map((x) => <option key={x.valor} value={x.valor}>{x.label}</option>)}
-        </select>
-        <select className="select" style={{ width: 'auto', minWidth: 200 }} value={repartidor} onChange={(e) => setRepartidor(e.target.value)} aria-label="Filtrar por delivery">
-          <option value="">Todos los delivery</option>
-          {repartidores.map((r) => <option key={r} value={r}>{r}</option>)}
-        </select>
-        <span style={{ marginLeft: 'auto', display: 'flex', gap: '.4rem', flexWrap: 'wrap' }}>
-          <button type="button" className="btn btn-ghost btn-sm" disabled={generando} onClick={pdf}>
-            {generando ? 'Generando…' : '📄 PDF (vista previa)'}
-          </button>
-          <button type="button" className="btn btn-ghost btn-sm"
-            onClick={() => setWhatsapp(textoReporteGeneral({ desde, hasta, estado: estado || null, repartidor: repartidor || null, origen: origen || null, filas: visibles }))}>
-            💬 WhatsApp
-          </button>
-        </span>
-      </div>
-      {!visibles.length ? <p className="muted" style={{ margin: '.4rem 0' }}>No hay pedidos tomados con esos filtros.</p> : (
-        <div className="table-wrap">
-          <table className="table" style={{ fontSize: '.85rem' }}>
-            <thead>
-              <tr>
-                <th>Tomado</th><th>Origen</th><th>OC / SP</th><th>Proveedor</th><th>Delivery</th><th>Estado</th><th>En camino</th>
-                <th>Entregado / Cancelado</th><th style={{ textAlign: 'right' }}>Tiempo</th><th>Almacén / Entregado a / Motivo</th>
-                <th style={{ textAlign: 'right' }}>Fotos</th><th style={{ textAlign: 'right' }}>Monto</th>
-              </tr>
-            </thead>
-            <tbody>
-              {visibles.map((f) => {
-                const est = ESTADO_DELIVERY[f.estado];
-                return (
-                  <tr key={f.id}>
-                    <td style={{ whiteSpace: 'nowrap' }}>{fechaHoraVE(f.fecha)}</td>
-                    <td style={{ whiteSpace: 'nowrap' }}>{ORIGEN_DELIVERY[f.origen].emoji} {ORIGEN_DELIVERY[f.origen].corto}</td>
-                    <td><strong>{f.oc}</strong></td>
-                    <td>{f.proveedor}</td>
-                    <td>{f.repartidor}</td>
-                    <td><span className={`badge ${est?.badge ?? ''}`}>{cerradoPorRecepcion(f) ? '📥' : est?.emoji} {etiquetaEstado(f.estado, f.origen, f.motivo_cancel)}</span></td>
-                    <td style={{ whiteSpace: 'nowrap' }}>{fechaHoraVE(f.en_ruta_en) || '—'}</td>
-                    <td style={{ whiteSpace: 'nowrap' }}>{fechaHoraVE(f.estado === 'cancelado' ? f.cancelado_en : f.entregado_en) || '—'}</td>
-                    <td style={{ textAlign: 'right', whiteSpace: 'nowrap' }}>{duracionTxt(f.minutos)}</td>
-                    <td>
-                      {(f.estado === 'cancelado' ? f.motivo_cancel : f.almacen_entrega) || '—'}
-                      {f.estado !== 'cancelado' && f.nota_entrega && <div className="muted" style={{ fontSize: '.75rem' }}>📝 {f.nota_entrega}</div>}
-                    </td>
-                    <td style={{ textAlign: 'right' }}>{f.fotos}</td>
-                    <td style={{ textAlign: 'right', whiteSpace: 'nowrap' }}>{f.origen === 'almacen' ? '—' : montoTxt(f.total, f.moneda)}</td>
-                  </tr>
-                );
-              })}
-            </tbody>
-          </table>
-        </div>
-      )}
-      {whatsapp && <WhatsappDeliveryModal titulo="Reporte de Delivery" texto={whatsapp} onClose={() => setWhatsapp(null)} />}
-    </div>
-  );
-}
-
-/* ───────────── Por delivery ───────────── */
-
-function PorDeliveryTab({ filas, desde, hasta }: { filas: FilaHistorialDelivery[]; desde: string; hasta: string }) {
-  const resumen = useMemo(() => resumenHistorial(filas), [filas]);
-  const t = totalesResumen(resumen);
-  const [generando, setGenerando] = useState(false);
-
-  function pdf() {
-    setGenerando(true);
-    pdfPorDelivery({ desde, hasta, resumen })
-      .catch((e) => toast(msgError(e, 'No se pudo generar el PDF.'), 'error'))
-      .finally(() => setGenerando(false));
-  }
-
-  return (
-    <div className="card">
-      <div className="card-title" style={{ display: 'flex', alignItems: 'center', gap: '.6rem', flexWrap: 'wrap' }}>
-        <span>🛵 Pedidos por delivery</span>
-        <button type="button" className="btn btn-ghost btn-sm" style={{ marginLeft: 'auto' }} disabled={generando || !resumen.length} onClick={pdf}>
-          📄 PDF (vista previa)
-        </button>
-      </div>
-      {!resumen.length ? <p className="muted" style={{ margin: '.4rem 0' }}>Ningún delivery tomó pedidos en ese rango.</p> : (
-        <div className="table-wrap">
-          <table className="table" style={{ fontSize: '.88rem' }}>
-            <thead>
-              <tr>
-                <th>Delivery</th><th style={{ textAlign: 'right' }}>Entregados</th><th style={{ textAlign: 'right' }}>Cancelados</th>
-                <th style={{ textAlign: 'right' }}>En curso</th><th style={{ textAlign: 'right' }}>Total</th><th style={{ textAlign: 'right' }}>Tiempo promedio</th>
-              </tr>
-            </thead>
-            <tbody>
-              {resumen.map((r) => (
-                <tr key={r.repartidor}>
-                  <td><strong>{r.repartidor}</strong></td>
-                  <td style={{ textAlign: 'right' }}>{r.entregados}</td>
-                  <td style={{ textAlign: 'right' }}>{r.cancelados}</td>
-                  <td style={{ textAlign: 'right' }}>{r.enCurso}</td>
-                  <td style={{ textAlign: 'right' }}>{r.entregados + r.cancelados + r.enCurso}</td>
-                  <td style={{ textAlign: 'right' }}>{duracionTxt(r.minutosPromedio)}</td>
-                </tr>
-              ))}
-            </tbody>
-            <tfoot>
-              <tr style={{ fontWeight: 700 }}>
-                <td>Total</td>
-                <td style={{ textAlign: 'right' }}>{t.entregados}</td>
-                <td style={{ textAlign: 'right' }}>{t.cancelados}</td>
-                <td style={{ textAlign: 'right' }}>{t.enCurso}</td>
-                <td style={{ textAlign: 'right' }}>{t.entregados + t.cancelados + t.enCurso}</td>
-                <td style={{ textAlign: 'right' }}>{duracionTxt(t.minutosPromedio)}</td>
-              </tr>
-            </tfoot>
-          </table>
-        </div>
-      )}
-      <p className="hint muted" style={{ margin: '.5rem 0 0', fontSize: '.8rem' }}>
-        Tiempo promedio = desde que el delivery toma el pedido hasta que lo entrega en el almacén. Cada cancelación cuenta, aunque la orden la haya retomado otro.
-      </p>
-    </div>
-  );
-}
 
 /* ───────────── Repartidores conectados ───────────── */
 
@@ -1019,36 +1288,4 @@ function RepartidoresTab({
   );
 }
 
-/* ───────────── Trazabilidad y horarios ───────────── */
 
-function TrazabilidadTab({ filas, cargando }: { filas: FilaHistorialDelivery[]; cargando: boolean }) {
-  const lista = useMemo(() => [...filas].sort((a, b) => String(b.fecha).localeCompare(String(a.fecha))), [filas]);
-  if (cargando && !lista.length) return <p className="muted">Cargando…</p>;
-  if (!lista.length) return <div className="card"><p className="muted" style={{ margin: 0 }}>No hay pedidos en el rango elegido.</p></div>;
-  return (
-    <ul className="dlv-traza">
-      {lista.map((f) => {
-        const est = ESTADO_DELIVERY[f.estado];
-        const enRuta = f.en_ruta_en ? minutosEntre(f.fecha, f.en_ruta_en) : null;
-        return (
-          <li key={f.id}>
-            <div className="cab">
-              <div><span className="oc">{f.oc}</span> · {f.proveedor}</div>
-              <div style={{ display: 'flex', gap: '.4rem', alignItems: 'center', flexWrap: 'wrap' }}>
-                <span className="muted" style={{ fontSize: '.82rem' }}>🛵 {f.repartidor}</span>
-                <span className={`dlv-pill est-${f.estado}`}>{est?.emoji} {est?.label ?? f.estado}</span>
-              </div>
-            </div>
-            <div className="dlv-linea">
-              <span className="paso">🛵 Tomado {fechaHoraVE(f.fecha)}</span>
-              {f.en_ruta_en && enRuta != null && enRuta > 0 && <><span className="flecha">→ {minutosTxt(enRuta)} →</span><span className="paso">🚚 En ruta {fechaHoraVE(f.en_ruta_en)}</span></>}
-              {f.entregado_en && <><span className="flecha">→</span><span className="paso fin">📦 Entregado {fechaHoraVE(f.entregado_en)}{f.almacen_entrega ? ` · ${f.almacen_entrega}` : ''}</span></>}
-              {f.cancelado_en && <><span className="flecha">→</span><span className="paso cancel">⛔ Cancelado {fechaHoraVE(f.cancelado_en)}{f.motivo_cancel ? ` · ${f.motivo_cancel}` : ''}</span></>}
-              {f.minutos != null && <span className="muted" style={{ marginLeft: 'auto' }}>⏱ Total: <strong>{minutosTxt(f.minutos)}</strong></span>}
-            </div>
-          </li>
-        );
-      })}
-    </ul>
-  );
-}

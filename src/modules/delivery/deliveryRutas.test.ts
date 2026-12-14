@@ -1,10 +1,11 @@
-import { describe, it } from 'node:test';
+import { describe, it, vi } from 'vitest';
 import assert from 'node:assert/strict';
 import { ALMACEN_RETIRO, type PedidoDelivery } from './delivery';
 import {
-  claveRuta, distanciaTxt, duracionTxt, entregaEnAlmacenPrincipal, leerRespuestaOsrm, masCercano,
-  ordenarDisponibles, ordenarPorCercania, paradasRuta, puntoLugar, puntoRecogida, rutaRecta,
-  siguienteParada, urlGoogleMapsRuta, urlOsrm, urlWaze, yaRecogido,
+  calcularMejorRuta, calcularRuta, claveRuta, desviadoDeRuta, distanciaTxt, duracionTxt,
+  entregaEnAlmacenPrincipal, leerRespuestaOsrm, masCercano, ordenarDisponibles, ordenarPorCercania,
+  paradasRuta, parsearOsrm, pasoActivo, puntoLugar, puntoRecogida, rutaRecta, siguienteParada,
+  tiempoRutaTxt, traducirManiobraOsrm, urlGoogleMapsRuta, urlOsrm, urlWaze, yaRecogido,
   type UbicacionesProveedores,
 } from './deliveryRutas';
 
@@ -132,14 +133,15 @@ describe('Delivery rutas · enlaces y OSRM', () => {
 
   it('lee la respuesta de OSRM (y descarta la que no sirve)', () => {
     const ok = { code: 'Ok', routes: [{ distance: 1520.4, duration: 260.1, geometry: { coordinates: [[-62.7467, 8.2869], [-62.7460, 8.2900], [-62.7467, 8.2969]] } }] };
-    const r = leerRespuestaOsrm(ok);
-    assert.equal(r?.fuente, 'calle');
+    const r = parsearOsrm(ok);
+    assert.equal(r?.fuente, 'osrm');
     assert.ok(Math.abs((r?.metros ?? 0) - 1520.4) < 0.01);
     assert.ok(Math.abs((r?.segundos ?? 0) - 260.1) < 0.01);
     assert.deepEqual(r?.linea[0], [8.2869, -62.7467]);
-    assert.equal(leerRespuestaOsrm({ code: 'NoRoute', routes: [] }), null);
-    assert.equal(leerRespuestaOsrm(null), null);
-    assert.equal(leerRespuestaOsrm({ code: 'Ok', routes: [{ distance: 1, geometry: { coordinates: [[1, 2]] } }] }), null);
+    assert.equal(leerRespuestaOsrm(ok)?.fuente, 'osrm');
+    assert.equal(parsearOsrm({ code: 'NoRoute', routes: [] }), null);
+    assert.equal(parsearOsrm(null), null);
+    assert.equal(parsearOsrm({ code: 'Ok', routes: [{ distance: 1, geometry: { coordinates: [[1, 2]] } }] }), null);
   });
 
   it('línea recta = suma de tramos, sin tiempo', () => {
@@ -168,5 +170,59 @@ describe('Delivery rutas · Waze y siguiente parada', () => {
     const recogido = siguienteParada(P({ fotos_recibo: [{ path: 'x', filename: 'x.jpg' }] }), provs, alm);
     assert.equal(recogido?.tipo, 'entrega');
     assert.equal(siguienteParada(P({ proveedor_id: 999 }), provs, null), null);
+  });
+});
+
+describe('Delivery rutas · modo conducción y caché', () => {
+  it('calcularRuta usa OSRM, cachea y ante fallo cae a recta', async () => {
+    const ok = { code: 'Ok', routes: [{ distance: 2000, duration: 300, geometry: { coordinates: [[-62.70, 8.20], [-62.71, 8.21]] } }] };
+    const f1 = vi.fn(async () => new Response(JSON.stringify(ok), { status: 200 }));
+    const a = { lat: 8.2, lng: -62.7 };
+    const b = { lat: 8.21, lng: -62.71 };
+    const r1 = await calcularRuta([a, b], f1 as unknown as typeof fetch);
+    assert.equal(r1.fuente, 'osrm');
+    const r2 = await calcularRuta([a, b], f1 as unknown as typeof fetch);
+    assert.equal(r2, r1);
+    assert.equal(f1.mock.calls.length, 1);
+    const falla = vi.fn(async () => { throw new Error('sin red'); });
+    const r3 = await calcularRuta([a, { lat: 8.3, lng: -62.8 }], falla as unknown as typeof fetch);
+    assert.equal(r3.fuente, 'recta');
+  });
+
+  it('traduce maniobras de OSRM y detecta desvíos por tramo', () => {
+    assert.deepEqual(traducirManiobraOsrm('turn', 'right', 'Av. Principal'), {
+      icono: '➡️',
+      instruccion: 'Gira a la derecha hacia Av. Principal',
+    });
+    const linea: Array<[number, number]> = [[8.28, -62.75], [8.30, -62.75]];
+    assert.equal(desviadoDeRuta({ lat: 8.29, lng: -62.75 }, linea), false);
+    assert.equal(desviadoDeRuta({ lat: 8.29, lng: -62.748 }, linea), true);
+  });
+
+  it('pasoActivo, tiempoRutaTxt y recalcular forzado funcionan correctamente', async () => {
+    const r = parsearOsrm({
+      code: 'Ok',
+      routes: [{
+        distance: 1200,
+        duration: 180,
+        geometry: { coordinates: [[-62.7467, 8.2869], [-62.7467, 8.2969]] },
+        legs: [{
+          steps: [
+            { distance: 150, duration: 20, name: 'Calle 1', maneuver: { type: 'depart', location: [-62.7467, 8.2869] } },
+            { distance: 900, duration: 120, name: 'Av. Las Américas', maneuver: { type: 'turn', modifier: 'left', location: [-62.7467, 8.2900] } },
+            { distance: 0, duration: 0, name: 'Destino', maneuver: { type: 'arrive', location: [-62.7467, 8.2969] } },
+          ],
+        }],
+      }],
+    });
+    assert.equal(pasoActivo(r?.pasos, yo)?.indice, 1);
+    assert.equal(tiempoRutaTxt(420), 'Sin tráfico: ≈ 7 min · Con tráfico: ≈ 11 min*');
+    const puntos = [{ lat: 8.31, lng: -62.71 }, { lat: 8.32, lng: -62.72 }];
+    const f = vi.fn(async () => new Response(JSON.stringify({ code: 'Ok', routes: [{ distance: 2000, duration: 300, geometry: { coordinates: [[-62.71, 8.31], [-62.72, 8.32]] } }] })));
+    await calcularMejorRuta(puntos, f as unknown as typeof fetch);
+    await calcularMejorRuta(puntos, f as unknown as typeof fetch);
+    assert.equal(f.mock.calls.length, 1);
+    await calcularMejorRuta(puntos, f as unknown as typeof fetch, true);
+    assert.equal(f.mock.calls.length, 2);
   });
 });

@@ -1,6 +1,6 @@
 /* ============================================================
    La Cantera · Delivery · Mapa del Controlador y Despacho (PC)
-   Centro de Control en tiempo real con OpenStreetMap y Esri Satelital.
+   Centro de Control en tiempo real con OpenStreetMap, Esri Oscuro y Satelital.
    ============================================================ */
 import type { CanalDelivery } from './delivery';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
@@ -8,6 +8,8 @@ import L from 'leaflet';
 import { Link } from 'react-router';
 import 'leaflet/dist/leaflet.css';
 import { useMisPermisos, useMisAcciones } from '@/lib/api/usuarios';
+import { useMisRoles } from '@/lib/api/catalogo';
+import { useSesion } from '@/lib/sesion';
 import { useRealtime } from '@/shared/lib/useRealtime';
 import { ConfirmDialog } from '@/shared/ui/Modal';
 import { toast } from '@/shared/ui/Toast';
@@ -21,12 +23,17 @@ import {
 import { escaparHtml, ubicacionVieja } from './deliveryPanel';
 import { distanciaMetros } from './deliveryMovil';
 import {
-  LUGAR_ALMACEN_GENERAL, RECALCULAR_RUTA_M, calcularRuta, claveRuta, distanciaTxt, duracionTxt, paradasRuta, puntoLugar,
-  urlNavegacionDestino, type ParadaRuta, type PuntoMapa, type RutaCalculada,
+  LUGAR_ALMACEN_GENERAL, RECALCULAR_RUTA_M, calcularMejorRuta, claveRuta, distanciaTxt,
+  tiempoRutaTxt as duracionTxt, puntoLugar, urlGoogleMapsRuta, urlNavegacionDestino,
+  type ParadaRuta, type PuntoMapa, type RutaCalculada,
 } from './deliveryRutas';
-import {
-  obtenerDiferenciador, type DiferenciadorRepartidor,
-} from './deliveryIdentificadores';
+import { obtenerDiferenciador, type DiferenciadorRepartidor } from './deliveryIdentificadores';
+import { useAtencionesDelivery, crearAtencion } from './atenciones.repository';
+import { AtencionesDelivery } from './AtencionesDelivery';
+import { DURACIONES_ATENCION } from './atenciones';
+import { IconoAyuda } from './IconoAyuda';
+import { armarRecorrido, etiquetaPedidoRecorrido } from './recorridoDelivery';
+import { LiberarPedidoAdmin } from './LiberarPedidoAdmin';
 
 const ZOOM_INICIAL = 13;
 
@@ -71,9 +78,11 @@ function globoDetalle(
   }
   if (pedido) {
     const retiro = esRetiroAlmacen(pedido);
+    const vehTxt = [pedido.vehiculo_icono, pedido.vehiculo_etiqueta, pedido.vehiculo_placa].filter(Boolean).join(' ');
     partes.push(
       `<div style="margin-top:4px;padding-top:4px;border-top:1px solid #e5e7eb">`
       + `<b>${escaparHtml(retiro ? pedido.codigo : ocDe(pedido))}</b> · ${escaparHtml(retiro ? `Retiro en ${ALMACEN_RETIRO}` : (pedido.proveedor_nombre ?? '—'))}`
+      + `${vehTxt ? `<br>Vehículo: <b>${escaparHtml(vehTxt)}</b>` : ''}`
       + `${pedido.almacen_destino && !retiro ? `<br>Hacia: ${escaparHtml(pedido.almacen_destino)}` : ''}`
       + `${esRetornoPendiente(pedido) ? '<br><span style="color:#0284c7;font-weight:700">📸 En retorno a almacén</span>' : ''}</div>`,
     );
@@ -81,8 +90,8 @@ function globoDetalle(
   if (prevista) {
     const destinos = prevista.paradas.filter((p) => p.tipo !== 'yo').map((p) => escaparHtml(p.nombre)).join(' → ');
     partes.push(
-      `<div style="margin-top:4px;color:#1d4ed8"><b>🧭 Ruta óptima:</b> ${escaparHtml(distanciaTxt(prevista.ruta.metros))}`
-      + `${prevista.ruta.segundos != null ? ` · ${escaparHtml(duracionTxt(prevista.ruta.segundos))}` : ' (vial)'}`
+      `<div style="margin-top:4px;color:#1d4ed8"><b>🧭 ${prevista.ruta.fuente === 'osrm' ? 'Ruta vial' : 'Línea aproximada'}:</b> ${escaparHtml(distanciaTxt(prevista.ruta.metros))}`
+      + `${prevista.ruta.segundos != null ? ` · ${escaparHtml(duracionTxt(prevista.ruta.segundos))}` : ''}`
       + `${destinos ? `<br>${destinos}` : ''}</div>`,
     );
   }
@@ -96,34 +105,66 @@ export function DeliveryMapa({
   pedidos,
   canal = 'delivery',
   repartidorEnfocar,
+  pedidoEnfocar,
+  expandido = false,
+  onToggleExpandir,
 }: {
   pedidos: PedidoDelivery[];
   canal?: CanalDelivery;
   repartidorEnfocar?: string | null;
+  pedidoEnfocar?: PedidoDelivery | null;
+  expandido?: boolean;
+  onToggleExpandir?: () => void;
 }) {
+  const { session } = useSesion();
+  const { roles } = useMisRoles();
   const { puede } = useMisPermisos();
   const acciones = useMisAcciones();
+  const isAdmin = roles.includes('ADMIN');
   const modCanal = canal === 'carga_pesada' ? 'CARGA_PESADA' : 'DELIVERY';
   const puedeMarcar =
-    puede(modCanal, 'ESCRITURA')
+    isAdmin
+    || puede(modCanal, 'ESCRITURA')
     || acciones.puede(`${modCanal}.OPERAR`)
     || acciones.puede(`${modCanal}.CONTROL`);
-  const puedeCompras = puede('COMPRAS', 'LECTURA') || acciones.puede('COMPRAS.VER_COMPRAS');
+  const puedeCompras = isAdmin || puede('COMPRAS', 'LECTURA') || acciones.puede('COMPRAS.VER');
+
   const contenedor = useRef<HTMLDivElement | null>(null);
   const mapa = useRef<L.Map | null>(null);
   const capa = useRef<L.LayerGroup | null>(null);
   const capaLugares = useRef<L.LayerGroup | null>(null);
+  const capaProveedores = useRef<L.LayerGroup | null>(null);
+  const capaAtenciones = useRef<L.LayerGroup | null>(null);
   const capaRutas = useRef<L.LayerGroup | null>(null);
   const [ubicaciones, setUbicaciones] = useState<UbicacionDelivery[]>([]);
   const [rastro, setRastro] = useState<Map<string, PuntoRastro[]>>(() => new Map());
   const [error, setError] = useState<string | null>(null);
   const [ahora, setAhora] = useState(() => Date.now());
   const [modoAlmacen, setModoAlmacen] = useState(false);
+  const [modoAtencion, setModoAtencion] = useState(false);
+  const [notaAtencion, setNotaAtencion] = useState('');
+  const [vigenciaAtencion, setVigenciaAtencion] = useState(15);
+  const [enviandoAtenciones, setEnviandoAtenciones] = useState(0);
+  const [proveedoresVisibles, setProveedoresVisibles] = useState(true);
+  const [conductoresVisibles, setConductoresVisibles] = useState(true);
+  const [lugaresVisibles, setLugaresVisibles] = useState(true);
+  const avisos = useAtencionesDelivery(
+    pedidos.filter((p) => ['por_tomar', 'aceptado', 'en_ruta'].includes(p.estado)).map((p) => p.orden_id),
+  );
   const [almacenPendiente, setAlmacenPendiente] = useState<PuntoMapa | null>(null);
   const [seleccionado, setSeleccionado] = useState<string | null>(repartidorEnfocar ?? null);
+  const [alcanceRuta, setAlcanceRuta] = useState<'pedido' | 'conductor'>('pedido');
 
   useEffect(() => {
-    if (repartidorEnfocar) setSeleccionado(repartidorEnfocar);
+    setAlcanceRuta('pedido');
+    setSeleccionado(pedidoEnfocar?.repartidor_id ?? null);
+  }, [pedidoEnfocar?.orden_id, pedidoEnfocar?.pedido_id, pedidoEnfocar?.repartidor_id]);
+
+  useEffect(() => {
+    if (repartidorEnfocar) {
+      setSeleccionado(repartidorEnfocar);
+      setAlcanceRuta('conductor');
+    }
   }, [repartidorEnfocar]);
 
   const pedidoPorId = useMemo(() => {
@@ -131,7 +172,10 @@ export function DeliveryMapa({
     for (const p of pedidos) if (p.pedido_id) mp.set(p.pedido_id, p);
     return mp;
   }, [pedidos]);
-  const idsEnCurso = useMemo(() => pedidos.filter((p) => enCurso(p)).map((p) => p.pedido_id as string).sort().join(','), [pedidos]);
+  const idsEnCurso = useMemo(
+    () => pedidos.filter((p) => enCurso(p)).map((p) => p.pedido_id as string).sort().join(','),
+    [pedidos],
+  );
 
   const { provs, lugares } = useUbicacionesRuta(pedidos.map((p) => p.proveedor_id));
   const almacenGeneral = useMemo(() => puntoLugar(lugares, LUGAR_ALMACEN_GENERAL), [lugares]);
@@ -157,14 +201,46 @@ export function DeliveryMapa({
     return () => clearInterval(t);
   }, []);
 
+  async function guardarAtencion(pedido: PedidoDelivery, punto: PuntoMapa) {
+    setEnviandoAtenciones((v) => v + 1);
+    try {
+      await crearAtencion(pedido.orden_id, punto, notaAtencion, vigenciaAtencion);
+      void avisos.recargar();
+    } catch (e) {
+      toast(e instanceof Error ? e.message : 'No se pudo guardar la indicación.', 'error');
+    } finally {
+      setEnviandoAtenciones((v) => v - 1);
+    }
+  }
+
   const alClic = useRef<((p: PuntoMapa) => void) | null>(null);
   useEffect(() => {
-    alClic.current = modoAlmacen ? (p) => setAlmacenPendiente(p) : null;
-  }, [modoAlmacen]);
+    alClic.current = modoAtencion && pedidoEnfocar && enCurso(pedidoEnfocar) && puedeMarcar
+      ? (punto) => { void guardarAtencion(pedidoEnfocar, punto); }
+      : modoAlmacen
+        ? (p) => setAlmacenPendiente(p)
+        : null;
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [modoAlmacen, modoAtencion, pedidoEnfocar, puedeMarcar, notaAtencion, vigenciaAtencion]);
 
   useEffect(() => {
     if (!contenedor.current || mapa.current) return;
-    const m = L.map(contenedor.current, { center: CENTRO_MAPA_DEFECTO, zoom: ZOOM_INICIAL });
+    const centroInicial: [number, number] = almacenGeneral
+      ? [almacenGeneral.lat, almacenGeneral.lng]
+      : CENTRO_MAPA_DEFECTO;
+    const m = L.map(contenedor.current, { center: centroInicial, zoom: ZOOM_INICIAL });
+
+    const oscuroBase = L.tileLayer('https://server.arcgisonline.com/ArcGIS/rest/services/Canvas/World_Dark_Gray_Base/MapServer/tile/{z}/{y}/{x}', {
+      maxZoom: 19,
+      maxNativeZoom: 16,
+      attribution: '&copy; Esri',
+    });
+    const oscuroLabels = L.tileLayer('https://server.arcgisonline.com/ArcGIS/rest/services/Canvas/World_Dark_Gray_Reference/MapServer/tile/{z}/{y}/{x}', {
+      maxZoom: 19,
+      maxNativeZoom: 16,
+      attribution: '&copy; Esri',
+    });
+    const oscuro = L.layerGroup([oscuroBase, oscuroLabels]);
     const calles = L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', {
       maxZoom: 19,
       attribution: '&copy; OpenStreetMap',
@@ -174,45 +250,80 @@ export function DeliveryMapa({
       attribution: 'Imágenes &copy; Esri',
     });
     calles.addTo(m);
-    L.control.layers({ Calles: calles, Satelital: satelital }, undefined, { position: 'topright' }).addTo(m);
+
     L.control.scale({ imperial: false }).addTo(m);
     capaRutas.current = L.layerGroup().addTo(m);
     capaLugares.current = L.layerGroup().addTo(m);
     capa.current = L.layerGroup().addTo(m);
+    capaProveedores.current = L.layerGroup().addTo(m);
+    capaAtenciones.current = L.layerGroup().addTo(m);
+
+    L.control.layers({ Calles: calles, Oscuro: oscuro, Satelital: satelital }, {
+      Atención: capaAtenciones.current,
+      Proveedores: capaProveedores.current,
+      Conductores: capa.current,
+      'Puntos de interés': capaLugares.current,
+      Rutas: capaRutas.current,
+    }, { position: 'topright' }).addTo(m);
+
+    m.on('layeradd layerremove', () => {
+      if (capaProveedores.current) setProveedoresVisibles(m.hasLayer(capaProveedores.current));
+      if (capa.current) setConductoresVisibles(m.hasLayer(capa.current));
+      if (capaLugares.current) setLugaresVisibles(m.hasLayer(capaLugares.current));
+    });
+
+    const resize = new ResizeObserver(() => m.invalidateSize());
+    resize.observe(contenedor.current);
     m.on('click', (e: L.LeafletMouseEvent) => alClic.current?.({ lat: e.latlng.lat, lng: e.latlng.lng }));
     mapa.current = m;
 
     const t = setTimeout(() => m.invalidateSize(), 120);
     return () => {
+      resize.disconnect();
       clearTimeout(t);
       m.remove();
       mapa.current = null;
       capa.current = null;
       capaLugares.current = null;
+      capaProveedores.current = null;
+      capaAtenciones.current = null;
       capaRutas.current = null;
     };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
   useEffect(() => {
-    if (almacenGeneral && mapa.current && ubicaciones.length === 0 && !seleccionado) {
-      mapa.current.setView([almacenGeneral.lat, almacenGeneral.lng], ZOOM_INICIAL);
-    }
-  }, [almacenGeneral, ubicaciones.length, seleccionado]);
+    const t = setTimeout(() => mapa.current?.invalidateSize(), 180);
+    return () => clearTimeout(t);
+  }, [expandido]);
 
   useEffect(() => {
     const el = contenedor.current;
-    if (el) el.style.cursor = modoAlmacen ? 'crosshair' : '';
-  }, [modoAlmacen]);
+    if (el) el.style.cursor = modoAlmacen || modoAtencion ? 'crosshair' : '';
+    if (modoAtencion) mapa.current?.doubleClickZoom.disable();
+    else mapa.current?.doubleClickZoom.enable();
+  }, [modoAlmacen, modoAtencion, pedidoEnfocar]);
 
   const diferenciadores = useMemo(() => {
     const mp = new Map<string, DiferenciadorRepartidor>();
     const ids = [...new Set(ubicaciones.map((u) => u.repartidor_id))].sort();
     ids.forEach((id, idx) => {
       const u = ubicaciones.find((x) => x.repartidor_id === id);
-      mp.set(id, obtenerDiferenciador(id, u?.repartidor_nombre || u?.repartidor_email, canal, idx));
+      const base = obtenerDiferenciador(id, u?.repartidor_nombre || u?.repartidor_email, canal, idx);
+      const pedido = u?.pedido_id ? pedidoPorId.get(u.pedido_id) : undefined;
+      if (pedido && (pedido.vehiculo_icono || pedido.vehiculo_color || pedido.vehiculo_etiqueta)) {
+        mp.set(id, {
+          ...base,
+          icono: pedido.vehiculo_icono || base.icono,
+          color: pedido.vehiculo_color || base.color,
+          codigo: pedido.vehiculo_etiqueta ? pedido.vehiculo_etiqueta.slice(0, 12) : base.codigo,
+        });
+      } else {
+        mp.set(id, base);
+      }
     });
     return mp;
-  }, [ubicaciones, canal]);
+  }, [ubicaciones, pedidoPorId, canal]);
 
   const [previstas, setPrevistas] = useState<Map<string, RutaPrevista>>(() => new Map());
   const origenes = useRef(new Map<string, PuntoMapa>());
@@ -225,14 +336,14 @@ export function DeliveryMapa({
     const pendientes: Array<{ rep: string; clave: string; paradas: ParadaRuta[] }> = [];
 
     for (const u of ubicaciones) {
-      const pedido = u.pedido_id ? pedidoPorId.get(u.pedido_id) : undefined;
+      const pedido = pedidos.find((p) => p.repartidor_id === u.repartidor_id && enCurso(p));
       if (!enCurso(pedido) || ubicacionVieja(u.actualizado_en, ahora) || !Number.isFinite(u.lat) || !Number.isFinite(u.lng)) continue;
       activos.add(u.repartidor_id);
       const aqui = { lat: u.lat, lng: u.lng };
       const antes = origenes.current.get(u.repartidor_id);
       const origen = antes && distanciaMetros(antes, aqui) <= RECALCULAR_RUTA_M ? antes : aqui;
       origenes.current.set(u.repartidor_id, origen);
-      const paradas = paradasRuta(pedido as PedidoDelivery, origen, provs, almacenGeneral);
+      const paradas = armarRecorrido(pedidos.filter((p) => p.repartidor_id === u.repartidor_id && enCurso(p)), origen, provs, lugares).paradas;
       if (paradas.length < 2) continue;
       const clave = claveRuta(paradas.map((p) => p.punto));
       if (previstasRef.current.get(u.repartidor_id)?.clave !== clave) pendientes.push({ rep: u.repartidor_id, clave, paradas });
@@ -243,13 +354,13 @@ export function DeliveryMapa({
       setPrevistas((prev) => { const n = new Map(prev); sobran.forEach((k) => n.delete(k)); return n; });
     }
     for (const x of pendientes) {
-      void calcularRuta(x.paradas.map((p) => p.punto)).then((ruta) => {
-        if (!vivo || !ruta) return;
+      void calcularMejorRuta(x.paradas.map((p) => p.punto)).then((ruta) => {
+        if (!vivo) return;
         setPrevistas((prev) => new Map(prev).set(x.rep, { clave: x.clave, ruta, paradas: x.paradas }));
       });
     }
     return () => { vivo = false; };
-  }, [ubicaciones, pedidoPorId, provs, almacenGeneral, ahora]);
+  }, [ubicaciones, pedidoPorId, pedidos, provs, lugares, almacenGeneral, ahora]);
 
   useEffect(() => {
     const g = capa.current;
@@ -262,15 +373,14 @@ export function DeliveryMapa({
       const pedido = u.pedido_id ? pedidoPorId.get(u.pedido_id) : undefined;
       const esSel = seleccionado === u.repartidor_id;
 
-      const marker = L.marker([u.lat, u.lng], {
+      L.marker([u.lat, u.lng], {
         icon: iconoControlador(dif, vieja, esSel),
         title: `${dif.codigo} · ${dif.nombreVisible}`,
         zIndexOffset: esSel ? 1800 : vieja ? 0 : 1000,
       })
         .bindPopup(globoDetalle(u, dif, pedido, vieja, previstas.get(u.repartidor_id)))
-        .on('click', () => setSeleccionado(u.repartidor_id));
-
-      marker.addTo(g);
+        .on('click', () => { setSeleccionado(u.repartidor_id); setAlcanceRuta('conductor'); })
+        .addTo(g);
     }
   }, [ubicaciones, pedidoPorId, ahora, previstas, diferenciadores, seleccionado, canal]);
 
@@ -278,6 +388,7 @@ export function DeliveryMapa({
     const g = capaRutas.current;
     if (!g) return;
     g.clearLayers();
+    if (pedidoEnfocar || seleccionado) return;
 
     for (const u of ubicaciones) {
       const dif = diferenciadores.get(u.repartidor_id) ?? obtenerDiferenciador(u.repartidor_id, u.repartidor_nombre, canal);
@@ -332,7 +443,7 @@ export function DeliveryMapa({
         }
       }
     }
-  }, [ubicaciones, rastro, previstas, pedidoPorId, diferenciadores, seleccionado, canal]);
+  }, [ubicaciones, rastro, previstas, pedidoPorId, diferenciadores, seleccionado, pedidoEnfocar, alcanceRuta, canal]);
 
   const porTomar = useMemo(() => pedidos.filter((p) => p.estado === 'por_tomar'), [pedidos]);
   const { gruposProv, sinUbicacion } = useMemo(() => {
@@ -340,11 +451,12 @@ export function DeliveryMapa({
     const sin = new Set<number>();
     for (const p of pedidos) {
       const libre = p.estado === 'por_tomar';
-      if (esRetiroAlmacen(p) || !p.proveedor_id || !(libre || enCurso(p))) continue;
+      if (esRetiroAlmacen(p) || p.proveedor_id == null || !(libre || enCurso(p))) continue;
       const punto = provs.get(p.proveedor_id);
       if (!punto) { sin.add(p.proveedor_id); continue; }
       const g = grupos.get(p.proveedor_id) ?? { nombre: p.proveedor_nombre ?? 'Proveedor', punto, ocs: [], enCurso: 0 };
-      if (libre) g.ocs.push(p); else g.enCurso++;
+      if (libre) g.ocs.push(p);
+      else g.enCurso++;
       grupos.set(p.proveedor_id, g);
     }
     return { gruposProv: [...grupos.values()], sinUbicacion: sin.size };
@@ -353,8 +465,11 @@ export function DeliveryMapa({
 
   useEffect(() => {
     const g = capaLugares.current;
-    if (!g) return;
+    const gp = capaProveedores.current;
+    if (!g || !gp) return;
     g.clearLayers();
+    gp.clearLayers();
+
     for (const x of gruposProv) {
       const urgente = x.ocs.some((p) => p.urgente);
       const lista = x.ocs.map((p) => `<li><b>${escaparHtml(ocDe(p))}</b> · ${escaparHtml(montoTxt(p.total, p.moneda))}${p.urgente ? ' · 🚨 Urgente' : ''}</li>`).join('');
@@ -364,18 +479,90 @@ export function DeliveryMapa({
         zIndexOffset: 400,
       }).bindPopup(`<div style="color:#1f2937;font:13px/1.4 system-ui,sans-serif;min-width:180px"><div style="font-weight:700">🏭 ${escaparHtml(x.nombre)}</div>`
         + `${x.ocs.length ? `<div>💰 OC pagadas por tomar:</div><ul style="margin:.2rem 0 0;padding-left:1rem">${lista}</ul>` : ''}`
-        + `${x.enCurso ? `<div>🚚 ${x.enCurso} en curso</div>` : ''}</div>`).addTo(g);
+        + `${x.enCurso ? `<div>🚚 ${x.enCurso} en curso</div>` : ''}</div>`).addTo(gp);
     }
+
     if (almacenGeneral) {
       L.marker([almacenGeneral.lat, almacenGeneral.lng], {
-        icon: chipLugar(`🏬 ${escaparHtml(ALMACEN_RETIRO.toUpperCase())}${retirosPorTomar ? ` · ${retirosPorTomar} retiro${retirosPorTomar === 1 ? '' : 's'}` : ''}`, '#374151'),
+        icon: chipLugar(`🏬 ${escaparHtml(ALMACEN_RETIRO)}${retirosPorTomar ? ` · ${retirosPorTomar} retiro${retirosPorTomar === 1 ? '' : 's'}` : ''}`, '#374151'),
         zIndexOffset: 600,
       }).addTo(g);
     }
-    if (almacenPendiente) {
-      L.circleMarker([almacenPendiente.lat, almacenPendiente.lng], { radius: 9, color: '#7c3aed', weight: 3, fillColor: '#c4b5fd', fillOpacity: 0.9 }).addTo(g);
+    for (const lugar of lugares) {
+      if (lugar.clave === LUGAR_ALMACEN_GENERAL) continue;
+      const pt = puntoLugar(lugares, lugar.clave);
+      if (pt) {
+        L.marker([pt.lat, pt.lng], { icon: chipLugar(`📍 ${escaparHtml(lugar.nombre)}`, '#475569') }).addTo(g);
+      }
     }
-  }, [gruposProv, almacenGeneral, retirosPorTomar, almacenPendiente]);
+    if (almacenPendiente) {
+      L.circleMarker([almacenPendiente.lat, almacenPendiente.lng], {
+        radius: 9,
+        color: '#7c3aed',
+        weight: 3,
+        fillColor: '#c4b5fd',
+        fillOpacity: 0.9,
+      }).addTo(g);
+    }
+  }, [gruposProv, almacenGeneral, lugares, retirosPorTomar, almacenPendiente]);
+
+  const [rutaPedido, setRutaPedido] = useState<RutaCalculada | null>(null);
+  const pedidosRecorrido = useMemo(() => {
+    if (alcanceRuta === 'pedido') return pedidoEnfocar ? [pedidoEnfocar] : [];
+    const conductor = seleccionado ?? pedidoEnfocar?.repartidor_id;
+    const propios = conductor ? pedidos.filter((p) => p.repartidor_id === conductor && enCurso(p)) : [];
+    return propios.length ? propios : pedidoEnfocar ? [pedidoEnfocar] : [];
+  }, [alcanceRuta, seleccionado, pedidoEnfocar, pedidos]);
+
+  const paradasPedido = useMemo(() => {
+    if (!pedidosRecorrido.length) return [];
+    const unidad = ubicaciones.find((u) => u.repartidor_id === pedidosRecorrido[0].repartidor_id
+      && !ubicacionVieja(u.actualizado_en, ahora) && Number.isFinite(u.lat) && Number.isFinite(u.lng));
+    const origen = unidad ? origenes.current.get(unidad.repartidor_id) ?? { lat: unidad.lat, lng: unidad.lng } : null;
+    return armarRecorrido(pedidosRecorrido, origen, provs, lugares).paradas;
+  }, [pedidosRecorrido, provs, lugares, ubicaciones, ahora]);
+
+  useEffect(() => {
+    let vigente = true;
+    setRutaPedido(null);
+    if (paradasPedido.length >= 2) {
+      void calcularMejorRuta(paradasPedido.map((p) => p.punto)).then((r) => { if (vigente) setRutaPedido(r); });
+    }
+    return () => { vigente = false; };
+  }, [paradasPedido]);
+
+  useEffect(() => {
+    const m = mapa.current;
+    const g = capaRutas.current;
+    if (!m || !g || !rutaPedido) return;
+    const linea = L.polyline(rutaPedido.linea, {
+      color: rutaPedido.fuente === 'osrm' ? '#d97706' : '#64748b',
+      weight: 6,
+      dashArray: rutaPedido.fuente === 'recta' ? '6 10' : undefined,
+    }).addTo(g);
+    return () => { linea.remove(); };
+  }, [rutaPedido, ubicaciones, rastro, previstas, pedidoPorId, diferenciadores, seleccionado, pedidoEnfocar, alcanceRuta, canal]);
+
+  useEffect(() => {
+    if (rutaPedido && mapa.current && rutaPedido.linea.length >= 2) {
+      mapa.current.fitBounds(L.latLngBounds(rutaPedido.linea), { padding: [48, 48], maxZoom: 16 });
+    }
+  }, [rutaPedido]);
+
+  useEffect(() => {
+    const g = capaAtenciones.current;
+    if (!g) return;
+    g.clearLayers();
+    for (const a of avisos.atenciones) {
+      L.marker([a.punto.lat, a.punto.lng], {
+        icon: chipLugar('<span class="dlv-atencion-pulso">⚠ ATENCIÓN</span>', '#b45309'),
+        zIndexOffset: 2200,
+        interactive: !modoAtencion,
+      })
+        .bindPopup(`<div style="color:#1f2937"><b>⚠ ${escaparHtml(a.autor)}</b><p>${escaparHtml(a.nota)}</p><small>Hasta ${escaparHtml(fechaHoraVE(a.vence))}</small></div>`)
+        .addTo(g);
+    }
+  }, [avisos.atenciones, modoAtencion]);
 
   async function guardarAlmacen() {
     if (!almacenPendiente) return;
@@ -397,11 +584,15 @@ export function DeliveryMapa({
     const puntos: L.LatLng[] = ubicaciones.filter((u) => Number.isFinite(u.lat) && Number.isFinite(u.lng)).map((u) => L.latLng(u.lat, u.lng));
     gruposProv.forEach((x) => puntos.push(L.latLng(x.punto.lat, x.punto.lng)));
     if (almacenGeneral) puntos.push(L.latLng(almacenGeneral.lat, almacenGeneral.lng));
-    if (!puntos.length) { m.setView(CENTRO_MAPA_DEFECTO, ZOOM_INICIAL); return; }
+    if (!puntos.length) {
+      m.setView(almacenGeneral ? [almacenGeneral.lat, almacenGeneral.lng] : CENTRO_MAPA_DEFECTO, ZOOM_INICIAL);
+      return;
+    }
     m.fitBounds(L.latLngBounds(puntos), { padding: [48, 48], maxZoom: 16 });
   }
 
   function enfocarUnidad(repId: string) {
+    setAlcanceRuta('conductor');
     setSeleccionado(repId);
     const u = ubicaciones.find((x) => x.repartidor_id === repId);
     if (mapa.current && u && Number.isFinite(u.lat) && Number.isFinite(u.lng)) {
@@ -415,56 +606,207 @@ export function DeliveryMapa({
   const repSel = seleccionado ? ubicaciones.find((u) => u.repartidor_id === seleccionado) : null;
   const difSel = seleccionado ? (diferenciadores.get(seleccionado) ?? obtenerDiferenciador(seleccionado, repSel?.repartidor_nombre, canal)) : null;
   const pedidoSel = repSel?.pedido_id ? pedidoPorId.get(repSel.pedido_id) : null;
-  const prevSel = seleccionado ? previstas.get(seleccionado) : null;
+  const prevSel = seleccionado && rutaPedido ? { ruta: rutaPedido, paradas: paradasPedido } : null;
   const paradaSiguiente = prevSel?.paradas.find((p) => p.tipo !== 'yo');
   const urlGmaps = paradaSiguiente && repSel ? urlNavegacionDestino(paradaSiguiente.punto, { lat: repSel.lat, lng: repSel.lng }) : null;
+  const inconsistenciasRecorrido = pedidosRecorrido.length ? armarRecorrido(pedidosRecorrido, null, provs, lugares).sinUbicacion : [];
 
   return (
-    <div className="card">
-      <div className="card-title" style={{ display: 'flex', alignItems: 'center', gap: '.6rem', flexWrap: 'wrap' }}>
-        <span>🗺 Centro de Despacho y Rutas en Vivo</span>
-        <span className="badge success">{conSenal} con señal</span>
-        {ubicaciones.length - conSenal > 0 && <span className="badge warning">{ubicaciones.length - conSenal} sin señal</span>}
-        {enRutaConMapa > 0 && <span className="badge info">🧭 {enRutaConMapa} en ruta</span>}
-        <span style={{ marginLeft: 'auto', display: 'flex', gap: '.4rem', flexWrap: 'wrap' }}>
-          {puedeCompras && (
-            <Link to="/app/compras/proveedores" className="btn btn-ghost btn-sm" title="Marca la ubicación en Proveedores › Editar › «Ubicación en el mapa»">📍 Ubicar proveedores</Link>
-          )}
+    <div className="card dlv-mapa-shell">
+      <div className="dlv-mapa-bar">
+        <div className="dlv-mapa-status">
+          <strong>🗺 Mapa en vivo</strong>
+          <span className="dlv-mapa-stat ok">● {conSenal} en línea</span>
+          {ubicaciones.length - conSenal > 0 && <span className="dlv-mapa-stat warn">● {ubicaciones.length - conSenal} sin señal</span>}
+          {enRutaConMapa > 0 && <span className="dlv-mapa-stat info">🧭 {enRutaConMapa} en ruta</span>}
+        </div>
+        <div className="dlv-mapa-tools">
+          <select className="dlv-map-tool-btn dlv-ruta-selector" aria-label="Ruta a mostrar" value={alcanceRuta} onChange={(e) => setAlcanceRuta(e.target.value as 'pedido' | 'conductor')}>
+            <option value="pedido" disabled={!pedidoEnfocar}>Ruta del pedido</option>
+            <option value="conductor" disabled={!seleccionado && !pedidoEnfocar?.repartidor_id}>Ruta del conductor</option>
+          </select>
           {puedeMarcar && (
-            <button type="button" className={`btn btn-sm ${modoAlmacen ? 'btn-primary' : 'btn-ghost'}`} onClick={() => { setModoAlmacen((v) => !v); setAlmacenPendiente(null); }}>
-              {modoAlmacen ? '✕ Cancelar marcado' : almacenGeneral ? `📍 Mover ${ALMACEN_RETIRO}` : `📍 Marcar ${ALMACEN_RETIRO}`}
+            <button
+              type="button"
+              className={`dlv-map-tool-btn dlv-atencion-accion ${modoAtencion ? 'activo' : ''}`}
+              aria-pressed={modoAtencion}
+              disabled={!pedidoEnfocar || !enCurso(pedidoEnfocar)}
+              title="Selecciona un pedido tomado para avisar a su conductor"
+              onClick={() => { setModoAtencion((v) => !v); setModoAlmacen(false); }}
+            >
+              {modoAtencion ? '✓ Dejar de marcar' : '⚠ Atención'}
             </button>
           )}
-          <button type="button" className="btn btn-ghost btn-sm" onClick={verATodos}>🎯 Ver a todos</button>
-          <button
-            type="button"
-            className="btn btn-ghost btn-sm"
-            onClick={() => mapa.current?.setView(almacenGeneral ? [almacenGeneral.lat, almacenGeneral.lng] : CENTRO_MAPA_DEFECTO, ZOOM_INICIAL)}
-          >
-            📍 Centrar zona
-          </button>
-        </span>
+          <details className="dlv-control-popover">
+            <summary className="dlv-map-tool-btn">Capas ▾</summary>
+            <div className="dlv-popover-contenido">
+              <button
+                type="button"
+                className={`dlv-map-tool-btn ${proveedoresVisibles ? 'activo' : ''}`}
+                aria-pressed={proveedoresVisibles}
+                onClick={() => { const m = mapa.current; const g = capaProveedores.current; if (m && g) { if (m.hasLayer(g)) m.removeLayer(g); else m.addLayer(g); } }}
+              >
+                📍 Proveedores ({gruposProv.length})
+              </button>
+              <button
+                type="button"
+                className={`dlv-map-tool-btn ${conductoresVisibles ? 'activo' : ''}`}
+                aria-pressed={conductoresVisibles}
+                onClick={() => { const m = mapa.current; const g = capa.current; if (m && g) { if (m.hasLayer(g)) m.removeLayer(g); else m.addLayer(g); } }}
+              >
+                🛵 Conductores
+              </button>
+              <button
+                type="button"
+                className={`dlv-map-tool-btn ${lugaresVisibles ? 'activo' : ''}`}
+                aria-pressed={lugaresVisibles}
+                onClick={() => { const m = mapa.current; const g = capaLugares.current; if (m && g) { if (m.hasLayer(g)) m.removeLayer(g); else m.addLayer(g); } }}
+              >
+                📌 Puntos de interés
+              </button>
+            </div>
+          </details>
+          <button type="button" className="dlv-map-tool-btn" onClick={verATodos} title="Encuadrar todos los conductores">🎯 Ver todos</button>
+          {onToggleExpandir && (
+            <button type="button" className="dlv-map-tool-btn" onClick={onToggleExpandir}>
+              {expandido ? '⤡ Reducir mapa' : '⤢ Ampliar mapa'}
+            </button>
+          )}
+          <details className="dlv-control-popover">
+            <summary className="dlv-map-tool-btn">Más ▾</summary>
+            <div className="dlv-popover-contenido">
+              <button
+                type="button"
+                className="dlv-map-tool-btn"
+                onClick={() => mapa.current?.setView(almacenGeneral ? [almacenGeneral.lat, almacenGeneral.lng] : CENTRO_MAPA_DEFECTO, ZOOM_INICIAL)}
+              >
+                Centrar zona
+              </button>
+              {puedeCompras && pedidoEnfocar?.proveedor_id != null && (
+                <Link
+                  to={`/app/compras/proveedores/${pedidoEnfocar.proveedor_id}`}
+                  className="dlv-map-tool-btn"
+                  title={`Abrir la ficha de ${pedidoEnfocar.proveedor_nombre || 'este proveedor'} en Compras`}
+                >
+                  ↗ Ficha del proveedor
+                </Link>
+              )}
+              {puedeMarcar && (
+                <button
+                  type="button"
+                  className={`dlv-map-tool-btn ${modoAlmacen ? 'activo' : ''}`}
+                  onClick={() => { setModoAlmacen((v) => !v); setModoAtencion(false); setAlmacenPendiente(null); }}
+                >
+                  {modoAlmacen ? '✕ Cancelar ubicación' : almacenGeneral ? `📍 Reubicar ${ALMACEN_RETIRO}` : `📍 Ubicar ${ALMACEN_RETIRO}`}
+                </button>
+              )}
+            </div>
+          </details>
+        </div>
       </div>
 
-      {error && <div className="aviso warning" style={{ marginBottom: '.6rem' }}><span className="aviso-icono">⚠</span><div>{error}</div></div>}
-      {modoAlmacen && (
-        <div className="aviso info sm" style={{ marginBottom: '.6rem' }}>
-          <span className="aviso-icono">📍</span><div>Haz clic en el mapa donde queda el {ALMACEN_RETIRO} (usa «Satelital» para ubicarlo mejor).</div>
-        </div>
-      )}
-      {(sinUbicacion > 0 || (!almacenGeneral && !modoAlmacen)) && (
-        <div className="aviso info sm" style={{ marginBottom: '.6rem', alignItems: 'center' }}>
-          <span className="aviso-icono">📍</span>
-          <div style={{ flex: 1 }}>
-            {sinUbicacion > 0 && <>{sinUbicacion} proveedor(es) con pedidos todavía no están en el mapa: sin ellos no hay ruta ni «más cercano». </>}
-            {!almacenGeneral && <>{ALMACEN_RETIRO} sin ubicar en mapa: las rutas terminan en el proveedor{puedeMarcar ? ` (usa «📍 Marcar ${ALMACEN_RETIRO}»)` : ''}. </>}
-          </div>
-          {sinUbicacion > 0 && puedeCompras && <Link to="/app/compras/proveedores" className="btn btn-ghost btn-sm">Ubicarlos</Link>}
+      {modoAtencion && (
+        <div className="aviso info dlv-atencion-rapida">
+          <strong>Toca para avisar · {pedidoEnfocar ? ocDe(pedidoEnfocar) : 'selecciona un pedido tomado'}</strong>
+          <input
+            aria-label="Descripción opcional de Atención"
+            className="input"
+            maxLength={300}
+            value={notaAtencion}
+            onChange={(e) => setNotaAtencion(e.target.value)}
+            placeholder="Descripción opcional"
+          />
+          <select
+            aria-label="Duración de Atención"
+            className="select"
+            value={vigenciaAtencion}
+            onChange={(e) => setVigenciaAtencion(Number(e.target.value))}
+          >
+            {DURACIONES_ATENCION.map((d) => <option key={d.segundos} value={d.segundos}>{d.texto}</option>)}
+          </select>
+          <small role="status">{enviandoAtenciones ? `Enviando ${enviandoAtenciones}…` : 'Cada toque crea un aviso. Puedes seguir marcando.'}</small>
         </div>
       )}
 
-      <div style={{ position: 'relative', borderRadius: 10, overflow: 'hidden', isolation: 'isolate' }}>
-        <div ref={contenedor} style={{ height: 'min(70vh, 560px)', minHeight: 340, width: '100%', background: '#e2e8f0' }} />
+      {sinUbicacion > 0 && <small className="dlv-proveedores-sin-gps">{sinUbicacion} proveedor(es) sin ubicación GPS.</small>}
+      {avisos.error && (
+        <div className="aviso warning" role="alert">
+          {avisos.error}
+          <button type="button" className="btn btn-ghost btn-sm" onClick={() => void avisos.recargar()}>Reintentar</button>
+        </div>
+      )}
+      <AtencionesDelivery
+        atenciones={avisos.atenciones.filter((a) => a.ordenId === pedidoEnfocar?.orden_id)}
+        usuarioId={session?.user?.id}
+        controlador={puedeMarcar}
+        onRecargar={() => void avisos.recargar()}
+        onEnfocar={(a) => {
+          if (mapa.current && capaAtenciones.current) mapa.current.addLayer(capaAtenciones.current);
+          mapa.current?.setView([a.punto.lat, a.punto.lng], 17);
+        }}
+      />
+      {error && <div className="aviso warning" style={{ marginBottom: '.45rem' }}><span className="aviso-icono">⚠</span><div>{error}</div></div>}
+      {modoAlmacen && (
+        <div className="aviso info sm" style={{ marginBottom: '.45rem' }}>
+          <span className="aviso-icono">📍</span><div>Haz clic en el mapa donde queda el {ALMACEN_RETIRO} (usa «Satelital» si prefieres).</div>
+        </div>
+      )}
+
+      {pedidosRecorrido.length > 0 && (
+        <details className="dlv-ruta-plegable">
+          <summary>
+            <strong>
+              {alcanceRuta === 'pedido'
+                ? etiquetaPedidoRecorrido(pedidosRecorrido[0])
+                : `${pedidosRecorrido[0].repartidor_nombre || 'Conductor'} · ${pedidosRecorrido.length} pedidos`}
+            </strong>
+            <span>
+              {rutaPedido
+                ? (rutaPedido.fuente === 'osrm'
+                  ? `Recorrido sugerido · ${distanciaTxt(rutaPedido.metros)} · ${duracionTxt(rutaPedido.segundos)}`
+                  : 'Servicio vial no disponible · línea aproximada, no navegable')
+                : paradasPedido.length >= 2 ? 'Calculando ruta…' : 'Ruta incompleta · faltan coordenadas'}
+            </span>
+            <span className="dlv-ruta-ver">Detalle ▾</span>
+          </summary>
+          <div className="dlv-ruta-resumen">
+            {rutaPedido?.resumenVia && <span>Vía {rutaPedido.resumenVia}</span>}
+            {inconsistenciasRecorrido.length > 0 && (
+              <small>Recorrido incompleto: faltan coordenadas en {inconsistenciasRecorrido.map(etiquetaPedidoRecorrido).join(', ')}.</small>
+            )}
+            <details className="dlv-recorrido-paradas">
+              <summary>Ver paradas y pedidos</summary>
+              <ol>
+                {paradasPedido.filter((p) => p.tipo !== 'yo').map((p, i) => (
+                  <li key={`${p.tipo}-${i}`}>
+                    <strong>{i === 0 ? 'Próxima: ' : ''}{p.tipo === 'recogida' ? 'Recoger' : 'Entregar'} · {p.nombre}</strong>
+                    <small>{p.pedidos.map(etiquetaPedidoRecorrido).join(', ')}</small>
+                  </li>
+                ))}
+              </ol>
+            </details>
+            {pedidoEnfocar && <LiberarPedidoAdmin pedido={pedidoEnfocar} onHecho={() => void cargar()} />}
+            <small>{paradasPedido.map((p) => (p.tipo === 'yo' ? 'Conductor' : p.nombre)).join(' → ')}</small>
+            <details>
+              <summary><IconoAyuda /> Tiempo estimado</summary>
+              <small>*Con tráfico: escenario orientativo de 50 % más de tiempo, no congestión medida. No es el tiempo transcurrido del pedido.</small>
+            </details>
+            {paradasPedido.length >= 2 && (
+              <a
+                className="dlv-map-tool-btn"
+                href={urlGoogleMapsRuta(paradasPedido.map((p) => p.punto), true) ?? undefined}
+                target="_blank"
+                rel="noopener noreferrer"
+              >
+                🧭 Abrir navegación
+              </a>
+            )}
+          </div>
+        </details>
+      )}
+
+      <div className={`dlv-mapa-wrap ${expandido ? 'expandido' : ''}`} style={{ position: 'relative', borderRadius: 10, overflow: 'hidden', isolation: 'isolate' }}>
+        <div ref={contenedor} style={{ height: expandido ? 'min(76vh, 680px)' : 'min(64vh, 520px)', minHeight: 380, width: '100%', background: '#0b121c' }} />
 
         {seleccionado && repSel && difSel && (
           <div className="dlv-hud-controlador">
@@ -509,7 +851,7 @@ export function DeliveryMapa({
             {prevSel && (
               <div className="dlv-hud-telemetria">
                 <span>🧭 <strong>{distanciaTxt(prevSel.ruta.metros)}</strong></span>
-                <span>⏱ <strong>{duracionTxt(prevSel.ruta.segundos) || 'Vía OSRM'}</strong></span>
+                <span>⏱ <strong>{duracionTxt(prevSel.ruta.segundos) || 'Sin ruta vial'}</strong></span>
                 {urlGmaps && (
                   <a
                     href={urlGmaps}
@@ -599,13 +941,13 @@ export function DeliveryMapa({
         </div>
       )}
 
-      <div className="muted" style={{ display: 'flex', flexWrap: 'wrap', gap: '.35rem 1.1rem', margin: '.55rem 0 0', fontSize: '.8rem' }} aria-label="Leyenda">
-        <span><span style={{ color: '#2563eb' }}>●</span> 🛵 Unidad / Repartidor con código identificador único</span>
-        <span><span style={{ color: '#9ca3af' }}>●</span> Sin señal reciente</span>
-        <span><span style={{ color: '#d97706' }}>●</span> 🏭 Proveedor con OC por tomar (<span style={{ color: '#dc2626' }}>rojo</span> = urgente)</span>
-        <span><span style={{ color: '#2563eb' }}>●</span> 🏭 Proveedor con pedido en curso</span>
-        <span><span style={{ color: '#374151' }}>●</span> 🏬 {ALMACEN_RETIRO}</span>
-        <span>┄━ Ruta óptima animada (flujo hacia destino)</span>
+      <div className="dlv-mapa-leyenda" aria-label="Leyenda">
+        <span><i style={{ background: 'var(--success)' }} /> En línea</span>
+        <span><i style={{ background: '#64748b' }} /> Sin señal</span>
+        <span><i style={{ background: 'var(--warning)' }} /> Proveedor</span>
+        <span><i style={{ background: 'var(--danger)' }} /> Urgente</span>
+        <span>🏬 {ALMACEN_RETIRO}</span>
+        <span>┄ Ruta óptima</span>
       </div>
 
       {almacenPendiente && (
