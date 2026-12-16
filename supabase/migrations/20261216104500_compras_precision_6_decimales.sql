@@ -554,7 +554,7 @@ begin
   v_tasa := coalesce(
     nullif((v_o.oferta_detalle ->> 'tasa_bs')::numeric, 0),
     nullif((v_of.detalle ->> 'tasa_bs')::numeric, 0),
-    (select t.tasa from public.obtener_tasa('EUR', 'VES', (v_o.creada_en at time zone 'America/Caracas')::date, 'BCV') t),
+    (select t.tasa from public.obtener_tasa('EUR', 'VES', (coalesce(v_o.oc_creada_en, v_o.creado_en) at time zone 'America/Caracas')::date, 'BCV') t),
     (select t.tasa from public.obtener_tasa('EUR', 'VES', current_date, 'BCV') t)
   );
 
