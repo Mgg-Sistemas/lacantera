@@ -7,8 +7,7 @@ import { SelectBuscable } from '@/components/ui/SelectBuscable'
 import { cn } from '@/lib/cn'
 import { useArticulos, type Proveedor } from '@/lib/api/catalogo'
 import { useEditarOc, useUnidadesSolicitantes, type Orden } from '@/lib/api/pedidos'
-import { money } from '@/lib/pedidos'
-import { CONDICIONES_PAGO, parseMontoEs, r2, r4, totalDesdePartes } from '@/lib/ofertas'
+import { CONDICIONES_PAGO, moneyCotizacion, parseMontoEs, r6, totalDesdePartes } from '@/lib/ofertas'
 import { mensajeDe, toast } from '@/lib/avisosFlotantes'
 import { comoNumero } from '@/lib/formato'
 
@@ -88,11 +87,11 @@ export function EditarOcModal({
   const [notas, setNotas] = useState(o.notas ?? '')
   const [agregarArt, setAgregarArt] = useState('')
 
-  const subtotal = r2(filas.reduce((a, f) => a + parseMontoEs(f.cantidad) * r4(parseMontoEs(f.precio)), 0))
-  const desc = Math.max(0, r2(parseMontoEs(descuento)))
-  const ivaN = Math.max(0, r2(parseMontoEs(iva)))
-  const igtfN = Math.max(0, r2(parseMontoEs(igtf)))
-  const ajN = r2(parseMontoEs(ajuste))
+  const subtotal = r6(filas.reduce((a, f) => a + parseMontoEs(f.cantidad) * parseMontoEs(f.precio), 0))
+  const desc = Math.max(0, r6(parseMontoEs(descuento)))
+  const ivaN = Math.max(0, r6(parseMontoEs(iva)))
+  const igtfN = Math.max(0, r6(parseMontoEs(igtf)))
+  const ajN = r6(parseMontoEs(ajuste))
   const total = totalDesdePartes({ subtotal, descuento: desc, iva: ivaN, igtf: igtfN, iva_incluido: ivaIncluido && ivaN > 0, ajuste: ajN })
   const cambiaProv = provId !== (o.proveedor_id ? String(o.proveedor_id) : '')
 
@@ -137,7 +136,7 @@ export function EditarOcModal({
             sku: f.sku,
             nombre: f.nombre,
             cantidad: parseMontoEs(f.cantidad),
-            precio: r4(parseMontoEs(f.precio)),
+            precio: parseMontoEs(f.precio),
             marca: f.marca.trim() || null,
             modelo: f.modelo.trim() || null,
             finalidad: f.finalidad.trim() || null,
@@ -295,11 +294,11 @@ export function EditarOcModal({
                       className={cn(CAMPO, 'text-right')}
                       inputMode="decimal"
                       value={f.precio}
-                      onChange={(e) => setFila(f.sku, { precio: comoNumero(e.target.value, { maxDecimales: 4, sinNegativos: true }) })}
+                      onChange={(e) => setFila(f.sku, { precio: comoNumero(e.target.value, { maxDecimales: 6, sinNegativos: true }) })}
                       aria-label="Precio unitario"
                     />
                   </td>
-                  <td className="px-2 py-1 text-right font-mono">{money(parseMontoEs(f.cantidad) * parseMontoEs(f.precio))}</td>
+                  <td className="px-2 py-1 text-right font-mono">{moneyCotizacion(r6(parseMontoEs(f.cantidad) * parseMontoEs(f.precio)))}</td>
                   <td className="px-2 py-1">
                     <Button size="sm" variant="ghost" className="text-danger" title="Quitar este producto" onClick={() => setFilas((fs) => fs.filter((x) => x.sku !== f.sku))}>
                       ✕
@@ -310,11 +309,11 @@ export function EditarOcModal({
             </tbody>
             <tfoot className="text-xs">
               {[
-                ['Subtotal', money(subtotal)],
-                desc ? ['Descuento', `−${money(desc)}`] : null,
-                ivaN ? [ivaIncluido ? 'IVA (incluido en los precios)' : 'IVA', money(ivaN)] : null,
-                igtfN ? ['IGTF', money(igtfN)] : null,
-                ajN ? [ajusteMotivo ? `Ajuste · ${ajusteMotivo}` : 'Ajuste', money(ajN)] : null,
+                ['Subtotal', moneyCotizacion(subtotal)],
+                desc ? ['Descuento', `−${moneyCotizacion(desc)}`] : null,
+                ivaN ? [ivaIncluido ? 'IVA (incluido en los precios)' : 'IVA', moneyCotizacion(ivaN)] : null,
+                igtfN ? ['IGTF', moneyCotizacion(igtfN)] : null,
+                ajN ? [ajusteMotivo ? `Ajuste · ${ajusteMotivo}` : 'Ajuste', moneyCotizacion(ajN)] : null,
               ]
                 .filter((x): x is string[] => !!x)
                 .map(([k, v]) => (
@@ -330,7 +329,7 @@ export function EditarOcModal({
                 <td colSpan={todo ? 6 : 3} className="px-2 py-1 text-right">
                   Total
                 </td>
-                <td className="px-2 py-1 text-right font-mono">{money(total)}</td>
+                <td className="px-2 py-1 text-right font-mono">{moneyCotizacion(total)}</td>
                 <td />
               </tr>
             </tfoot>
@@ -356,16 +355,16 @@ export function EditarOcModal({
         </div>
 
         <div className="grid gap-3 sm:grid-cols-3">
-          <Input limite={{ maxDecimales: 2, sinNegativos: true }} label="Descuento obtenido (opcional)" type="number" placeholder="0,00" value={descuento} onChange={(e) => setDescuento(e.target.value)} />
+          <Input limite={{ maxDecimales: 6, sinNegativos: true }} label="Descuento obtenido (opcional)" type="number" placeholder="0,00" value={descuento} onChange={(e) => setDescuento(e.target.value)} />
           {todo ? (
             <>
               <div>
-                <Input limite={{ maxDecimales: 2, sinNegativos: true }} label="IVA (monto)" type="number" placeholder="0,00" value={iva} onChange={(e) => setIva(e.target.value)} />
+                <Input limite={{ maxDecimales: 6, sinNegativos: true }} label="IVA (monto)" type="number" placeholder="0,00" value={iva} onChange={(e) => setIva(e.target.value)} />
                 <div className="mt-1 flex gap-1">
                   <Button
                     size="sm"
                     variant="ghost"
-                    onClick={() => setIva(String(r2(((ivaIncluido ? subtotal : Math.max(0, subtotal - desc)) * 16) / (ivaIncluido ? 116 : 100))))}
+                    onClick={() => setIva(String(r6(((ivaIncluido ? subtotal : Math.max(0, subtotal - desc)) * 16) / (ivaIncluido ? 116 : 100))))}
                   >
                     16 %
                   </Button>
@@ -379,9 +378,9 @@ export function EditarOcModal({
                 </label>
               </div>
               <div>
-                <Input limite={{ maxDecimales: 2, sinNegativos: true }} label="IGTF (monto)" type="number" placeholder="0,00" value={igtf} onChange={(e) => setIgtf(e.target.value)} />
+                <Input limite={{ maxDecimales: 6, sinNegativos: true }} label="IGTF (monto)" type="number" placeholder="0,00" value={igtf} onChange={(e) => setIgtf(e.target.value)} />
                 <div className="mt-1 flex gap-1">
-                  <Button size="sm" variant="ghost" onClick={() => setIgtf(String(r2((Math.max(0, subtotal - desc) * 3) / 100)))}>
+                  <Button size="sm" variant="ghost" onClick={() => setIgtf(String(r6((Math.max(0, subtotal - desc) * 3) / 100)))}>
                     3 %
                   </Button>
                   <Button size="sm" variant="ghost" onClick={() => setIgtf('')}>
@@ -397,7 +396,7 @@ export function EditarOcModal({
           <div>
             <div className="text-ink/75 font-medium">Ajuste frente a la factura (opcional, ± con signo)</div>
             <div className="mt-1 flex flex-wrap gap-2">
-              <input className={cn(CAMPO, 'w-28')} inputMode="decimal" placeholder="0,00" value={ajuste} onChange={(e) => setAjuste(comoNumero(e.target.value, { maxDecimales: 2 }))} aria-label="Ajuste" />
+              <input className={cn(CAMPO, 'w-28')} inputMode="decimal" placeholder="0,00" value={ajuste} onChange={(e) => setAjuste(comoNumero(e.target.value, { maxDecimales: 6 }))} aria-label="Ajuste" />
               <input
                 className={cn(CAMPO, 'min-w-[16rem] flex-1')}
                 maxLength={120}
