@@ -22,6 +22,7 @@ import {
   useTelefonoAdministracion,
   type ArchivoSubido,
   type CuentaProveedor,
+  type Oferta,
   type Orden,
   type ServicioDirecto,
 } from '@/lib/api/pedidos'
@@ -210,6 +211,7 @@ export function DocumentoYRetenciones({
   onFiscal,
   descuento = 0,
   deQue = 'la OC',
+  ofertas,
 }: {
   orden: Orden
   doc: 'factura' | 'nota_entrega'
@@ -222,9 +224,10 @@ export function DocumentoYRetenciones({
   descuento?: number
   /** «la OC» o «el servicio»: de qué es el total. */
   deQue?: string
+  ofertas?: Oferta[]
 }) {
   const { tasas: tasasCot } = useTasasCotizacion()
-  const tasaOc = useMemo(() => resolverTasaOrden(o, [], tasasCot), [o, tasasCot])
+  const tasaOc = useMemo(() => resolverTasaOrden(o, ofertas ?? [], tasasCot), [o, ofertas, tasasCot])
   const oc = useMemo(() => (fiscal ? conDatosFiscales(o, doc, fiscal) : o), [o, doc, fiscal])
   const rets = useMemo(() => (doc === 'factura' ? calcularRetenciones(oc, form) : []), [oc, form, doc])
   const b = basesPago(oc)
@@ -454,6 +457,7 @@ export function MetodoPagoModal({
   onListo,
   onReabrir,
   directo,
+  ofertas,
 }: {
   orden: Orden
   proveedor: Proveedor | undefined
@@ -465,10 +469,12 @@ export function MetodoPagoModal({
   onReabrir?: (motivo: string) => Promise<void>
   /** El servicio directo cuyo pago se indica (la `orden` es `ordenDesdeDirecto(directo)`). */
   directo?: ServicioDirecto
+  /** Ofertas de la orden (para resolver la tasa EUR/USD BCV elegida en la cotización). */
+  ofertas?: Oferta[]
 }) {
   const corrigiendo = modo === 'corregir'
   const { tasas: tasasCot } = useTasasCotizacion()
-  const tasaOc = useMemo(() => resolverTasaOrden(o, [], tasasCot), [o, tasasCot])
+  const tasaOc = useMemo(() => resolverTasaOrden(o, ofertas ?? [], tasasCot), [o, ofertas, tasasCot])
   const indicar = useIndicarMetodoPago()
   const corregir = useCorregirMetodoPago()
   const metodoDirecto = useMetodoPagoServicioDirecto()
@@ -742,6 +748,7 @@ export function MetodoPagoModal({
         <>
           <DocumentoYRetenciones
             orden={o}
+            ofertas={ofertas}
             fiscal={directo ? undefined : fiscal}
             onFiscal={directo ? undefined : setFiscal}
             doc={doc}

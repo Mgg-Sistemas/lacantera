@@ -2032,6 +2032,7 @@ export function OrdenDetailModal({
       {sub.kind === 'metodo' ? (
         <MetodoPagoModal
           orden={o}
+          ofertas={ofertas}
           proveedor={prov}
           modo={sub.modo}
           onClose={() => setSub({ kind: 'none' })}

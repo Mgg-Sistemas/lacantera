@@ -408,13 +408,13 @@ export function montoFinalOferta(o: OfertaCotizada): {
   ajuste: number
   final: number
 } {
-  const impuestos = r2((o.iva_incluido ? 0 : num(o.iva)) + num(o.igtf))
-  const ajuste = r2(num(o.ajuste))
+  const impuestos = r6((o.iva_incluido ? 0 : num(o.iva)) + num(o.igtf))
+  const ajuste = r6(num(o.ajuste))
   const bcv = num(o.precio_total)
   const efe = num(o.precio_efectivo)
-  const base = r2(bcv <= 0 ? efe : efe <= 0 ? bcv : Math.min(efe, bcv))
-  const descuento = Math.min(Math.max(0, r2(num(o.descuento))), base)
-  return { base, descuento, impuestos, ajuste, final: r2(base - descuento + impuestos + ajuste) }
+  const base = r6(bcv <= 0 ? efe : efe <= 0 ? bcv : Math.min(efe, bcv))
+  const descuento = Math.min(Math.max(0, r6(num(o.descuento))), base)
+  return { base, descuento, impuestos, ajuste, final: r6(base - descuento + impuestos + ajuste) }
 }
 
 export const costoEfectivo = (o: OfertaCotizada): number => montoFinalOferta(o).final
@@ -535,23 +535,23 @@ export function recortarOferta(oferta: Oferta, seleccion: Map<string, number | n
   const bcv = filas.reduce((a, f) => a + cant(f) * num(f.precio), 0)
   const usd = filas.reduce((a, f) => a + cant(f) * num(f.precio_usd), 0)
   const subBs = filas.reduce((a, f) => a + cant(f) * precioRenglon(f), 0)
-  const grossOf = num(oferta.precio_total) > 0 ? r2(num(oferta.precio_total)) : totalesRepresentativos(items).usd
-  const fraccion = grossOf > 0 ? Math.min(1, r2(gross) / grossOf) : gross > 0 ? 1 : 0
+  const grossOf = num(oferta.precio_total) > 0 ? r6(num(oferta.precio_total)) : totalesRepresentativos(items).usd
+  const fraccion = grossOf > 0 ? Math.min(1, r6(gross) / grossOf) : gross > 0 ? 1 : 0
   const pr = (v: number | string | null | undefined) => {
     const n = num(v)
-    return n > 0 ? r2(n * fraccion) : 0
+    return n > 0 ? r6(n * fraccion) : 0
   }
   const descuento = pr(oferta.descuento)
   const iva = pr(oferta.iva)
   const igtf = pr(oferta.igtf)
-  const ajuste = r2(num(oferta.ajuste) * fraccion)
+  const ajuste = r6(num(oferta.ajuste) * fraccion)
   const partes = { descuento, iva, igtf, iva_incluido: !!oferta.iva_incluido, ajuste }
   const todoUsd = filas.length > 0 && filas.every((f) => num(f.precio_usd) > 0)
   return {
     filas,
     fraccion,
-    subtotalBcv: r2(bcv),
-    subtotalUsd: r2(usd),
+    subtotalBcv: r6(bcv),
+    subtotalUsd: r6(usd),
     todoUsd,
     todoConPrecio: filas.length === seleccion.size && filas.every((f) => precioRenglon(f) > 0 && cant(f) > 0),
     descuento,
@@ -597,7 +597,7 @@ export const codigoMadre = (codigo: string): string => codigo.replace(/-\d+$/, '
 // ---------------------------------------------------------------------------
 
 export const subtotalItems = (items: ItemOrden[]): number =>
-  r2(items.filter((i) => i.comprar !== false).reduce((a, i) => a + num(i.cantidad) * num(i.precio), 0))
+  r6(items.filter((i) => i.comprar !== false).reduce((a, i) => a + num(i.cantidad) * num(i.precio), 0))
 
 export interface Desglose {
   subtotal: number
