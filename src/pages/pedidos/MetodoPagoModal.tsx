@@ -26,7 +26,7 @@ import {
   type ServicioDirecto,
 } from '@/lib/api/pedidos'
 import { money } from '@/lib/pedidos'
-import { infoModalidad, moneyBs, moneyCotizacion, r6, resolverTasaOrden } from '@/lib/ofertas'
+import { infoModalidad, moneyBs, moneyCotizacion, r2, r6, resolverTasaOrden } from '@/lib/ofertas'
 import { useTasasCotizacion } from '@/lib/tasasCotizacion'
 import { MODALIDADES_ENTREGA, type ModalidadEntrega } from '@/shared/lib/types'
 import { useTasaVigente } from '@/lib/api/tasas'
