@@ -13,6 +13,10 @@
 -- ============================================================================
 
 -- 1. Ampliar escala decimal en columnas monetarias de ofertas y OC (de 2 a 6)
+--    `trg_retenciones_al_dia` referencia `total`, `iva` y `descuento_obtenido`
+--    en su cláusula WHEN: se suelta temporalmente y se recrea igual tras el ALTER.
+drop trigger if exists trg_retenciones_al_dia on public.compras_ordenes;
+
 alter table public.compras_ordenes
   alter column total                  type numeric(16, 6),
   alter column oferta_precio_efectivo type numeric(16, 6),
@@ -22,6 +26,19 @@ alter table public.compras_ordenes
   alter column igtf                   type numeric(16, 6),
   alter column ajuste                 type numeric(16, 6),
   alter column total_divisa           type numeric(16, 6);
+
+create trigger trg_retenciones_al_dia
+  before update on public.compras_ordenes
+  for each row
+  when (new.pagada_en is null
+        and new.retenciones <> '[]'::jsonb
+        and (new.total is distinct from old.total
+             or new.iva is distinct from old.iva
+             or new.iva_incluido is distinct from old.iva_incluido
+             or new.descuento_obtenido is distinct from old.descuento_obtenido
+             or new.recibido_total is distinct from old.recibido_total
+             or new.items is distinct from old.items))
+  execute function private.compras_retenciones_al_dia();
 
 alter table public.compras_ofertas
   alter column precio_total    type numeric(16, 6),
