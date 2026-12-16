@@ -12,41 +12,141 @@
 -- tasa de cotización.
 -- ============================================================================
 
--- 1. Ampliar escala decimal en columnas monetarias de ofertas y OC (de 2 a 6)
---    `trg_retenciones_al_dia` referencia `total`, `iva` y `descuento_obtenido`
---    en su cláusula WHEN: se suelta temporalmente y se recrea igual tras el ALTER.
-drop trigger if exists trg_retenciones_al_dia on public.compras_ordenes;
+-- 1. Ampliar escala decimal en columnas monetarias de ofertas y OC (de 2 a 6).
+--    Guarda, suelta temporalmente y recrea de forma automática todas las vistas
+--    dependientes (ej. `retencion_ordenes`) y el trigger `trg_retenciones_al_dia`.
+do $ampliar_columnas$
+declare
+  v_views   jsonb := '[]'::jsonb;
+  v_row     record;
+  v_v       jsonb;
+  v_opts    text;
+  v_priv    record;
+begin
+  for v_row in
+    with recursive deps(oid, depth) as (
+      select distinct rw.ev_class, 1
+        from pg_depend d
+        join pg_rewrite rw on rw.oid = d.objid
+       where d.refobjid in ('public.compras_ordenes'::regclass, 'public.compras_ofertas'::regclass)
+         and rw.ev_class not in ('public.compras_ordenes'::regclass, 'public.compras_ofertas'::regclass)
+      union
+      select distinct rw.ev_class, deps.depth + 1
+        from deps
+        join pg_depend d on d.refobjid = deps.oid
+        join pg_rewrite rw on rw.oid = d.objid
+       where rw.ev_class <> deps.oid
+    ),
+    unicas as (
+      select oid, max(depth) as depth
+        from deps
+       group by oid
+    )
+    select u.oid,
+           u.depth,
+           n.nspname as schema_name,
+           c.relname as view_name,
+           pg_get_viewdef(u.oid, true) as view_def,
+           c.reloptions,
+           pg_get_userbyid(c.relowner) as owner_name,
+           coalesce(
+             (select jsonb_agg(jsonb_build_object(
+                       'grantee', coalesce(nullif(a.grantee::regrole::text, '-'), 'PUBLIC'),
+                       'privilege', a.privilege_type,
+                       'grantable', a.is_grantable
+                     ))
+                from aclexplode(c.relacl) a),
+             '[]'::jsonb
+           ) as grants
+      from unicas u
+      join pg_class c on c.oid = u.oid
+      join pg_namespace n on n.oid = c.relnamespace
+     where c.relkind = 'v'
+     order by u.depth asc, u.oid asc
+  loop
+    v_views := v_views || jsonb_build_array(jsonb_build_object(
+      'schema', v_row.schema_name,
+      'name', v_row.view_name,
+      'def', v_row.view_def,
+      'options', v_row.reloptions,
+      'owner', v_row.owner_name,
+      'grants', v_row.grants
+    ));
+  end loop;
 
-alter table public.compras_ordenes
-  alter column total                  type numeric(16, 6),
-  alter column oferta_precio_efectivo type numeric(16, 6),
-  alter column oferta_precio_bcv      type numeric(16, 6),
-  alter column descuento_obtenido     type numeric(16, 6),
-  alter column iva                    type numeric(16, 6),
-  alter column igtf                   type numeric(16, 6),
-  alter column ajuste                 type numeric(16, 6),
-  alter column total_divisa           type numeric(16, 6);
+  for v_row in
+    select elem
+      from jsonb_array_elements(v_views) with ordinality as t(elem, ord)
+     order by ord desc
+  loop
+    execute format('drop view if exists %I.%I', v_row.elem ->> 'schema', v_row.elem ->> 'name');
+  end loop;
 
-create trigger trg_retenciones_al_dia
-  before update on public.compras_ordenes
-  for each row
-  when (new.pagada_en is null
-        and new.retenciones <> '[]'::jsonb
-        and (new.total is distinct from old.total
-             or new.iva is distinct from old.iva
-             or new.iva_incluido is distinct from old.iva_incluido
-             or new.descuento_obtenido is distinct from old.descuento_obtenido
-             or new.recibido_total is distinct from old.recibido_total
-             or new.items is distinct from old.items))
-  execute function private.compras_retenciones_al_dia();
+  drop trigger if exists trg_retenciones_al_dia on public.compras_ordenes;
 
-alter table public.compras_ofertas
-  alter column precio_total    type numeric(16, 6),
-  alter column precio_efectivo type numeric(16, 6),
-  alter column descuento       type numeric(16, 6),
-  alter column iva             type numeric(16, 6),
-  alter column igtf            type numeric(16, 6),
-  alter column ajuste          type numeric(16, 6);
+  alter table public.compras_ordenes
+    alter column total                  type numeric(16, 6),
+    alter column oferta_precio_efectivo type numeric(16, 6),
+    alter column oferta_precio_bcv      type numeric(16, 6),
+    alter column descuento_obtenido     type numeric(16, 6),
+    alter column iva                    type numeric(16, 6),
+    alter column igtf                   type numeric(16, 6),
+    alter column ajuste                 type numeric(16, 6),
+    alter column total_divisa           type numeric(16, 6);
+
+  alter table public.compras_ofertas
+    alter column precio_total    type numeric(16, 6),
+    alter column precio_efectivo type numeric(16, 6),
+    alter column descuento       type numeric(16, 6),
+    alter column iva             type numeric(16, 6),
+    alter column igtf            type numeric(16, 6),
+    alter column ajuste          type numeric(16, 6);
+
+  create trigger trg_retenciones_al_dia
+    before update on public.compras_ordenes
+    for each row
+    when (new.pagada_en is null
+          and new.retenciones <> '[]'::jsonb
+          and (new.total is distinct from old.total
+               or new.iva is distinct from old.iva
+               or new.iva_incluido is distinct from old.iva_incluido
+               or new.descuento_obtenido is distinct from old.descuento_obtenido
+               or new.recibido_total is distinct from old.recibido_total
+               or new.items is distinct from old.items))
+    execute function private.compras_retenciones_al_dia();
+
+  for v_v in select * from jsonb_array_elements(v_views) loop
+    v_opts := '';
+    if v_v -> 'options' is not null and jsonb_typeof(v_v -> 'options') = 'array' and jsonb_array_length(v_v -> 'options') > 0 then
+      select ' with (' || string_agg(val, ', ') || ')'
+        into v_opts
+        from jsonb_array_elements_text(v_v -> 'options') val;
+    end if;
+
+    execute format('create view %I.%I%s as %s',
+      v_v ->> 'schema', v_v ->> 'name', coalesce(v_opts, ''), v_v ->> 'def');
+
+    if nullif(v_v ->> 'owner', '') is not null then
+      execute format('alter view %I.%I owner to %I',
+        v_v ->> 'schema', v_v ->> 'name', v_v ->> 'owner');
+    end if;
+
+    for v_priv in
+      select g ->> 'grantee' as grantee,
+             g ->> 'privilege' as privilege,
+             coalesce((g ->> 'grantable')::boolean, false) as grantable
+        from jsonb_array_elements(v_v -> 'grants') g
+    loop
+      execute format('grant %s on %I.%I to %s%s',
+        v_priv.privilege,
+        v_v ->> 'schema',
+        v_v ->> 'name',
+        case when upper(v_priv.grantee) = 'PUBLIC' then 'PUBLIC' else v_priv.grantee end,
+        case when v_priv.grantable then ' with grant option' else '' end);
+    end loop;
+  end loop;
+end
+$ampliar_columnas$;
 
 -- 2. Funciones de cálculo sin redondeo a 2 decimales (precisión 6 decimales)
 create or replace function private.compras_total_items(p_items jsonb)
