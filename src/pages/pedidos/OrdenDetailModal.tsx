@@ -16,7 +16,6 @@ import { useTasaVigente } from '@/lib/api/tasas'
 import { leerFirmasEncendidas } from '@/lib/api/firmas'
 import {
   BUCKET_OFERTAS,
-  BUCKET_PEDIDOS,
   useAnularOc,
   useAprobarOc,
   useCambiarModalidad,
@@ -109,11 +108,11 @@ import {
 import type { ArchivoArmado } from '@/lib/ficha/armado'
 import { armarOrdenCompraPdf, armarSolicitudCotizacionPdf, armarSolicitudPedidoPdf } from '@/lib/ficha/pedidosPdf'
 import { mensajeDe, toast } from '@/lib/avisosFlotantes'
-import { abrirDeAlmacen } from '@/lib/abrirArchivo'
 import { comoNumero, fecha as fechaCorta } from '@/lib/formato'
 import { ModalWhatsappCompra } from '@/pages/compras/ModalWhatsappCompra'
 import { ConfirmDialog, MotivoModal } from './Dialogos'
 import { AprobarOcModal } from './AprobarOcModal'
+import { ImagenesOrdenPreview, imagenesDeOrdenYMadre } from './ImagenesOrdenPreview'
 import { OfertasComparativa } from './OfertasComparativa'
 import { AgregarOfertaModal } from './AgregarOfertaModal'
 import { AceptarOfertaModal } from './AceptarOfertaModal'
@@ -304,6 +303,7 @@ export function OrdenDetailModal({
     () => (o.parent_orden_id ? (ordenes.find((x) => x.id === o.parent_orden_id) ?? o) : o),
     [o, ordenes],
   )
+  const imagenesSolicitud = useMemo(() => imagenesDeOrdenYMadre(o, madre), [o, madre])
   const hijas = useMemo(() => ordenes.filter((x) => x.parent_orden_id === madre.id), [ordenes, madre.id])
   const misHijas = o.parent_orden_id ? [] : hijas
   const pendientesMadre = useMemo(() => itemsPendientes(madre, hijas), [madre, hijas])
@@ -628,12 +628,6 @@ export function OrdenDetailModal({
       texto: textoOcNoSePagara(o, { ...datosMensaje, motivo, noProcede }),
     })
   }
-
-  // Sin la dirección del almacén en la barra (ver `abrirArchivo.ts`).
-  const verImagen = (path: string, deOferta = false, nombre?: string) =>
-    deOferta
-      ? abrirDeAlmacen(BUCKET_OFERTAS, path, nombre, 'Adjunto de la oferta')
-      : abrirDeAlmacen(BUCKET_PEDIDOS, path, nombre, `Imagen de ${o.codigo}`)
 
   async function onCambiarModalidad() {
     const a = o.modalidad_pago === 'usd' ? 'bs' : 'usd'
@@ -1105,15 +1099,9 @@ export function OrdenDetailModal({
         ) : null}
 
         <div>
-          {o.imagenes?.length ? (
-            <Fila k="Imágenes de referencia">
-              <div className="flex flex-wrap gap-1.5">
-                {o.imagenes.map((a, i) => (
-                  <Button key={a.path} size="sm" variant="ghost" onClick={() => void verImagen(a.path, false, a.filename)}>
-                    📷 Ver imagen{o.imagenes.length > 1 ? ` ${i + 1}` : ''}
-                  </Button>
-                ))}
-              </div>
+          {imagenesSolicitud.length ? (
+            <Fila k={o.parent_orden_id ? 'Imágenes de la solicitud / orden' : 'Imágenes de referencia'}>
+              <ImagenesOrdenPreview imagenes={imagenesSolicitud} />
             </Fila>
           ) : null}
           <Fila k="Código">
@@ -1404,13 +1392,9 @@ export function OrdenDetailModal({
           {o.oferta_motivo?.trim() || o.oferta_motivo_adjuntos?.length ? (
             <Fila k="📝 Motivo de elección">
               {o.oferta_motivo ? <div>{o.oferta_motivo}</div> : null}
-              <div className="flex flex-wrap gap-1">
-                {(o.oferta_motivo_adjuntos ?? []).map((a) => (
-                  <Button key={a.path} size="sm" variant="ghost" onClick={() => void verImagen(a.path, true, a.filename)}>
-                    📎 {a.filename}
-                  </Button>
-                ))}
-              </div>
+              {o.oferta_motivo_adjuntos?.length ? (
+                <ImagenesOrdenPreview imagenes={o.oferta_motivo_adjuntos} bucket={BUCKET_OFERTAS} compacto />
+              ) : null}
             </Fila>
           ) : null}
           {o.motivo?.trim() ? <Fila k="Motivo">{o.motivo}</Fila> : null}
@@ -2179,6 +2163,7 @@ export function OrdenDetailModal({
         <AprobarOcModal
           orden={o}
           proveedor={prov?.nombre ?? ''}
+          imagenes={imagenesSolicitud}
           onCerrar={() => setAprobando(false)}
           onAprobada={alAprobar}
           onNoSePagara={alNoSePagara}

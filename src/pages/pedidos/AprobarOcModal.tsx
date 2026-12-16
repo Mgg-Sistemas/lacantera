@@ -9,10 +9,12 @@ import {
   useAprobarOc,
   useNoSePagara,
   type EstadoOrden,
+  type Imagen,
   type MotivoNoPago,
   type Orden,
 } from '@/lib/api/pedidos'
 import { mensajeDe, toast } from '@/lib/avisosFlotantes'
+import { ImagenesOrdenPreview } from './ImagenesOrdenPreview'
 
 /*
   ✔ APROBAR OC CON «MOTIVO DE PAGO» (la dueña, 09/11/2026: «esa función está
@@ -33,12 +35,14 @@ const ORDEN_MOTIVOS: MotivoNoPago[] = ['sin_fondos', 'esperando_jefe', 'no_proce
 export function AprobarOcModal({
   orden: o,
   proveedor,
+  imagenes = [],
   onCerrar,
   onAprobada,
   onNoSePagara,
 }: {
   orden: Orden
   proveedor: string
+  imagenes?: Imagen[]
   onCerrar: () => void
   onAprobada: (estado: EstadoOrden | undefined) => void
   /** El texto del motivo, para armar el WhatsApp. */
@@ -117,6 +121,15 @@ export function AprobarOcModal({
         </>
       }
     >
+      <div className="mb-3" hidden={!imagenes.length}>
+        {imagenes.length ? (
+          <ImagenesOrdenPreview
+            imagenes={imagenes}
+            titulo="📷 Fotos / adjuntos de la solicitud de pedido"
+            compacto
+          />
+        ) : null}
+      </div>
       <section className="border-royal-500/70 rounded-[10px] border px-4 py-3">
         <div className="flex flex-wrap items-center justify-between gap-2">
           <h4 className="text-ink/70 text-xs font-bold tracking-wider uppercase">💼 Motivo de pago</h4>

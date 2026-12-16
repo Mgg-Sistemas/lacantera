@@ -4,7 +4,8 @@ import { Button } from '@/components/ui/Button'
 import { Chip } from '@/components/ui/Chip'
 import { Textarea } from '@/components/ui/Textarea'
 import { cn } from '@/lib/cn'
-import { subirAdjuntosOferta, useAceptarOferta, type Orden } from '@/lib/api/pedidos'
+import { BUCKET_OFERTAS, subirAdjuntosOferta, useAceptarOferta, type Orden } from '@/lib/api/pedidos'
+import { ImagenesOrdenPreview, imagenesDeOrdenYMadre } from './ImagenesOrdenPreview'
 import { fmtCant, money } from '@/lib/pedidos'
 import {
   agruparVariantes,
@@ -53,6 +54,7 @@ export function AceptarOfertaModal({
 }) {
   const oferta = scored.oferta
   const aceptar = useAceptarOferta()
+  const imagenesSp = useMemo(() => imagenesDeOrdenYMadre(orden, madre), [orden, madre])
   const esHija = !!orden.parent_orden_id
   const { tasas } = useTasasCotizacion(oferta.detalle?.tasa_tipo === 'USDT')
   const tr = useMemo(() => resolverTasaOferta(oferta, tasas), [oferta, tasas])
@@ -176,6 +178,23 @@ export function AceptarOfertaModal({
             <strong className="text-royal-700 dark:text-royal-300 font-mono">Total en Bs: {tr.enBs(final)}</strong>
           ) : null}
         </div>
+
+        {imagenesSp.length ? (
+          <ImagenesOrdenPreview
+            imagenes={imagenesSp}
+            titulo="📷 Fotos / adjuntos de la solicitud de pedido"
+            compacto
+          />
+        ) : null}
+
+        {oferta.adjuntos?.length ? (
+          <ImagenesOrdenPreview
+            imagenes={oferta.adjuntos}
+            bucket={BUCKET_OFERTAS}
+            titulo="📎 Adjuntos de esta cotización"
+            compacto
+          />
+        ) : null}
         <p className="text-ink/70">
           {variantes
             ? 'Este proveedor cotizó algún producto en varias marcas. Elegí cuál marca se compra de cada uno (no se compran todas). Se muestran los precios en Bs (BCV) y en $ (USD).'
