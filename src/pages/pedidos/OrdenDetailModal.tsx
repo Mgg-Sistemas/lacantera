@@ -310,7 +310,7 @@ export function OrdenDetailModal({
 
   // MGG: el panel sale en la pestaña OC y en la de servicios.
   const veOfertas = permisos.compras && ESTADOS_CON_OFERTAS.has(o.estado)
-  const ofertasQ = useOfertas(permisos.compras ? [madre.id] : [])
+  const ofertasQ = useOfertas(permisos.compras || (!!o.oc_codigo && !!o.proveedor_id) ? [madre.id] : [])
   const ofertas = useMemo(() => ofertasQ.data ?? [], [ofertasQ.data])
   const { data: stats } = useEstadisticasProveedores(permisos.compras)
   const { data: proveedores, isFetched: proveedoresListos } = useProveedores(false)
@@ -427,6 +427,7 @@ export function OrdenDetailModal({
   }
 
   const ofertaAceptada = ofertas.find((f) => f.estado === 'aceptada' && f.proveedor_id === o.proveedor_id) ?? null
+  const adjuntosOfertaGanadora = useMemo(() => ofertaAceptada?.adjuntos ?? [], [ofertaAceptada])
 
   function pdfOc() {
     void armarPdf(`${o.clase === 'servicio' ? 'Orden de servicio' : 'Orden de compra'} ${o.oc_codigo ?? o.codigo}`, async () => {
@@ -1102,6 +1103,11 @@ export function OrdenDetailModal({
           {imagenesSolicitud.length ? (
             <Fila k={o.parent_orden_id ? 'Imágenes de la solicitud / orden' : 'Imágenes de referencia'}>
               <ImagenesOrdenPreview imagenes={imagenesSolicitud} />
+            </Fila>
+          ) : null}
+          {adjuntosOfertaGanadora.length ? (
+            <Fila k="Adjuntos de la cotización ganadora">
+              <ImagenesOrdenPreview imagenes={adjuntosOfertaGanadora} bucket={BUCKET_OFERTAS} />
             </Fila>
           ) : null}
           <Fila k="Código">
@@ -2164,6 +2170,7 @@ export function OrdenDetailModal({
           orden={o}
           proveedor={prov?.nombre ?? ''}
           imagenes={imagenesSolicitud}
+          adjuntosOferta={adjuntosOfertaGanadora}
           onCerrar={() => setAprobando(false)}
           onAprobada={alAprobar}
           onNoSePagara={alNoSePagara}

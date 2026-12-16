@@ -6,6 +6,7 @@ import { Textarea } from '@/components/ui/Textarea'
 import { cn } from '@/lib/cn'
 import { money, MOTIVO_NO_PAGO } from '@/lib/pedidos'
 import {
+  BUCKET_OFERTAS,
   useAprobarOc,
   useNoSePagara,
   type EstadoOrden,
@@ -36,6 +37,7 @@ export function AprobarOcModal({
   orden: o,
   proveedor,
   imagenes = [],
+  adjuntosOferta = [],
   onCerrar,
   onAprobada,
   onNoSePagara,
@@ -43,6 +45,7 @@ export function AprobarOcModal({
   orden: Orden
   proveedor: string
   imagenes?: Imagen[]
+  adjuntosOferta?: Imagen[]
   onCerrar: () => void
   onAprobada: (estado: EstadoOrden | undefined) => void
   /** El texto del motivo, para armar el WhatsApp. */
@@ -121,11 +124,19 @@ export function AprobarOcModal({
         </>
       }
     >
-      <div className="mb-3" hidden={!imagenes.length}>
+      <div className="mb-3 space-y-2" hidden={!imagenes.length && !adjuntosOferta.length}>
         {imagenes.length ? (
           <ImagenesOrdenPreview
             imagenes={imagenes}
             titulo="📷 Fotos / adjuntos de la solicitud de pedido"
+            compacto
+          />
+        ) : null}
+        {adjuntosOferta.length ? (
+          <ImagenesOrdenPreview
+            imagenes={adjuntosOferta}
+            bucket={BUCKET_OFERTAS}
+            titulo="📎 Adjuntos de la cotización ganadora"
             compacto
           />
         ) : null}
