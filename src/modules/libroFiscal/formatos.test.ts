@@ -54,7 +54,7 @@ describe('formato del comprobante (R8): lo que no trae la versión es de fábric
       { campo: 'monto', rotulo: 'RETENIDO', orden: 0, ancho: 90 },
       { campo: 'alicuota', visible: true },
     ] });
-    expect(f.columnas.map((c) => c.campo)).toEqual(['monto', 'factura', 'control', 'fecha', 'total_factura', 'base', 'pct', 'causado', 'sustraendo']);
+    expect(f.columnas.map((c) => c.campo)).toEqual(['monto', 'factura', 'control', 'fecha', 'total_factura', 'exento', 'base', 'pct', 'causado', 'sustraendo']);
     expect(f.columnas[0]).toMatchObject({ rotulo: 'RETENIDO', ancho: 90 });
   });
 
@@ -72,7 +72,7 @@ describe('formato del comprobante (R8): lo que no trae la versión es de fábric
   it('G.O. 43.484: impuesto causado en IVA e ISLR, campo manual aparte y leyenda configurable vacía', () => {
     expect(columnasFabrica('iva').map((c) => c.campo)).toEqual([
       'operacion', 'fecha', 'factura', 'control', 'nd', 'nc', 'clase', 'afectada',
-      'total_factura', 'sin_derecho', 'base', 'alicuota', 'iva', 'monto',
+      'total_factura', 'sin_derecho', 'exento', 'base', 'alicuota', 'iva', 'monto',
     ]);
     expect(columnasFabrica('iva').map((c) => [c.campo, c.rotulo])).toContainEqual(['iva', 'IMPUESTO CAUSADO']);
     expect(columnasFabrica('iva').map((c) => [c.campo, c.rotulo])).toContainEqual(['monto', 'IMPUESTO RETENIDO']);

@@ -56,13 +56,14 @@ export function columnasFabrica(tipo: TipoImpuesto): ColumnaFormato[] {
         ['afectada', 'NUMERO DE FACTURA AFECTADA'],
         ['total_factura', 'MONTO TOTAL FACTURA / NOTA DEBITO'],
         ['sin_derecho', 'SIN DERECHO A CREDITO IVA'],
+        ['exento', 'MONTO EXENTO'],
         ['base', 'BASE IMPONIBLE'],
         ['alicuota', 'ALICUOTA'],
         ['iva', 'IMPUESTO CAUSADO'],
         ['monto', 'IMPUESTO RETENIDO'],
       ]
     : tipo === 'islr'
-      ? [['factura', 'DOCUMENTO'], ['control', 'N° CONTROL'], ['fecha', 'FECHA'], ['concepto', 'CONCEPTO'], ['total_factura', 'TOTAL FACTURA'], ['base', 'BASE IMPONIBLE'], ['pct', '% RET.'], ['causado', 'IMPUESTO CAUSADO'], ['sustraendo', 'SUSTRAENDO'], ['monto', 'MONTO RETENIDO']]
+      ? [['factura', 'DOCUMENTO'], ['control', 'N° CONTROL'], ['fecha', 'FECHA'], ['concepto', 'CONCEPTO'], ['total_factura', 'TOTAL FACTURA'], ['exento', 'MONTO EXENTO'], ['base', 'BASE IMPONIBLE'], ['pct', '% RET.'], ['causado', 'IMPUESTO CAUSADO'], ['sustraendo', 'SUSTRAENDO'], ['monto', 'MONTO RETENIDO']]
       : tipo === 'municipal'
         ? [['operacion', 'OPER. N°'], ['factura', 'DOCUMENTO'], ['control', 'N° CONTROL'], ['fecha', 'FECHA'], ['concepto', 'CONCEPTO'], ['total_factura', 'TOTAL FACTURA'], ['base', 'BASE IMPONIBLE'], ['pct', '% RET.'], ['monto', 'MONTO RETENIDO']]
         : [['factura', 'DOCUMENTO'], ['fecha', 'FECHA'], ['control', 'N° CONTROL'], ['base', 'BASE IMPONIBLE'], ['pct', '% RET.'], ['monto', 'MONTO RETENIDO']];
@@ -78,7 +79,7 @@ export function columnasCatalogo(tipo: TipoImpuesto): ColumnaFormato[] {
   const base = columnasFabrica(tipo);
   const ya = new Set(base.map((c) => c.campo));
   const extras: Array<[string, string]> = tipo === 'iva'
-    ? [['concepto', 'CONCEPTO']]
+    ? [['concepto', 'CONCEPTO'], ['exento', 'MONTO EXENTO']]
     : tipo === 'islr'
       ? [['exento', 'MONTO EXENTO']]
       : [['concepto', 'CONCEPTO'], ['total_factura', 'TOTAL FACTURA'], ['exento', 'MONTO EXENTO'], ['actividad_codigo', 'CODIGO ACTIVIDAD']];

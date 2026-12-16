@@ -174,7 +174,7 @@ export function valoresDeColumnas(r: RetencionPracticada): Record<string, string
     alicuota: r.alicuota ? `${r.alicuota}%` : '—',
     iva: montoPdf(causadoMonto * signo, r.moneda),
     causado: montoPdf(causadoMonto * signo, r.moneda),
-    sustraendo: r.sustraendo ? montoPdf(r.sustraendo, r.moneda) : '0,00',
+    sustraendo: r.sustraendo ? montoPdf(r.sustraendo * signo, r.moneda) : '0,00',
     pct: `${r.porcentaje}%`,
     monto: montoPdf(r.montoRetenido * signo, r.moneda),
   };
@@ -463,9 +463,10 @@ export async function generarDocComprobanteRetencionPdf(
 
   const tipoDocumento = docCabecera?.tipo_documento ?? r.tipoDocumento ?? null;
   const facturaAfectadaNro = docCabecera?.factura_afectada_nro ?? r.facturaAfectadaNro ?? null;
-  const exentoMonto = docCabecera?.exento != null
-    ? Number(docCabecera.exento)
-    : montoExentoColumna(r);
+  const exentoMonto = montoExentoColumna({
+    exento: docCabecera?.exento != null && Number(docCabecera.exento) > 0 ? Number(docCabecera.exento) : r.exento,
+    sinDerechoCreditoIva: r.sinDerechoCreditoIva,
+  });
   const facturaTotal = docCabecera?.factura_total != null
     ? Number(docCabecera.factura_total)
     : r.facturaTotal != null
@@ -848,13 +849,6 @@ export async function generarDocComprobanteRetencionPdf(
   const valores = valoresDeColumnas(rEnriquecida);
   const cabecera = f.columnas.map((c) => c.rotulo);
   const fila = f.columnas.map((c) => valores[c.campo] ?? '—');
-  const estilosCols: Record<number, { halign?: 'right' | 'left' | 'center'; cellWidth?: number }> = {};
-  f.columnas.forEach((c, i) => {
-    estilosCols[i] = {
-      ...(COLUMNAS_NUMERICAS.has(c.campo) ? { halign: 'right' as const } : c.campo === 'operacion' || c.campo === 'fecha' ? { halign: 'center' as const } : { halign: 'left' as const }),
-      ...(c.ancho ? { cellWidth: c.ancho } : {}),
-    };
-  });
 
   // Fila de totales alineada con las columnas del formato
   const primerColNumericaIdx = f.columnas.findIndex((col) => COLUMNAS_NUMERICAS.has(col.campo));
@@ -873,10 +867,33 @@ export async function generarDocComprobanteRetencionPdf(
     if (c.campo === 'base') return montoPdf(r.baseImponible * signoTabla, r.moneda);
     if (c.campo === 'iva') return montoPdf(causadoTotales * signoTabla, r.moneda);
     if (c.campo === 'causado') return montoPdf(causadoTotales * signoTabla, r.moneda);
-    if (c.campo === 'sustraendo') return r.sustraendo ? montoPdf(r.sustraendo, r.moneda) : '0,00';
+    if (c.campo === 'sustraendo') return r.sustraendo ? montoPdf(r.sustraendo * signoTabla, r.moneda) : '0,00';
     if (c.campo === 'monto') return montoPdf(r.montoRetenido * signoTabla, r.moneda);
     if (i === idxRotuloTotal) return f.rotulos.total || 'TOTALES:';
     return '';
+  });
+
+  const nCols = f.columnas.length;
+  const fontTabla = nCols >= 12 ? 5.8 : nCols >= 10 ? 6.3 : 7.2;
+  const padH = nCols >= 10 ? 2 : 2.5;
+  doc.setFont('helvetica', 'normal');
+  doc.setFontSize(fontTabla);
+
+  const estilosCols: Record<number, { halign?: 'right' | 'left' | 'center'; cellWidth?: number; minCellWidth?: number }> = {};
+  f.columnas.forEach((c, i) => {
+    const baseStyle: { halign?: 'right' | 'left' | 'center'; cellWidth?: number; minCellWidth?: number } = {
+      ...(COLUMNAS_NUMERICAS.has(c.campo) ? { halign: 'right' as const } : c.campo === 'operacion' || c.campo === 'fecha' ? { halign: 'center' as const } : { halign: 'left' as const }),
+    };
+    if (c.ancho) {
+      baseStyle.cellWidth = c.ancho;
+    } else if (COLUMNAS_NUMERICAS.has(c.campo) && c.campo !== 'pct' && c.campo !== 'alicuota') {
+      const wVal = doc.getTextWidth(textoPdf(fila[i] ?? ''));
+      const wTot = doc.getTextWidth(textoPdf(filaTotales[i] ?? ''));
+      baseStyle.minCellWidth = Math.min(92, Math.max(36, Math.ceil(Math.max(wVal, wTot)) + padH * 2 + 2));
+    } else if (c.campo === 'concepto') {
+      baseStyle.minCellWidth = nCols >= 10 ? 80 : 100;
+    }
+    estilosCols[i] = baseStyle;
   });
 
   autoTable(doc, {
@@ -886,8 +903,8 @@ export async function generarDocComprobanteRetencionPdf(
     foot: [filaTotales.map((c) => textoPdf(c))],
     theme: 'plain',
     styles: {
-      fontSize: 7.2,
-      cellPadding: { top: 4, bottom: 4, left: 2.5, right: 2.5 },
+      fontSize: fontTabla,
+      cellPadding: { top: 4, bottom: 4, left: padH, right: padH },
       textColor: [0, 0, 0],
       overflow: 'linebreak',
     },
@@ -895,7 +912,7 @@ export async function generarDocComprobanteRetencionPdf(
       fillColor: false,
       textColor: [0, 0, 0],
       fontStyle: 'normal',
-      fontSize: 7.2,
+      fontSize: fontTabla,
       lineWidth: { top: 0.6, bottom: 0.6 },
       lineColor: [0, 0, 0],
     },
@@ -903,7 +920,7 @@ export async function generarDocComprobanteRetencionPdf(
       fillColor: false,
       textColor: [0, 0, 0],
       fontStyle: 'normal',
-      fontSize: 7.2,
+      fontSize: fontTabla,
       lineWidth: { top: 0.6, bottom: 0.6 },
       lineColor: [0, 0, 0],
       halign: 'right',

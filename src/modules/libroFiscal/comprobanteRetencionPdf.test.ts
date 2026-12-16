@@ -23,7 +23,7 @@ import type { RetencionPracticada } from './retencionesFiscal.repository';
 import {
   cadenaCanonicoFiscal, calcularSha256Hex, generarQrVerificacion, lineaEquivalenteBs, partesComprobante,
   nombreArchivoComprobantePdf, nombreArchivoComprobantesFacturaPdf, normalizarNombreParaArchivo, normalizarNumeroFacturaParaArchivo,
-  conceptoFiscalPdf,
+  conceptoFiscalPdf, valoresDeColumnas,
 } from './comprobanteRetencionPdf';
 
 // Datos inventados: ninguna empresa, proveedor ni cliente real.
@@ -337,6 +337,40 @@ describe('conceptoFiscalPdf · concepto tributario legal en comprobante (Decreto
     expect(conceptoFiscalPdf(r1)).toBe('SERVICIOS');
     const r2 = retencion({ tipo: 'iva', conceptoNombre: 'COMPRAS' });
     expect(conceptoFiscalPdf(r2)).toBe('COMPRAS');
+  });
+
+  it('en ISLR de persona natural refleja el sustraendo y el monto neto retenido', () => {
+    const r = retencion({
+      tipo: 'islr',
+      sujeto: 'pn_residente',
+      baseImponible: 337817.64,
+      porcentaje: 1,
+      impuesto: 3378.18,
+      sustraendo: 35.83,
+      montoRetenido: 3342.34,
+      moneda: 'Bs',
+    });
+    const fila = valoresDeColumnas(r);
+    expect(fila.pct).toBe('1%');
+    expect(fila.sustraendo).toBe('Bs 35,83');
+    expect(fila.monto).toBe('Bs 3.342,34');
+  });
+
+  it('en IVA refleja el monto exento / sin derecho del formulario en ambas columnas (exento y sin_derecho)', () => {
+    const r = retencion({
+      tipo: 'iva',
+      baseImponible: 1000,
+      alicuota: 16,
+      impuesto: 160,
+      porcentaje: 75,
+      montoRetenido: 120,
+      exento: 250,
+      sinDerechoCreditoIva: 250,
+      moneda: 'Bs',
+    });
+    const fila = valoresDeColumnas(r);
+    expect(fila.exento).toBe('Bs 250,00');
+    expect(fila.sin_derecho).toBe('Bs 250,00');
   });
 });
 

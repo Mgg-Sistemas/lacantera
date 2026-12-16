@@ -222,3 +222,12 @@ describe('impuestosReporteActivos (filtro de reporte dinámico)', () => {
     expect(impuestosReporteActivos(new Set<TipoImpuesto>(['regional'])).map((i) => i.key)).toEqual(['estadal']);
   });
 });
+
+describe('ordenarReporte · secuencia SENIAT AAAAMMCCCCCCCC', () => {
+  it('ordena por correlativo real de 8 dígitos aunque el mes de factura retroceda (10 vs 11)', () => {
+    const f1 = ret({ id: 'c1', numeroComprobante: '20261100000001', fecha: '2026-11-10' });
+    const f2 = ret({ id: 'c2', numeroComprobante: '20261000000002', fecha: '2026-10-30' });
+    expect(ordenarReporte([f2, f1], 'comprobante', 'factura').map((r) => r.id)).toEqual(['c1', 'c2']);
+    expect(ordenarReporte([f1, f2], 'comprobante_desc', 'factura').map((r) => r.id)).toEqual(['c2', 'c1']);
+  });
+});
