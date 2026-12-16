@@ -26,7 +26,8 @@ import {
   type ServicioDirecto,
 } from '@/lib/api/pedidos'
 import { money } from '@/lib/pedidos'
-import { infoModalidad, moneyBs, r2 } from '@/lib/ofertas'
+import { infoModalidad, moneyBs, moneyCotizacion, r6, resolverTasaOrden } from '@/lib/ofertas'
+import { useTasasCotizacion } from '@/lib/tasasCotizacion'
 import { MODALIDADES_ENTREGA, type ModalidadEntrega } from '@/shared/lib/types'
 import { useTasaVigente } from '@/lib/api/tasas'
 import {
@@ -222,10 +223,13 @@ export function DocumentoYRetenciones({
   /** «la OC» o «el servicio»: de qué es el total. */
   deQue?: string
 }) {
+  const { tasas: tasasCot } = useTasasCotizacion()
+  const tasaOc = useMemo(() => resolverTasaOrden(o, [], tasasCot), [o, tasasCot])
   const oc = useMemo(() => (fiscal ? conDatosFiscales(o, doc, fiscal) : o), [o, doc, fiscal])
   const rets = useMemo(() => (doc === 'factura' ? calcularRetenciones(oc, form) : []), [oc, form, doc])
   const b = basesPago(oc)
   const totalRet = totalRetenciones(rets)
+  const montoFinal = r6(Math.max(0, b.total - descuento - totalRet))
   const pideIva = !!fiscal && !!onFiscal && doc === 'factura' && ocSinIva(o)
   const hayBs = TIPOS_RETENCION.some((t) => form[t].moneda === 'Bs' && form[t].valor.trim() !== '')
   const tasa = Number(oc.retenciones_tasa) || 0
@@ -374,25 +378,30 @@ export function DocumentoYRetenciones({
           <>
             <div className="flex justify-between">
               <span>{deQue === 'la OC' ? 'Total OC (sin IVA)' : 'Total del servicio (sin IVA)'}</span>
-              <strong className="font-mono">{money(r2(b.total - b.ivaFactura))}</strong>
+              <strong className="font-mono">{moneyCotizacion(r6(b.total - b.ivaFactura))}</strong>
             </div>
             <div className="flex justify-between">
               <span>+ IVA de la factura</span>
-              <strong className="font-mono">+ {money(b.ivaFactura)}</strong>
+              <strong className="font-mono">+ {moneyCotizacion(b.ivaFactura)}</strong>
             </div>
           </>
         ) : null}
-        <div className="flex justify-between">
+        <div className="flex items-start justify-between gap-2">
           <span>
             {deQue === 'la OC' ? 'Total OC' : 'Total del servicio'}
             {b.ivaFactura > 0 || b.iva > 0 ? ' con impuestos' : ''}
           </span>
-          <strong className="font-mono">{money(b.total)}</strong>
+          <div className="text-right font-mono">
+            <strong>{moneyCotizacion(b.total)}</strong>
+            {tasaOc.tasaBs > 0 ? (
+              <span className="text-royal-700 dark:text-royal-300 block text-xs font-semibold">{tasaOc.enBs(b.total)}</span>
+            ) : null}
+          </div>
         </div>
         {descuento > 0 ? (
           <div className="flex justify-between">
             <span>− Descuento en el pago</span>
-            <strong className="text-success font-mono">− {money(descuento)}</strong>
+            <strong className="text-success font-mono">− {moneyCotizacion(descuento)}</strong>
           </div>
         ) : null}
         {rets.map((r) => (
@@ -402,14 +411,26 @@ export function DocumentoYRetenciones({
               {r.moneda === 'Bs' ? ' (se paga en Bs)' : ''}
             </span>
             <strong className="text-danger text-right font-mono">
-              − {money(r.monto)}
+              − {moneyCotizacion(r.monto)}
               {r.moneda === 'Bs' && r.monto_bs ? <span className="text-ink/60 block text-xs">{moneyBs(r.monto_bs)}</span> : null}
             </strong>
           </div>
         ))}
-        <div className="border-hairline mt-1 flex justify-between border-t pt-1 text-base">
-          <span className="font-semibold">Monto a pagar</span>
-          <strong className="text-success font-mono">{money(r2(Math.max(0, b.total - descuento - totalRet)))}</strong>
+        <div className="border-hairline mt-1 flex items-start justify-between gap-2 border-t pt-1 text-base">
+          <div>
+            <span className="font-semibold">Monto a pagar</span>
+            {tasaOc.tasaBs > 0 ? (
+              <span className="text-ink/50 block text-xs font-normal">
+                {tasaOc.info.larga} · {moneyBs(tasaOc.tasaBs)}
+              </span>
+            ) : null}
+          </div>
+          <div className="text-right font-mono">
+            <strong className="text-success block">{moneyCotizacion(montoFinal)}</strong>
+            {tasaOc.tasaBs > 0 ? (
+              <strong className="text-royal-700 dark:text-royal-300 block text-sm">{tasaOc.enBs(montoFinal)}</strong>
+            ) : null}
+          </div>
         </div>
         {rets.some((r) => r.moneda === 'Bs') && tasa > 0 ? (
           <p className="text-ink/50 mt-1 text-xs">Retenciones en Bs a la tasa BCV {tasa.toLocaleString('es-VE')} Bs/$.</p>
@@ -446,6 +467,8 @@ export function MetodoPagoModal({
   directo?: ServicioDirecto
 }) {
   const corrigiendo = modo === 'corregir'
+  const { tasas: tasasCot } = useTasasCotizacion()
+  const tasaOc = useMemo(() => resolverTasaOrden(o, [], tasasCot), [o, tasasCot])
   const indicar = useIndicarMetodoPago()
   const corregir = useCorregirMetodoPago()
   const metodoDirecto = useMetodoPagoServicioDirecto()
@@ -627,7 +650,8 @@ export function MetodoPagoModal({
             </>
           ) : (
             <>
-              total <strong>{money(o.total)}</strong>
+              total <strong>{moneyCotizacion(o.total)}</strong>
+              {tasaOc.tasaBs > 0 ? <> · <strong>{tasaOc.enBs(o.total)}</strong></> : null}
             </>
           )}
           ). Podés combinar varios (<strong>multipago</strong>); en ese caso <strong>indicá cuánto va por cada método/moneda</strong>.
@@ -639,7 +663,10 @@ export function MetodoPagoModal({
         <div className="border-royal-600/50 bg-canvas mb-3 flex flex-wrap items-center justify-between gap-2 rounded-[8px] border-l-4 px-3 py-2">
           <span className="font-semibold">Opción de pago elegida por el analista:</span>
           <Chip tone={o.modalidad_pago === 'usd' ? 'success' : 'info'}>
-            {infoModalidad(o.modalidad_pago).icono} {infoModalidad(o.modalidad_pago).larga} · {money(o.total)}
+            {infoModalidad(o.modalidad_pago).icono}{' '}
+            {o.modalidad_pago === 'usd' ? infoModalidad('usd').larga : `Pago en Bs al cambio (${tasaOc.info.corta})`} ·{' '}
+            {moneyCotizacion(o.total)}
+            {tasaOc.tasaBs > 0 ? ` · ${tasaOc.enBs(o.total)}` : ''}
           </Chip>
         </div>
       ) : null}

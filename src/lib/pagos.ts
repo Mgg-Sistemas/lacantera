@@ -19,7 +19,7 @@
   Si las dos dijeran cosas distintas, manda la base.
 */
 import { BUCKET_PAGOS, BUCKET_RECEPCIONES, type Orden } from '@/lib/api/pedidos'
-import { moneyBs, r2, subtotalItems } from '@/lib/ofertas'
+import { moneyBs, r2, r6, subtotalItems } from '@/lib/ofertas'
 import { abrirDeAlmacen } from '@/lib/abrirArchivo'
 
 const num = (v: unknown): number => {
@@ -207,7 +207,7 @@ export function basesPago(o: Orden): { total: number; iva: number; base: number;
   const ivaOc = Math.max(0, num(o.iva))
   const ivaFac = ivaOc > 0 ? 0 : Math.max(0, num(o.iva_factura))
   const base = Math.max(0, subtotalItems(o.items ?? []) - Math.max(0, num(o.descuento_obtenido)) - (o.iva_incluido ? ivaOc : 0))
-  return { total: r2(bt + ivaFac * f), iva: r2((ivaOc + ivaFac) * f), base: r2(base * f), ivaFactura: r2(ivaFac * f) }
+  return { total: r6(bt + ivaFac * f), iva: r6((ivaOc + ivaFac) * f), base: r6(base * f), ivaFactura: r6(ivaFac * f) }
 }
 
 /** El IVA de la factura y la tasa BCV, tal como se escriben en el formulario. */
@@ -311,11 +311,11 @@ export function montoAPagar(o: Orden, retenciones?: Retencion[], descuento?: num
   const b = basesPago(o)
   const ret = totalRetenciones(retenciones ?? o.retenciones)
   const des = descuento ?? Math.max(0, num(o.descuento_pago))
-  return r2(Math.max(0, b.total - des - ret))
+  return r6(Math.max(0, b.total - des - ret))
 }
 
 /** Lo que falta por pagar de un crédito. */
-export const saldoCredito = (o: Orden): number => r2(Math.max(0, montoAPagar(o) - num(o.abonado_total)))
+export const saldoCredito = (o: Orden): number => r6(Math.max(0, montoAPagar(o) - num(o.abonado_total)))
 
 export const esCredito = (o: Pick<Orden, 'condiciones_pago'>): boolean => o.condiciones_pago === 'credito'
 
