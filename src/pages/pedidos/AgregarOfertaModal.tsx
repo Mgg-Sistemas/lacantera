@@ -35,7 +35,7 @@ import {
   notasSinMarcaTasa,
   parseMontoEs,
   r2,
-  r4,
+  r6,
   totalDesdePartes,
   totalesRepresentativos,
 } from '@/lib/ofertas'
@@ -275,33 +275,33 @@ export function AgregarOfertaModal({
   const cambiaProveedor = editando && provId !== String(oferta!.proveedor_id)
   const statProv = stats?.find((s) => String(s.proveedor_id) === provId)
 
-  // ── Cálculos (MGG 338-363) ─────────────────────────────────────────────────
+  // ── Cálculos (MGG 338-363, conservando decimales exactos sin redondear) ──
   const filasNum = filas.map((f) => ({
     sku: f.sku,
     cantidad: parseMontoEs(f.cantidad),
-    precio: r4(parseMontoEs(f.precio)),
-    precio_usd: r4(parseMontoEs(f.precio_usd)),
+    precio: parseMontoEs(f.precio),
+    precio_usd: parseMontoEs(f.precio_usd),
   }))
   const tot = totalesRepresentativos(filasNum)
   const bcvSubtotal = tot.bcv
   const usdTotal = tot.usd
-  const precioTotal = r2(bcvSubtotal > 0 ? bcvSubtotal : usdTotal)
-  const precioEfectivo = bcvSubtotal > 0 && usdTotal > 0 ? r2(usdTotal) : 0
-  const ahorro = precioEfectivo > 0 ? r2(precioTotal - precioEfectivo) : 0
+  const precioTotal = r6(bcvSubtotal > 0 ? bcvSubtotal : usdTotal)
+  const precioEfectivo = bcvSubtotal > 0 && usdTotal > 0 ? r6(usdTotal) : 0
+  const ahorro = precioEfectivo > 0 ? r6(precioTotal - precioEfectivo) : 0
   const ahorroPct = ahorro > 0 && precioTotal > 0 ? Math.round((ahorro / precioTotal) * 100) : 0
   const baseFactura = precioTotal > 0 ? precioTotal : precioEfectivo
   const descuentoObt =
     descuentoModo === 'pct'
-      ? r2((baseFactura * Math.min(100, Math.max(0, parseMontoEs(descuentoPct)))) / 100)
-      : Math.max(0, r2(parseMontoEs(descuentoStr)))
-  const facturaNeta = r2(Math.max(0, baseFactura - descuentoObt))
+      ? r6((baseFactura * Math.min(100, Math.max(0, parseMontoEs(descuentoPct)))) / 100)
+      : Math.max(0, r6(parseMontoEs(descuentoStr)))
+  const facturaNeta = r6(Math.max(0, baseFactura - descuentoObt))
   const ivaCalc =
-    ivaModo === 'pct' ? ivaDesdePorcentaje(facturaNeta, parseMontoEs(ivaPct), ivaIncluido) : r2(parseMontoEs(ivaMonto))
-  const igtfCalc = igtfModo === 'pct' ? ivaDesdePorcentaje(facturaNeta, parseMontoEs(igtfPct)) : r2(parseMontoEs(igtfMonto))
+    ivaModo === 'pct' ? ivaDesdePorcentaje(facturaNeta, parseMontoEs(ivaPct), ivaIncluido) : r6(parseMontoEs(ivaMonto))
+  const igtfCalc = igtfModo === 'pct' ? ivaDesdePorcentaje(facturaNeta, parseMontoEs(igtfPct)) : r6(parseMontoEs(igtfMonto))
   const ivaFinal = incluyeIva ? Math.max(0, ivaCalc) : 0
   const igtfFinal = incluyeIgtf ? Math.max(0, igtfCalc) : 0
   const ivaAdentro = incluyeIva && ivaIncluido
-  const ajusteMonto = r2(parseMontoEs(ajusteStr))
+  const ajusteMonto = r6(parseMontoEs(ajusteStr))
   const totalConImpuestos = totalDesdePartes({
     subtotal: facturaNeta,
     iva: ivaFinal,
@@ -459,8 +459,8 @@ export function AgregarOfertaModal({
           items: filas.map((f) => ({
             sku: f.sku,
             cantidad: parseMontoEs(f.cantidad),
-            precio: r4(parseMontoEs(f.precio)),
-            precio_usd: parseMontoEs(f.precio_usd) > 0 ? r4(parseMontoEs(f.precio_usd)) : null,
+            precio: parseMontoEs(f.precio),
+            precio_usd: parseMontoEs(f.precio_usd) > 0 ? parseMontoEs(f.precio_usd) : null,
             marca: f.marca.trim() || null,
             modelo: f.modelo.trim() || null,
             unidad_compra: f.unidad_compra.trim() || null,
@@ -904,11 +904,11 @@ export function AgregarOfertaModal({
               <tbody>
                 {filas.map((f) => {
                   const cant = parseMontoEs(f.cantidad)
-                  const p = r4(parseMontoEs(f.precio))
-                  const pu = r4(parseMontoEs(f.precio_usd))
-                  const tb = r2(cant * p)
-                  const tu = r2(cant * pu)
-                  const dif = tb > 0 && tu > 0 ? r2(tb - tu) : 0
+                  const p = parseMontoEs(f.precio)
+                  const pu = parseMontoEs(f.precio_usd)
+                  const tb = r6(cant * p)
+                  const tu = r6(cant * pu)
+                  const dif = tb > 0 && tu > 0 ? r6(tb - tu) : 0
                   const varPct = p > 0 && pu > 0 ? ((p - pu) / p) * 100 : null
                   const uc = f.unidad_compra.trim().toUpperCase()
                   const conUC = !!uc && uc !== f.unidad.toUpperCase()
@@ -1033,7 +1033,7 @@ export function AgregarOfertaModal({
                           inputMode="decimal"
                           placeholder="0,00"
                           value={f.precio}
-                          onChange={(e) => setFila(f.key, { precio: comoNumero(e.target.value, { maxDecimales: 4, sinNegativos: true }) })}
+                          onChange={(e) => setFila(f.key, { precio: comoNumero(e.target.value, { maxDecimales: 6, sinNegativos: true }) })}
                         />
                         {p > 0 && enBsCot(p) ? (
                           <div className="text-royal-700 dark:text-royal-300 mt-0.5 text-right font-mono text-[10px] font-medium whitespace-nowrap tabular-nums">
@@ -1059,7 +1059,7 @@ export function AgregarOfertaModal({
                           inputMode="decimal"
                           placeholder="—"
                           value={f.precio_usd}
-                          onChange={(e) => setFila(f.key, { precio_usd: comoNumero(e.target.value, { maxDecimales: 4, sinNegativos: true }) })}
+                          onChange={(e) => setFila(f.key, { precio_usd: comoNumero(e.target.value, { maxDecimales: 6, sinNegativos: true }) })}
                         />
                         {pu > 0 && enBsCot(pu) ? (
                           <div className="text-ink/55 mt-0.5 text-right font-mono text-[10px] whitespace-nowrap tabular-nums">{enBsCot(pu)}</div>
@@ -1068,7 +1068,7 @@ export function AgregarOfertaModal({
                       <td className="bg-[rgba(255,120,120,.05)] px-2 py-1.5 text-right font-mono whitespace-nowrap tabular-nums">
                         {tu ? (
                           <>
-                            <div>{money(tu)}</div>
+                            <div>{moneyCotizacion(tu)}</div>
                             {enBsCot(tu) ? <div className="text-ink/60 text-[10.5px]">{enBsCot(tu)}</div> : null}
                           </>
                         ) : (
@@ -1129,7 +1129,7 @@ export function AgregarOfertaModal({
                   <td className="px-2 py-1.5 text-right font-mono">
                     {usdTotal ? (
                       <>
-                        <div>{money(usdTotal)}</div>
+                        <div>{moneyCotizacion(usdTotal)}</div>
                         {enBsCot(usdTotal) ? <div className="text-ink/65 text-[11px]">{enBsCot(usdTotal)}</div> : null}
                       </>
                     ) : (
@@ -1194,7 +1194,7 @@ export function AgregarOfertaModal({
               Total USD efectivo:{' '}
               <strong className="text-success">
                 {precioEfectivo || (!bcvSubtotal && usdTotal)
-                  ? `${money(usdTotal)}${enBsCot(usdTotal) ? ` · ${enBsCot(usdTotal)}` : ''}`
+                  ? `${moneyCotizacion(usdTotal)}${enBsCot(usdTotal) ? ` · ${enBsCot(usdTotal)}` : ''}`
                   : '—'}
               </strong>
             </span>

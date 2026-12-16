@@ -22,6 +22,7 @@ import type {
 
 export const r2 = (n: number): number => Math.round((Number(n) || 0) * 100) / 100
 export const r4 = (n: number): number => Math.round((Number(n) || 0) * 10000) / 10000
+export const r6 = (n: number): number => Math.round((Number(n) || 0) * 1e6) / 1e6
 const num = (v: unknown): number => {
   const n = Number(v)
   return Number.isFinite(n) ? n : 0
@@ -48,6 +49,10 @@ export function parseMontoEs(s: string | number | null | undefined): number {
 /** Número en formato venezolano con 2 decimales, sin símbolo. */
 export const cifra2 = (n: number | string | null | undefined): string =>
   num(n).toLocaleString('es-VE', { minimumFractionDigits: 2, maximumFractionDigits: 2 })
+
+/** Número en formato venezolano conservando decimales exactos (mínimo 2, hasta 6). */
+export const cifraExacta = (n: number | string | null | undefined, maxDecimales = 6): string =>
+  num(n).toLocaleString('es-VE', { minimumFractionDigits: 2, maximumFractionDigits: maxDecimales })
 
 /** MGG `money(n, 'Bs')`. */
 export const moneyBs = (n: number | string | null | undefined): string => `Bs ${cifra2(n)}`
@@ -144,13 +149,13 @@ export function infoTasaCotizacion(
   return base
 }
 
-/** Formatea el monto siempre con signo `$` (`$1.234,56`); la tasa elegida se indica aparte. */
+/** Formatea el monto con signo `$` conservando los decimales exactos (`$96,017`); la tasa elegida se indica aparte. */
 export function moneyCotizacion(
   n: number | string | null | undefined,
   _tipo?: TipoTasaCotizacion | null,
 ): string {
   void _tipo
-  return `$${cifra2(n)}`
+  return `$${cifraExacta(n)}`
 }
 
 export interface MetaTasaCotizacion {
@@ -319,19 +324,19 @@ export interface PartesTotal {
   ajuste?: number | null
 }
 
-/** total = r2( max(0, subtotal − desc) + (iva_incluido ? 0 : iva) + igtf + ajuste ) */
+/** total = r6( max(0, subtotal − desc) + (iva_incluido ? 0 : iva) + igtf + ajuste ) */
 export function totalDesdePartes(p: PartesTotal): number {
-  return r2(
-    Math.max(0, r2(p.subtotal) - Math.max(0, num(p.descuento))) +
+  return r6(
+    Math.max(0, r6(p.subtotal) - Math.max(0, num(p.descuento))) +
       (p.iva_incluido ? 0 : Math.max(0, num(p.iva))) +
       Math.max(0, num(p.igtf)) +
-      r2(num(p.ajuste)),
+      r6(num(p.ajuste)),
   )
 }
 
 /** Con el IVA ya adentro de los precios: base × p / (100 + p); si no, base × p / 100. */
 export const ivaDesdePorcentaje = (base: number, pct: number, incluido = false): number =>
-  r2(incluido ? (base * pct) / (100 + pct) : (base * pct) / 100)
+  r6(incluido ? (base * pct) / (100 + pct) : (base * pct) / 100)
 
 export const porcentajeDesdeIva = (base: number, monto: number, incluido = false): number => {
   if (base <= 0) return 0
@@ -380,7 +385,7 @@ export function totalesRepresentativos(items: FilaPrecio[]): { bcv: number; usd:
     bcv += num(r.cantidad) * num(r.precio)
     usd += num(r.cantidad) * num(r.precio_usd)
   }
-  return { bcv: r2(bcv), usd: r2(usd) }
+  return { bcv: r6(bcv), usd: r6(usd) }
 }
 
 /** MGG `precioRenglon`: el BCV si lo hay; si no, el USD. */
