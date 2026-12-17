@@ -39,6 +39,7 @@ import { useGuias, useTickets } from '@/lib/api/despachos'
 import { useVehiculos } from '@/lib/api/vehiculos'
 import { armarNotaDeEntrega, armarNotasDeEntrega } from '@/lib/ficha/notaDeEntregaPapel'
 import { armarReporteCuentasPagadas } from '@/lib/ficha/notasCobradasPdf'
+import { armarReporteFletes } from '@/lib/ficha/notasFletesPdf'
 import { armarReporteNotasDeEntrega, type MaterialDespachado } from '@/lib/ficha/notasDeEntregaReportePdf'
 import { agruparCuentasPagadasPorCliente, fechaCaracas, filtrarNotasCobradas } from '@/lib/cuentasPagadasDeNotas'
 import type { PdfArmado } from '@/lib/ficha/reciboPdf'
@@ -50,6 +51,7 @@ import {
   useMarcarNotaPendientePorCobrar,
   useNotasCobradas,
   useNotasEntrega,
+  leerNotasConFlete,
   leerNotaEntregaPorNumero,
   usePrecios,
   usePuedoAprobarDespachos,
@@ -400,6 +402,7 @@ export function NotasDeEntrega() {
   const [pidiendoReporte, setPidiendoReporte] = useState(false)
   const [ocultarCobroReporte, setOcultarCobroReporte] = useState(false)
   const [mostrarFletesReporte, setMostrarFletesReporte] = useState(false)
+  const [armandoFletes, setArmandoFletes] = useState(false)
   const [sinPorCobrarReporte, setSinPorCobrarReporte] = useState(false)
   const [fallaReporte, setFallaReporte] = useState<string | null>(null)
   const [pidiendoCuentasPagadas, setPidiendoCuentasPagadas] = useState(false)
@@ -750,6 +753,47 @@ export function NotasDeEntrega() {
     }
   }
 
+  const verReporteFletes = async () => {
+    setArmandoFletes(true)
+    try {
+      const notasFlete = await leerNotasConFlete({
+        texto: busca,
+        ...(estado ? { estado } : {}),
+        ...(monedaFiltro ? { moneda: monedaFiltro } : {}),
+        ...(cobroFiltro ? { cobro: cobroFiltro } : {}),
+        ...(productoFiltro ? { producto: productoFiltro } : {}),
+        ...(rango.desde ? { desde: rango.desde } : {}),
+        ...(rango.hasta ? { hasta: rango.hasta } : {}),
+      })
+      const alcanceTexto = [
+        busca.trim() ? `búsqueda «${busca.trim()}»` : '',
+        estado ? `estado ${ETIQUETA[estado] ?? estado}` : '',
+        monedaFiltro ? `moneda ${monedaFiltro}` : '',
+        cobroFiltro === 'PENDIENTE'
+          ? 'pendientes por cobrar'
+          : cobroFiltro === 'COBRADA'
+            ? 'cobradas'
+            : '',
+        rango.desde || rango.hasta
+          ? `del ${rango.desde ? fecha(rango.desde) : 'inicio'} al ${rango.hasta ? fecha(rango.hasta) : 'hoy'}`
+          : '',
+      ]
+        .filter(Boolean)
+        .join(' · ')
+      setReporte(
+        await armarReporteFletes({
+          empresa: empresaDelPapel(empresa),
+          emitidoPor: yo?.nombre ?? '',
+          momento: new Date(),
+          notas: notasFlete,
+          alcance: alcanceTexto || null,
+        }),
+      )
+    } finally {
+      setArmandoFletes(false)
+    }
+  }
+
   const verReporteWhatsapp = async () => {
     setArmandoWhatsapp(true)
     try {
@@ -797,6 +841,14 @@ export function NotasDeEntrega() {
               }}
             >
               {armandoReporte ? 'Armando…' : 'Reporte Bs/$'}
+            </Button>
+            <Button
+              variant="outline"
+              icon={<Truck />}
+              disabled={armandoFletes}
+              onClick={() => void verReporteFletes()}
+            >
+              {armandoFletes ? 'Armando…' : 'Fletes'}
             </Button>
             <Button
               variant="outline"

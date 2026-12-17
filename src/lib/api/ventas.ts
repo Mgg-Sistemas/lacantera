@@ -751,6 +751,34 @@ export function useNotasEntrega(filtros: string | FiltrosDeNotas = {}) {
 }
 
 /**
+ * Lee las notas de despacho vigentes que incluyen servicio de flete (`flete > 0`)
+ * respetando los filtros activos en pantalla (sin el tope de 200 filas), para el
+ * reporte ejecutivo «Fletes».
+ */
+export async function leerNotasConFlete(filtros: FiltrosDeNotas = {}): Promise<NotaEntrega[]> {
+  const texto = (filtros.texto ?? '').replace(/[,()]/g, ' ').trim()
+  let q = supabase
+    .from('v_notas_entrega')
+    .select('*')
+    .gt('flete', 0)
+    .neq('estado', 'ANULADA')
+    .order('fecha', { ascending: false })
+    .order('id', { ascending: false })
+    .limit(1000)
+  if (filtros.estado && filtros.estado !== 'ANULADA') q = q.eq('estado', filtros.estado)
+  if (filtros.desde) q = q.gte('fecha', filtros.desde)
+  if (filtros.hasta) q = q.lte('fecha', filtros.hasta)
+  if (filtros.moneda) q = q.eq('moneda', filtros.moneda)
+  if (filtros.cobro === 'PENDIENTE') q = q.eq('pendiente_por_cobrar', true).is('cobrada_en', null)
+  if (filtros.cobro === 'COBRADA') {
+    q = q.eq('pendiente_por_cobrar', true).not('cobrada_en', 'is', null)
+  }
+  if (filtros.producto) q = q.contains('articulos_ids', [Number(filtros.producto)])
+  if (texto) q = q.or(COLUMNAS_QUE_SE_BUSCAN.map((c) => `${c}.ilike.%${texto}%`).join(','))
+  return desenvolver<NotaEntrega[]>(await q)
+}
+
+/**
  * Todas las notas de despacho vigentes que tuvieron cuenta por cobrar y cuya
  * cancelación ya fue confirmada (sin el tope de 200 filas de la lista general),
  * para el informe ejecutivo de cuentas por cobrar pagadas.
