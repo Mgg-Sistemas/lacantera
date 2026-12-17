@@ -14,7 +14,7 @@ import {
   type EmpresaPapel,
 } from '@/lib/ficha/papel'
 import { bolivares, documento, dolares } from '@/lib/formato'
-import type { NotaEntrega } from '@/lib/api/ventas'
+import type { NotaEntrega, RenglonConArticulo } from '@/lib/api/ventas'
 
 /*
   REPORTE EJECUTIVO DE FLETES EN NOTAS DE DESPACHO (17/12/2026)
@@ -36,8 +36,14 @@ export interface DatosReporteFletes {
   emitidoPor: string
   momento: Date
   notas: NotaEntrega[]
+  renglones?: RenglonConArticulo[]
   alcance?: string | null
 }
+
+const fmtCant = (v: number): string =>
+  Number.isInteger(v)
+    ? v.toLocaleString('es-VE', { maximumFractionDigits: 0 })
+    : v.toLocaleString('es-VE', { minimumFractionDigits: 2, maximumFractionDigits: 2 })
 
 function transporteTexto(n: NotaEntrega): string {
   const camiones = n.camiones ?? []
@@ -59,6 +65,36 @@ export async function armarReporteFletes(d: DatosReporteFletes): Promise<Archivo
   const doc = new jsPDF({ unit: 'mm', format: 'a4', orientation: 'landscape', compress: true })
 
   const notas = d.notas.filter((n) => n.estado !== 'ANULADA' && Number(n.flete) > 0)
+  const porNota = new Map(notas.map((n) => [n.id, n]))
+
+  // Agrupar renglones por nota y acumular resumen por material
+  const renglonesPorNota = new Map<number, string[]>()
+  const resumenMateriales = new Map<
+    string,
+    { articulo: string; unidad: string; cantidad: number; subtotalBs: number; subtotalUsd: number }
+  >()
+  for (const r of d.renglones ?? []) {
+    const nota = porNota.get(r.nota_id)
+    if (!nota) continue
+    const cant = Number(r.cantidad) || 0
+    const linea = `${r.articulo} (${fmtCant(cant)} ${r.unidad})`
+    const arr = renglonesPorNota.get(r.nota_id) ?? []
+    arr.push(linea)
+    renglonesPorNota.set(r.nota_id, arr)
+
+    const sub = Number(r.subtotal) || 0
+    const subBs = sub * (Number(nota.tasa) || 1)
+    const subUsd = Number(nota.tasa_usd) > 0 ? subBs / Number(nota.tasa_usd) : 0
+    const clave = `${r.articulo}··${r.unidad}`
+    const prev = resumenMateriales.get(clave)
+    resumenMateriales.set(clave, {
+      articulo: r.articulo,
+      unidad: r.unidad,
+      cantidad: (prev?.cantidad ?? 0) + cant,
+      subtotalBs: (prev?.subtotalBs ?? 0) + subBs,
+      subtotalUsd: (prev?.subtotalUsd ?? 0) + subUsd,
+    })
+  }
 
   let sumMaterialBs = 0
   let sumMaterialUsd = 0
@@ -86,10 +122,12 @@ export async function armarReporteFletes(d: DatosReporteFletes): Promise<Archivo
     const rif = n.cliente_rif ? documento(n.cliente_rif) : ''
     const clienteCelda = rif ? `${cliente}\n${rif}` : cliente
     const notaCelda = `${n.numero}\n${fechaCorta(n.fecha)}`
+    const materialDespachado = (renglonesPorNota.get(n.id) ?? []).join('\n') || '—'
 
     return [
       notaCelda,
       clienteCelda,
+      materialDespachado,
       transporteTexto(n),
       `${bolivares(materialBs)}\n${dolares(materialUsd)}`,
       `${bolivares(fleteBs)}\n${dolares(fleteUsd)}`,
@@ -256,12 +294,13 @@ export async function armarReporteFletes(d: DatosReporteFletes): Promise<Archivo
     autoTable(doc, {
       startY: y,
       margin: { left: MARGEN, right: MARGEN, bottom: 16 },
-      head: [['Nota · Fecha', 'Cliente', 'Vehículo · Chofer', 'Material (Subtotal)', 'Flete', 'Total']],
+      head: [['Nota · Fecha', 'Cliente', 'Material despachado', 'Vehículo · Chofer', 'Material (Subtotal)', 'Flete', 'Total']],
       body: filas,
       foot: [
         [
           'TOTALES',
           `${notas.length} ${notas.length === 1 ? 'nota con flete' : 'notas con flete'}`,
+          '',
           '',
           `${bolivares(sumMaterialBs)}\n${dolares(sumMaterialUsd)}`,
           `${bolivares(sumFleteBs)}\n${dolares(sumFleteUsd)}`,
@@ -272,8 +311,8 @@ export async function armarReporteFletes(d: DatosReporteFletes): Promise<Archivo
       theme: 'grid',
       styles: {
         font: 'helvetica',
-        fontSize: 7.4,
-        cellPadding: { top: 2.3, right: 2.5, bottom: 2.3, left: 2.5 },
+        fontSize: 7.2,
+        cellPadding: { top: 2.2, right: 2.2, bottom: 2.2, left: 2.2 },
         textColor: TINTA,
         lineColor: HAIRLINE,
         lineWidth: 0.2,
@@ -284,34 +323,107 @@ export async function armarReporteFletes(d: DatosReporteFletes): Promise<Archivo
         fillColor: MARCA,
         textColor: '#FFFFFF',
         fontStyle: 'bold',
-        fontSize: 7.4,
+        fontSize: 7.2,
       },
       footStyles: {
         fillColor: '#f5efe9',
         textColor: TINTA,
         fontStyle: 'bold',
-        fontSize: 7.5,
+        fontSize: 7.3,
       },
       alternateRowStyles: {
         fillColor: FILA_ALTERNA,
       },
       columnStyles: {
-        0: { cellWidth: 32 },
-        1: { cellWidth: 62 },
-        2: { cellWidth: 42 },
-        3: { cellWidth: 43, halign: 'right' },
-        4: { cellWidth: 43, halign: 'right', textColor: '#9a3412', fontStyle: 'bold' },
-        5: { cellWidth: 43, halign: 'right', fontStyle: 'bold' },
+        0: { cellWidth: 26 },
+        1: { cellWidth: 48 },
+        2: { cellWidth: 50 },
+        3: { cellWidth: 36 },
+        4: { cellWidth: 35, halign: 'right' },
+        5: { cellWidth: 35, halign: 'right', textColor: '#9a3412', fontStyle: 'bold' },
+        6: { cellWidth: 35, halign: 'right', fontStyle: 'bold' },
       },
       didParseCell(hookData) {
-        if (hookData.section === 'head' && hookData.column.index >= 3) {
+        if (hookData.section === 'head' && hookData.column.index >= 4) {
           hookData.cell.styles.halign = 'right'
         }
-        if (hookData.section === 'foot' && hookData.column.index >= 3) {
+        if (hookData.section === 'foot' && hookData.column.index >= 4) {
           hookData.cell.styles.halign = 'right'
         }
       },
     })
+
+    // ── Resumen de material despachado ──────────────────────────────────────
+    const listaMateriales = [...resumenMateriales.values()].sort((a, b) => b.subtotalUsd - a.subtotalUsd)
+    if (listaMateriales.length > 0) {
+      const ultimoY = (doc as unknown as { lastAutoTable?: { finalY?: number } }).lastAutoTable?.finalY ?? y + 20
+      let yMat = ultimoY + 8
+      if (yMat + 26 > 192) {
+        doc.addPage()
+        yMat = 18
+      }
+
+      doc.setFillColor(AZUL).roundedRect(MARGEN, yMat - 3.2, 2.2, 4.2, 0.6, 0.6, 'F')
+      doc.setFont('helvetica', 'bold').setFontSize(9).setTextColor(TINTA)
+      doc.text('RESUMEN DE MATERIAL DESPACHADO (NOTAS CON FLETE)', MARGEN + 4, yMat)
+      yMat += 2.8
+
+      const sumMatBs = listaMateriales.reduce((s, m) => s + m.subtotalBs, 0)
+      const sumMatUsd = listaMateriales.reduce((s, m) => s + m.subtotalUsd, 0)
+
+      autoTable(doc, {
+        startY: yMat,
+        margin: { left: MARGEN, right: MARGEN, bottom: 16 },
+        head: [['Material', 'Unidad', 'Cantidad despachada', 'Subtotal Material (Bs)', 'Subtotal Material ($)']],
+        body: listaMateriales.map((m) => [
+          m.articulo,
+          m.unidad,
+          fmtCant(m.cantidad),
+          bolivares(m.subtotalBs),
+          dolares(m.subtotalUsd),
+        ]),
+        foot: [['TOTAL MATERIAL DESPACHADO', '', '', bolivares(sumMatBs), dolares(sumMatUsd)]],
+        showFoot: 'lastPage',
+        theme: 'grid',
+        styles: {
+          font: 'helvetica',
+          fontSize: 7.4,
+          cellPadding: { top: 2.2, right: 2.5, bottom: 2.2, left: 2.5 },
+          textColor: TINTA,
+          lineColor: HAIRLINE,
+          lineWidth: 0.2,
+          valign: 'middle',
+        },
+        headStyles: {
+          fillColor: ROTULO,
+          textColor: '#FFFFFF',
+          fontStyle: 'bold',
+          fontSize: 7.4,
+        },
+        footStyles: {
+          fillColor: '#f5efe9',
+          textColor: TINTA,
+          fontStyle: 'bold',
+          fontSize: 7.5,
+        },
+        alternateRowStyles: {
+          fillColor: FILA_ALTERNA,
+        },
+        columnStyles: {
+          0: { cellWidth: 115 },
+          1: { cellWidth: 25, halign: 'center' },
+          2: { cellWidth: 40, halign: 'right', fontStyle: 'bold' },
+          3: { cellWidth: 45, halign: 'right' },
+          4: { cellWidth: 40, halign: 'right', fontStyle: 'bold' },
+        },
+        didParseCell(hookData) {
+          if (hookData.section === 'head' || hookData.section === 'foot') {
+            if (hookData.column.index === 1) hookData.cell.styles.halign = 'center'
+            if (hookData.column.index >= 2) hookData.cell.styles.halign = 'right'
+          }
+        },
+      })
+    }
   }
 
   // Pie de página

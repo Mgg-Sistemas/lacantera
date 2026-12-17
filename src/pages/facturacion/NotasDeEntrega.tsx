@@ -765,6 +765,7 @@ export function NotasDeEntrega() {
         ...(rango.desde ? { desde: rango.desde } : {}),
         ...(rango.hasta ? { hasta: rango.hasta } : {}),
       })
+      const renglonesFlete = await renglonesDeNotas(notasFlete.map((n) => n.id))
       const alcanceTexto = [
         busca.trim() ? `búsqueda «${busca.trim()}»` : '',
         estado ? `estado ${ETIQUETA[estado] ?? estado}` : '',
@@ -786,6 +787,7 @@ export function NotasDeEntrega() {
           emitidoPor: yo?.nombre ?? '',
           momento: new Date(),
           notas: notasFlete,
+          renglones: renglonesFlete,
           alcance: alcanceTexto || null,
         }),
       )
