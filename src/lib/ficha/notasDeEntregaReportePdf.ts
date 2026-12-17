@@ -791,10 +791,13 @@ export async function armarReporteNotasDeEntrega(d: {
       const trans = transporteDeNota(nota)
       const infoSecundaria = infoSecundariaEstado(nota, sinCobro)
       const tieneDosPastillas = infoSecundaria !== null
+      const tieneFlete = Number(nota.flete) > 0
+      const renglonesTotal = 1 + (nota.pago_combinado ? 1 : 0) + (tieneFlete ? 1 : 0)
       const renglonesIzq = Math.max(
         subNota ? 2 : 1,
         lineasCliente.length + (subCliente ? 1 : 0),
         trans.chofer ? 2 : 1,
+        renglonesTotal,
       )
       const altoPorTexto = 6.6 + (renglonesIzq - 1) * 3.2
       const altoPorPastillas = tieneDosPastillas ? 11.2 : 7
@@ -961,6 +964,20 @@ export async function armarReporteNotasDeEntrega(d: {
             'right',
           )
         }
+        if (tieneFlete) {
+          const yFleteTotal = yBase + (nota.pago_combinado ? 6.2 : 3.2)
+          doc.setTextColor('#9a3412')
+          textoEnUnaLinea(
+            doc,
+            `Flete: ${dinero(nota.moneda, nota.flete)}`,
+            COL_PLANILLA.total.x + COL_PLANILLA.total.w - 2,
+            yFleteTotal,
+            COL_PLANILLA.total.w - 3.5,
+            5.8,
+            'normal',
+            'right',
+          )
+        }
 
         doc.setTextColor(TINTA)
         textoEnUnaLinea(
@@ -985,6 +1002,32 @@ export async function armarReporteNotasDeEntrega(d: {
           'bold',
           'right',
         )
+
+        if (tieneFlete) {
+          const fleteBs = Number(nota.flete) * Number(nota.tasa)
+          const fleteUsd = Number(nota.tasa_usd) > 0 ? fleteBs / Number(nota.tasa_usd) : 0
+          doc.setTextColor(GRIS)
+          textoEnUnaLinea(
+            doc,
+            `Flete ${bolivares(fleteBs)}`,
+            COL_PLANILLA.totalBs.x + COL_PLANILLA.totalBs.w - 2,
+            yBase + 3.2,
+            COL_PLANILLA.totalBs.w - 3.5,
+            5.6,
+            'normal',
+            'right',
+          )
+          textoEnUnaLinea(
+            doc,
+            `Flete ${dolares(fleteUsd)}`,
+            COL_PLANILLA.totalUsd.x + COL_PLANILLA.totalUsd.w - 2,
+            yBase + 3.2,
+            COL_PLANILLA.totalUsd.w - 3.5,
+            5.6,
+            'normal',
+            'right',
+          )
+        }
       }
 
       // 8. Estado + Cuenta por cobrar / Condición No facturable (en pastillas ejecutivas)
