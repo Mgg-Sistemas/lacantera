@@ -944,24 +944,26 @@ export async function armarReporteNotasDeEntrega(d: {
         textoEnUnaLinea(
           doc,
           dinero(nota.moneda, nota.total),
-          COL_PLANILLA.total.x + COL_PLANILLA.total.w - 2,
+          COL_PLANILLA.total.x + COL_PLANILLA.total.w - 1.6,
           yBase,
-          COL_PLANILLA.total.w - 3.5,
-          7.5,
+          COL_PLANILLA.total.w - 2.6,
+          7.4,
           'bold',
           'right',
+          4.6,
         )
         if (nota.pago_combinado) {
           doc.setTextColor(ROTULO)
           textoEnUnaLinea(
             doc,
             'Pago comb.',
-            COL_PLANILLA.total.x + COL_PLANILLA.total.w - 2,
+            COL_PLANILLA.total.x + COL_PLANILLA.total.w - 1.6,
             yBase + 3.2,
-            COL_PLANILLA.total.w - 3.5,
+            COL_PLANILLA.total.w - 2.6,
             5.8,
             'normal',
             'right',
+            4.4,
           )
         }
         if (tieneFlete) {
@@ -969,13 +971,14 @@ export async function armarReporteNotasDeEntrega(d: {
           doc.setTextColor('#9a3412')
           textoEnUnaLinea(
             doc,
-            `Flete: ${dinero(nota.moneda, nota.flete)}`,
-            COL_PLANILLA.total.x + COL_PLANILLA.total.w - 2,
+            `Fl. ${dinero(nota.moneda, nota.flete)}`,
+            COL_PLANILLA.total.x + COL_PLANILLA.total.w - 1.6,
             yFleteTotal,
-            COL_PLANILLA.total.w - 3.5,
-            5.8,
+            COL_PLANILLA.total.w - 2.6,
+            5.7,
             'normal',
             'right',
+            4.2,
           )
         }
 
@@ -983,24 +986,26 @@ export async function armarReporteNotasDeEntrega(d: {
         textoEnUnaLinea(
           doc,
           bolivares(nota.total_bs),
-          COL_PLANILLA.totalBs.x + COL_PLANILLA.totalBs.w - 2,
+          COL_PLANILLA.totalBs.x + COL_PLANILLA.totalBs.w - 1.6,
           yBase,
-          COL_PLANILLA.totalBs.w - 3.5,
+          COL_PLANILLA.totalBs.w - 2.6,
           7.3,
           'normal',
           'right',
+          4.6,
         )
 
         doc.setTextColor('#1c1917')
         textoEnUnaLinea(
           doc,
           dolares(nota.total_usd),
-          COL_PLANILLA.totalUsd.x + COL_PLANILLA.totalUsd.w - 2,
+          COL_PLANILLA.totalUsd.x + COL_PLANILLA.totalUsd.w - 1.6,
           yBase,
-          COL_PLANILLA.totalUsd.w - 3.5,
-          7.6,
+          COL_PLANILLA.totalUsd.w - 2.6,
+          7.5,
           'bold',
           'right',
+          4.6,
         )
 
         if (tieneFlete) {
@@ -1009,23 +1014,25 @@ export async function armarReporteNotasDeEntrega(d: {
           doc.setTextColor(GRIS)
           textoEnUnaLinea(
             doc,
-            `Flete ${bolivares(fleteBs)}`,
-            COL_PLANILLA.totalBs.x + COL_PLANILLA.totalBs.w - 2,
+            `Fl. ${bolivares(fleteBs)}`,
+            COL_PLANILLA.totalBs.x + COL_PLANILLA.totalBs.w - 1.6,
             yBase + 3.2,
-            COL_PLANILLA.totalBs.w - 3.5,
+            COL_PLANILLA.totalBs.w - 2.6,
             5.6,
             'normal',
             'right',
+            4.2,
           )
           textoEnUnaLinea(
             doc,
-            `Flete ${dolares(fleteUsd)}`,
-            COL_PLANILLA.totalUsd.x + COL_PLANILLA.totalUsd.w - 2,
+            `Fl. ${dolares(fleteUsd)}`,
+            COL_PLANILLA.totalUsd.x + COL_PLANILLA.totalUsd.w - 1.6,
             yBase + 3.2,
-            COL_PLANILLA.totalUsd.w - 3.5,
+            COL_PLANILLA.totalUsd.w - 2.6,
             5.6,
             'normal',
             'right',
+            4.2,
           )
         }
       }
