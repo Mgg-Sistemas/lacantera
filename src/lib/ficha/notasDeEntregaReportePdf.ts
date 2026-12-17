@@ -631,6 +631,8 @@ export async function armarReporteNotasDeEntrega(d: {
    * notas y sus montos siguen iguales. Lo que se apaga no deja rastro.
    */
   ocultarCobro?: boolean
+  /** Muestra una franja ejecutiva con el acumulado total en fletes (Bs y $). */
+  mostrarFletes?: boolean
   /** Se agrega al nombre del archivo: «-sin-cobro», «-sin-por-cobrar»… */
   sufijoArchivo?: string
 }): Promise<ArchivoArmado> {
@@ -698,6 +700,36 @@ export async function armarReporteNotasDeEntrega(d: {
     totalCamiones,
     sinCobro,
   })
+
+  if (d.mostrarFletes) {
+    const notasConFlete = vigentes.filter((n) => Number(n.flete) > 0)
+    const totalFleteBs = notasConFlete.reduce((s, n) => s + Number(n.flete) * Number(n.tasa), 0)
+    const totalFleteUsd = notasConFlete.reduce(
+      (s, n) => s + (Number(n.tasa_usd) > 0 ? (Number(n.flete) * Number(n.tasa)) / Number(n.tasa_usd) : 0),
+      0,
+    )
+    const altoFlete = 14
+    doc.setFillColor('#faf8f6').setDrawColor(HAIRLINE).setLineWidth(0.28)
+    doc.roundedRect(IZQ, y, ANCHO_UTIL, altoFlete, 1.4, 1.4, 'FD')
+    doc.setFillColor('#c2500a')
+    doc.roundedRect(IZQ, y, 2.5, altoFlete, 0.8, 0.8, 'F')
+
+    doc.setFont('helvetica', 'bold').setFontSize(6.8).setTextColor(GRIS)
+    doc.text('ACUMULADO TOTAL EN FLETES', IZQ + 6, y + 5.1)
+    doc.setFont('helvetica', 'normal').setFontSize(7.4).setTextColor(TINTA)
+    doc.text(
+      `${notasConFlete.length} ${notasConFlete.length === 1 ? 'nota con flete' : 'notas con flete'} de ${vigentes.length} ${vigentes.length === 1 ? 'vigente' : 'vigentes'}`,
+      IZQ + 6,
+      y + 10.4,
+    )
+
+    doc.setFont('helvetica', 'bold').setFontSize(10.2).setTextColor(MARCA)
+    doc.text(bolivares(totalFleteBs), DER - 4, y + 6.2, { align: 'right' })
+    doc.setFont('helvetica', 'bold').setFontSize(8.2).setTextColor(ROTULO)
+    doc.text(dolares(totalFleteUsd), DER - 4, y + 11.1, { align: 'right' })
+
+    y += altoFlete + 5
+  }
 
   // ─────────────────────────────────────────────────────────────────────────
   // 1. PLANILLA DE NOTAS DE DESPACHO

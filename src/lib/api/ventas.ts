@@ -690,6 +690,8 @@ export interface FiltrosDeNotas {
   moneda?: string
   /** «PENDIENTE»: todavía sin cobrar. «COBRADA»: cuenta por cobrar ya pagada. (Sin «vencida» desde el 11/11/2026.) */
   cobro?: 'PENDIENTE' | 'COBRADA' | ''
+  /** «CON_FLETE»: notas con flete > 0. «SIN_FLETE»: notas sin servicio de flete (flete = 0). */
+  flete?: 'CON_FLETE' | 'SIN_FLETE' | ''
   /** El articulo_id de un producto (categoría PRODUCTO): la nota lleva algún renglón de ese material. */
   producto?: string
 }
@@ -721,6 +723,7 @@ export function useNotasEntrega(filtros: string | FiltrosDeNotas = {}) {
       f.hasta ?? '',
       f.moneda ?? '',
       f.cobro ?? '',
+      f.flete ?? '',
       f.producto ?? '',
     ],
     queryFn: async () => {
@@ -738,6 +741,8 @@ export function useNotasEntrega(filtros: string | FiltrosDeNotas = {}) {
       if (f.cobro === 'COBRADA') {
         q = q.eq('pendiente_por_cobrar', true).not('cobrada_en', 'is', null).neq('estado', 'ANULADA')
       }
+      if (f.flete === 'CON_FLETE') q = q.gt('flete', 0)
+      if (f.flete === 'SIN_FLETE') q = q.lte('flete', 0)
       if (f.producto) q = q.contains('articulos_ids', [Number(f.producto)])
       if (texto) q = q.or(COLUMNAS_QUE_SE_BUSCAN.map((c) => `${c}.ilike.%${texto}%`).join(','))
       return desenvolver<NotaEntrega[]>(await q)

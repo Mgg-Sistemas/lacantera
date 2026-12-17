@@ -173,6 +173,7 @@ export function NotasDeEntrega() {
   const [estado, setEstado] = useState('')
   const [monedaFiltro, setMonedaFiltro] = useState('')
   const [cobroFiltro, setCobroFiltro] = useState<'' | 'PENDIENTE' | 'COBRADA'>('')
+  const [fleteFiltro, setFleteFiltro] = useState<'' | 'CON_FLETE' | 'SIN_FLETE'>('')
   const [productoFiltro, setProductoFiltro] = useState('')
   const [rango, setRango] = useState<Rango>(SIN_RANGO)
   const { data, isPending, error } = useNotasEntrega({
@@ -180,12 +181,13 @@ export function NotasDeEntrega() {
     ...(estado ? { estado } : {}),
     ...(monedaFiltro ? { moneda: monedaFiltro } : {}),
     ...(cobroFiltro ? { cobro: cobroFiltro } : {}),
+    ...(fleteFiltro ? { flete: fleteFiltro } : {}),
     ...(productoFiltro ? { producto: productoFiltro } : {}),
     ...(rango.desde ? { desde: rango.desde } : {}),
     ...(rango.hasta ? { hasta: rango.hasta } : {}),
   })
   const hayFiltros = Boolean(
-    busca.trim() || estado || monedaFiltro || cobroFiltro || productoFiltro || rango.desde || rango.hasta,
+    busca.trim() || estado || monedaFiltro || cobroFiltro || fleteFiltro || productoFiltro || rango.desde || rango.hasta,
   )
   const { data: clientes } = useClientes(true)
   const { data: precios } = usePrecios()
@@ -397,6 +399,7 @@ export function NotasDeEntrega() {
   const [armandoReporte, setArmandoReporte] = useState(false)
   const [pidiendoReporte, setPidiendoReporte] = useState(false)
   const [ocultarCobroReporte, setOcultarCobroReporte] = useState(false)
+  const [mostrarFletesReporte, setMostrarFletesReporte] = useState(false)
   const [sinPorCobrarReporte, setSinPorCobrarReporte] = useState(false)
   const [fallaReporte, setFallaReporte] = useState<string | null>(null)
   const [pidiendoCuentasPagadas, setPidiendoCuentasPagadas] = useState(false)
@@ -662,6 +665,11 @@ export function NotasDeEntrega() {
           : cobroFiltro === 'COBRADA'
             ? 'cuentas por cobrar pagadas'
             : '',
+        fleteFiltro === 'CON_FLETE'
+          ? 'con flete incluido'
+          : fleteFiltro === 'SIN_FLETE'
+            ? 'sin flete'
+            : '',
         productoFiltro
           ? `producto ${precios?.find((p) => String(p.articulo_id) === productoFiltro)?.nombre ?? productoFiltro}`
           : '',
@@ -730,7 +738,8 @@ export function NotasDeEntrega() {
           notas: notasParaElReporte,
           materiales: resumen.materiales,
           ocultarCobro: ocultarCobroReporte,
-          sufijoArchivo: `${sinPorCobrarReporte ? '-sin-por-cobrar' : ''}${ocultarCobroReporte ? '-sin-cobro' : ''}`,
+          mostrarFletes: mostrarFletesReporte,
+          sufijoArchivo: `${fleteFiltro === 'CON_FLETE' ? '-con-flete' : fleteFiltro === 'SIN_FLETE' ? '-sin-flete' : ''}${sinPorCobrarReporte ? '-sin-por-cobrar' : ''}${ocultarCobroReporte ? '-sin-cobro' : ''}`,
         }),
       )
       setPidiendoReporte(false)
@@ -1265,6 +1274,16 @@ export function NotasDeEntrega() {
               ).sort((a, b) => a.etiqueta.localeCompare(b.etiqueta)),
             ]}
           />
+          <Select
+            label="Flete"
+            value={fleteFiltro}
+            onChange={(e) => setFleteFiltro(e.target.value as '' | 'CON_FLETE' | 'SIN_FLETE')}
+            opciones={[
+              { valor: '', etiqueta: 'Cualquiera' },
+              { valor: 'CON_FLETE', etiqueta: 'Con flete' },
+              { valor: 'SIN_FLETE', etiqueta: 'Sin flete' },
+            ]}
+          />
         </div>
         <div className="mt-3">
           <RangoDeFechas valor={rango} onCambio={setRango} />
@@ -1349,6 +1368,11 @@ export function NotasDeEntrega() {
                           </span>
                         ) : null}
                       </span>
+                      {Number(n.flete) > 0 ? (
+                        <span className="text-ink/50 block text-[11px] font-normal">
+                          Incl. flete {dinero(n.moneda, n.flete)}
+                        </span>
+                      ) : null}
                     </td>
                     <td className="tabular text-ink/60 px-3 py-3 text-right text-xs">
                       {bolivares(n.total_bs)}
@@ -2463,6 +2487,12 @@ export function NotasDeEntrega() {
               onCambio={setOcultarCobroReporte}
               etiqueta="Ocultar la información de cobro"
               detalle="Sin la tarjeta de cuentas por cobrar, sin las etiquetas «Por cobrar» o «Cobrada» y sin la relación de cobro por cliente. Las notas y los montos no cambian."
+            />
+            <Interruptor
+              encendido={mostrarFletesReporte}
+              onCambio={setMostrarFletesReporte}
+              etiqueta="Mostrar acumulado total en fletes"
+              detalle="Agrega en el resumen del reporte el monto acumulado en fletes (Bs y $) y cuántas notas vigentes incluyen flete."
             />
           </div>
           <p
