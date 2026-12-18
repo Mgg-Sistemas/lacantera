@@ -10,8 +10,8 @@
 .dlv-chat-modal .orden-chat-compositor button { min-width: 72px; min-height: 44px; }
 .dlv-chat-row { display: flex; justify-content: flex-start; }
 .dlv-chat-row.mio { justify-content: flex-end; }
-.dlv-chat-burbuja { max-width: 82%; border-radius: 12px; padding: .55rem .8rem; background: var(--surface-2, #1e293b); border: 1px solid var(--border); font-size: .9rem; }
-.dlv-chat-burbuja.mio { background: #1d4ed8; color: #fff; border-color: #1d4ed8; }
+.dlv-chat-burbuja { max-width: 82%; border-radius: 12px; padding: .55rem .8rem; background: var(--surface-2, #2c231d); border: 1px solid var(--border); font-size: .9rem; }
+.dlv-chat-burbuja.mio { background: var(--primary, #cc3f00); color: #fff; border-color: var(--primary, #cc3f00); }
 .dlv-chat-txt { white-space: pre-wrap; overflow-wrap: anywhere; }
 .dlv-chat-meta { margin-top: .25rem; font-size: .72rem; opacity: .75; }
 .dlv-chat-evento { align-self: center; max-width: 92%; background: rgba(245, 158, 11, .12); border: 1px solid rgba(245, 158, 11, .35); border-radius: 10px; padding: .45rem .75rem; font-size: .8rem; display: flex; flex-direction: column; gap: .15rem; text-align: center; }

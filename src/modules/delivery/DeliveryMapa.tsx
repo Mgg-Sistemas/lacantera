@@ -40,7 +40,7 @@ const ZOOM_INICIAL = 13;
 function iconoControlador(dif: DiferenciadorRepartidor, vieja: boolean, seleccionado: boolean): L.DivIcon {
   const fondo = vieja ? '#9ca3af' : dif.color;
   const html = `
-    <div class="dlv-pin-controlador ${seleccionado ? 'seleccionado' : ''}" style="background:${fondo};border-color:${seleccionado ? '#38bdf8' : '#ffffff'};${vieja ? 'opacity:.82;' : ''}">
+    <div class="dlv-pin-controlador ${seleccionado ? 'seleccionado' : ''}" style="background:${fondo};border-color:${seleccionado ? '#ff4f00' : '#ffffff'};${vieja ? 'opacity:.82;' : ''}">
       <span class="dlv-pin-cod">${escaparHtml(dif.codigo)}</span>
       <span class="dlv-pin-ico">${dif.icono}</span>
       <span class="dlv-pin-nombre">${escaparHtml(dif.nombreVisible)}</span>
@@ -84,7 +84,7 @@ function globoDetalle(
       + `<b>${escaparHtml(retiro ? pedido.codigo : ocDe(pedido))}</b> · ${escaparHtml(retiro ? `Retiro en ${ALMACEN_RETIRO}` : (pedido.proveedor_nombre ?? '—'))}`
       + `${vehTxt ? `<br>Vehículo: <b>${escaparHtml(vehTxt)}</b>` : ''}`
       + `${pedido.almacen_destino && !retiro ? `<br>Hacia: ${escaparHtml(pedido.almacen_destino)}` : ''}`
-      + `${esRetornoPendiente(pedido) ? '<br><span style="color:#0284c7;font-weight:700">📸 En retorno a almacén</span>' : ''}</div>`,
+      + `${esRetornoPendiente(pedido) ? '<br><span style="color:#cc3f00;font-weight:700">📸 En retorno a almacén</span>' : ''}</div>`,
     );
   }
   if (prevista) {
@@ -844,7 +844,7 @@ export function DeliveryMapa({
               <div style={{ marginTop: 6, paddingTop: 6, borderTop: '1px solid rgba(255,255,255,0.14)' }}>
                 <div style={{ fontWeight: 800 }}>
                   {esRetiroAlmacen(pedidoSel) ? pedidoSel.codigo : ocDe(pedidoSel)}
-                  {esRetornoPendiente(pedidoSel) && <span style={{ color: '#38bdf8', fontSize: '.72rem', marginLeft: 6 }}>📸 En retorno</span>}
+                  {esRetornoPendiente(pedidoSel) && <span style={{ color: 'var(--primary-3, #de7331)', fontSize: '.72rem', marginLeft: 6 }}>📸 En retorno</span>}
                 </div>
                 <div style={{ fontSize: '.76rem', color: '#cbd5e1' }}>
                   {esRetiroAlmacen(pedidoSel) ? `Retiro en ${ALMACEN_RETIRO}` : (pedidoSel.proveedor_nombre ?? 'Proveedor')}
@@ -867,7 +867,7 @@ export function DeliveryMapa({
                     target="_blank"
                     rel="noopener noreferrer"
                     className="btn btn-ghost btn-sm"
-                    style={{ marginLeft: 'auto', padding: '2px 8px', fontSize: '.72rem', background: '#2563eb', color: '#fff', textDecoration: 'none' }}
+                    style={{ marginLeft: 'auto', padding: '2px 8px', fontSize: '.72rem', background: 'var(--primary, #cc3f00)', color: '#fff', textDecoration: 'none' }}
                   >
                     🗺 Google Maps
                   </a>
@@ -899,7 +899,7 @@ export function DeliveryMapa({
                 const esSel = seleccionado === u.repartidor_id;
 
                 return (
-                  <tr key={u.repartidor_id} style={esSel ? { background: 'rgba(56, 189, 248, 0.08)' } : undefined}>
+                  <tr key={u.repartidor_id} style={esSel ? { background: 'color-mix(in srgb, var(--primary, #cc3f00) 10%, transparent)' } : undefined}>
                     <td>
                       <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
                         <span className="dlv-badge-id" style={{ background: dif.color }}>
@@ -913,7 +913,7 @@ export function DeliveryMapa({
                       {p && enCurso(p) ? (
                         <>
                           <strong>{retiro ? p.codigo : ocDe(p)}</strong> · {retiro ? `Retiro en ${ALMACEN_RETIRO}` : (p.proveedor_nombre ?? '—')}
-                          {esRetornoPendiente(p) && <span style={{ color: '#38bdf8', fontSize: '.72rem', display: 'block' }}>📸 Foto tomada · Posible retorno</span>}
+                          {esRetornoPendiente(p) && <span style={{ color: 'var(--primary-3, #de7331)', fontSize: '.72rem', display: 'block' }}>📸 Foto tomada · Posible retorno</span>}
                         </>
                       ) : (
                         <span className="muted">Libre</span>
@@ -922,7 +922,7 @@ export function DeliveryMapa({
                     <td>
                       {pr ? (
                         <>
-                          <span style={{ color: '#0284c7', fontWeight: 700 }}>🧭 {distanciaTxt(pr.ruta.metros)}</span>
+                          <span style={{ color: 'var(--primary-3, #de7331)', fontWeight: 700 }}>🧭 {distanciaTxt(pr.ruta.metros)}</span>
                           {pr.ruta.segundos != null ? ` · ${duracionTxt(pr.ruta.segundos)}` : <span className="muted"> (vial)</span>}
                         </>
                       ) : (

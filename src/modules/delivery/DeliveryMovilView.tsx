@@ -836,7 +836,7 @@ export function DeliveryMovilView({ canal = 'delivery' }: { canal?: CanalDeliver
                         <button
                           type="button"
                           className="dlv-btn-subtle"
-                          style={{ color: '#38bdf8', flex: '0 0 auto', padding: '0 .25rem' }}
+                          style={{ color: 'var(--primary-3, #de7331)', flex: '0 0 auto', padding: '0 .25rem' }}
                           onClick={() => setCambiarVehiculoDe(enCurso)}
                         >
                           🔁 Cambiar
@@ -970,7 +970,7 @@ export function DeliveryMovilView({ canal = 'delivery' }: { canal?: CanalDeliver
                     <button
                       type="button"
                       className="dlv-btn-subtle"
-                      style={{ color: '#38bdf8', alignSelf: 'center' }}
+                      style={{ color: 'var(--primary-3, #de7331)', alignSelf: 'center' }}
                       onClick={() => setChatDe(enCurso)}
                     >
                       💬 Chat con Compras
@@ -1379,11 +1379,11 @@ export function DeliveryMovilView({ canal = 'delivery' }: { canal?: CanalDeliver
                             {pMatch && (
                               <div style={{ display: 'flex', gap: '.5rem', flexWrap: 'wrap' }}>
                                 {pMatch.pedido_id && (
-                                  <button type="button" className="dlv-btn-subtle" style={{ color: '#38bdf8' }} onClick={() => abrirFotos(pMatch)}>
+                                  <button type="button" className="dlv-btn-subtle" style={{ color: 'var(--primary-3, #de7331)' }} onClick={() => abrirFotos(pMatch)}>
                                     ✏ Ver / Editar fotos
                                   </button>
                                 )}
-                                <button type="button" className="dlv-btn-subtle" style={{ color: '#38bdf8' }} onClick={() => setChatDe(pMatch)}>
+                                <button type="button" className="dlv-btn-subtle" style={{ color: 'var(--primary-3, #de7331)' }} onClick={() => setChatDe(pMatch)}>
                                   💬 Chat
                                 </button>
                               </div>
@@ -1552,9 +1552,9 @@ function FormCancelar({ p, quien, onCancel, onHecho }: {
             className="dlv-tab-btn"
             style={{
               justifyContent: 'flex-start',
-              background: motivo === m ? '#1e293b' : 'rgba(255, 255, 255, 0.05)',
-              border: motivo === m ? '1.5px solid #f59e0b' : '1px solid transparent',
-              color: motivo === m ? '#f8fafc' : '#cbd5e1',
+              background: motivo === m ? 'var(--surface-3, #372d25)' : 'var(--surface-2, #2c231d)',
+              border: motivo === m ? '1.5px solid var(--primary, #cc3f00)' : '1px solid var(--border, #3a2e26)',
+              color: motivo === m ? 'var(--text, #f0e8e2)' : 'var(--text-muted, #9a9a9a)',
               padding: '10px 14px',
             }}
             onClick={() => setMotivo(m)}
@@ -1755,9 +1755,9 @@ function NoDisponibleModal({ p, quien, onCancel, onHecho }: {
             className="dlv-tab-btn"
             style={{
               justifyContent: 'flex-start',
-              background: motivo === m ? '#1e293b' : 'rgba(255, 255, 255, 0.05)',
-              border: motivo === m ? '1.5px solid #f59e0b' : '1px solid transparent',
-              color: motivo === m ? '#f8fafc' : '#cbd5e1',
+              background: motivo === m ? 'var(--surface-3, #372d25)' : 'var(--surface-2, #2c231d)',
+              border: motivo === m ? '1.5px solid var(--primary, #cc3f00)' : '1px solid var(--border, #3a2e26)',
+              color: motivo === m ? 'var(--text, #f0e8e2)' : 'var(--text-muted, #9a9a9a)',
               padding: '10px 14px',
             }}
             onClick={() => setMotivo(m)}
@@ -1801,7 +1801,7 @@ function ModalLlamarRapido({ pedido, onClose }: {
               <a
                 href={telAnalista}
                 className="dlv-btn-nav-gmaps"
-                style={{ textDecoration: 'none', background: '#0284c7', borderColor: '#38bdf8', color: '#fff' }}
+                style={{ textDecoration: 'none', background: 'var(--primary, #cc3f00)', borderColor: 'var(--primary-2, #ff4f00)', color: '#fff' }}
               >
                 📞 Llamar al Analista ({pedido.analista_nombre || 'Compras'} · {pedido.analista_telefono})
               </a>
@@ -1810,7 +1810,7 @@ function ModalLlamarRapido({ pedido, onClose }: {
               <a
                 href={telSolicitante}
                 className="dlv-btn-nav-gmaps"
-                style={{ textDecoration: 'none', background: '#1e293b', borderColor: '#94a3b8', color: '#f8fafc' }}
+                style={{ textDecoration: 'none', background: 'var(--surface-2, #2c231d)', borderColor: 'var(--border-strong, #574538)', color: 'var(--text, #f0e8e2)' }}
               >
                 📞 Llamar al Solicitante ({pedido.solicitante_nombre || 'Mina'} · {pedido.solicitante_telefono})
               </a>

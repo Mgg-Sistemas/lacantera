@@ -292,7 +292,7 @@
 .dlv-map-tool-btn.dlv-atencion-accion:hover:not(:disabled) { background: #ffd166; color: #201300; }
 .dlv-map-tool-btn.dlv-atencion-accion.activo { color: #ffe4a3; background: #633b0b; border-color: #ffbf47; }
 .dlv-map-tool-btn.dlv-atencion-accion:disabled { background: #453b27; color: #d4c49e; border-color: #75633a; cursor: not-allowed; box-shadow: none; opacity: 1; }
-.dlv-map-tool-btn:focus-visible { outline: 3px solid #38bdf8; outline-offset: 3px; }
+.dlv-map-tool-btn:focus-visible { outline: 3px solid var(--primary-2, #ff4f00); outline-offset: 3px; }
 .dlv-control-grupo { display: grid; gap: .3rem; }
 .dlv-control-grupo > small { color: var(--text-muted); font-size: .7rem; font-weight: 700; }
 .dlv-control-grupo > div { display: flex; flex-wrap: wrap; gap: .35rem; }
@@ -300,7 +300,7 @@
 .dlv-control-opciones > div { display: flex; flex-wrap: wrap; gap: .4rem; margin-top: .5rem; }
 .dlv-alcance-ruta { display: flex; flex-wrap: wrap; gap: .4rem; margin: .6rem 0; }
 .dlv-alcance-ruta button { min-height: 40px; padding: .45rem .8rem; }
-.dlv-alcance-ruta button[aria-pressed=true] { background: #103f55; border-color: #38bdf8; color: #d9f4ff; }
+.dlv-alcance-ruta button[aria-pressed=true] { background: color-mix(in srgb, var(--primary) 18%, var(--surface-2)); border-color: var(--primary); color: var(--text); }
 .dlv-recorrido-paradas { flex-basis: 100%; }
 .dlv-recorrido-paradas li { padding: .3rem; }
 .dlv-recorrido-paradas small { display: block; }
@@ -321,7 +321,7 @@
 .dlv-control-popover > summary { list-style: none; cursor: pointer; padding: .24rem .55rem; border-radius: 8px; border: 1px solid var(--border); background: var(--surface-2); font-size: .73rem; font-weight: 600; }
 .dlv-control-popover > summary::-webkit-details-marker { display: none; }
 .dlv-control-popover[open] { z-index: 1101; }
-.dlv-control-popover .dlv-popover-contenido { position: absolute; top: 100%; right: 0; display: flex; flex-direction: column; align-items: stretch; gap: 7px; padding: 12px; margin-top: 6px; width: 230px; max-width: calc(100vw - 40px); border: 1px solid var(--border-strong, var(--border)); border-radius: 12px; background: var(--surface, #161e29); box-shadow: 0 12px 30px #0007; }
+.dlv-control-popover .dlv-popover-contenido { position: absolute; top: 100%; right: 0; display: flex; flex-direction: column; align-items: stretch; gap: 7px; padding: 12px; margin-top: 6px; width: 230px; max-width: calc(100vw - 40px); border: 1px solid var(--border-strong, var(--border)); border-radius: 12px; background: var(--surface, #221a15); box-shadow: 0 12px 30px #0007; }
 .dlv-control-popover .dlv-popover-contenido .dlv-map-tool-btn { min-height: 36px; }
 .dlv-ruta-plegable { position: relative; margin-bottom: 8px; flex-shrink: 0; }
 .dlv-ruta-plegable > summary { display: flex; align-items: center; gap: 10px; padding: 8px 10px; min-width: 0; cursor: pointer; border: 1px solid var(--border); border-left: 3px solid var(--primary); border-radius: 8px; font-size: .74rem; background: var(--surface-2); list-style: none; }
@@ -329,8 +329,8 @@
 .dlv-ruta-plegable > summary > strong { flex-shrink: 0; }
 .dlv-ruta-plegable > summary > span:not(.dlv-ruta-ver) { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; color: var(--text-muted); }
 .dlv-ruta-plegable[open] { z-index: 1100; }
-.dlv-ruta-plegable > .dlv-ruta-resumen { position: absolute; top: 100%; left: 0; right: 0; margin-top: 5px; max-height: min(380px, 55vh); overflow: auto; background: var(--surface, #161e29); box-shadow: 0 12px 30px #0007; z-index: 1100; }
-.dlv-ruta-plegable summary:focus-visible { outline: 2px solid #38bdf8; outline-offset: 2px; }
+.dlv-ruta-plegable > .dlv-ruta-resumen { position: absolute; top: 100%; left: 0; right: 0; margin-top: 5px; max-height: min(380px, 55vh); overflow: auto; background: var(--surface, #221a15); box-shadow: 0 12px 30px #0007; z-index: 1100; }
+.dlv-ruta-plegable summary:focus-visible { outline: 2px solid var(--primary-2, #ff4f00); outline-offset: 2px; }
 .dlv-ruta-ver { margin-left: auto; flex-shrink: 0; color: var(--info); }
 .dlv-tab-empty { padding: 2rem; display: flex; flex-direction: column; gap: .6rem; align-items: flex-start; }
 .dlv-tab-empty strong { color: var(--text); font-size: 1rem; }

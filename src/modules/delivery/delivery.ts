@@ -143,8 +143,8 @@ export function motivoNoDisponible(opcion: string, detalle?: string | null): str
   return d ? `${opcion} · ${d}` : opcion;
 }
 
-/** Referencia regional neutra para centrar el visor antes de fijar ubicaciones reales en BD. */
-export const CENTRO_MAPA_DEFECTO: [number, number] = [8.2869, -62.7467];
+/** Referencia geográfica por defecto (Cantera Naiguatá, Estado La Guaira) antes de fijar ubicaciones reales en BD. */
+export const CENTRO_MAPA_DEFECTO: [number, number] = [10.618, -66.739];
 
 export const UBICACION_VIEJA_MS = 10 * 60 * 1000;
 export const MAX_FOTOS_DELIVERY = 6;
