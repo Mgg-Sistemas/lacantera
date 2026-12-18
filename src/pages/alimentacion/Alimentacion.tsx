@@ -43,6 +43,8 @@ import { cn } from '@/lib/cn'
 import { armarInformeAlimentacion } from '@/lib/ficha/alimentacionPdf'
 import { copiarAlPortapapeles } from '@/lib/ficha/reporteDiario'
 import { textoDelReporteAlimentacion } from '@/lib/ficha/reporteAlimentacion'
+import { CONFIG_REPORTE_COCINA } from '@/lib/alimentacion/cocinaReporteDinamico'
+import { ReporteDinamicoGenericoModal } from '@/shared/ui/ReporteDinamicoGenericoModal'
 import { PedirMercado } from './PedirMercado'
 import { CampoCantidadDeViver } from './CampoCantidadDeViver'
 
@@ -65,6 +67,7 @@ export function Alimentacion() {
   const hoy = hoyEnCaracas()
   const { data: empresa } = useEmpresa()
   const { nombre: yo } = useSesion()
+  const [reporteDinamicoOpen, setReporteDinamicoOpen] = useState(false)
 
   const [rango, setRango] = useState<Rango>({ desde: primerDiaDelMes(hoy), hasta: hoy })
   const desde = rango.desde || primerDiaDelMes(hoy)
@@ -228,6 +231,9 @@ export function Alimentacion() {
           action={
             comidas.data && comidas.data.length > 0 ? (
               <div className="flex flex-wrap gap-2">
+                <Button variant="outline" size="sm" onClick={() => setReporteDinamicoOpen(true)}>
+                  📊 Reporte dinámico
+                </Button>
                 <Button variant="outline" size="sm" icon={<MessageCircle />} onClick={() => setReportando(true)}>
                   Reporte
                 </Button>
@@ -310,6 +316,13 @@ export function Alimentacion() {
         nombreArchivo={pdf?.nombre ?? ''}
         titulo="Informe de alimentación"
       />
+
+      {reporteDinamicoOpen && (
+        <ReporteDinamicoGenericoModal
+          config={CONFIG_REPORTE_COCINA}
+          onClose={() => setReporteDinamicoOpen(false)}
+        />
+      )}
     </>
   )
 }

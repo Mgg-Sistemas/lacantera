@@ -16,7 +16,9 @@ import { useRealtime } from '@/shared/lib/useRealtime';
 import { hoyVenezuela } from '@/shared/lib/rangosFecha';
 import { quienSync, useQuien } from '@/shared/lib/directorioUsuarios';
 import { Modal } from '@/shared/ui/Modal';
+import { ReporteDinamicoGenericoModal } from '@/shared/ui/ReporteDinamicoGenericoModal';
 import { toast } from '@/shared/ui/Toast';
+import { crearConfigReporteDelivery } from './deliveryReporteDinamico';
 import { previewGaleria, type PreviewImagenItem } from '@/shared/lib/reportePreview';
 import {
   ALMACEN_RETIRO, CANALES_DELIVERY, ESTADO_DELIVERY, MOTIVOS_CANCELACION, ORIGEN_DELIVERY,
@@ -102,6 +104,8 @@ export function DeliveryPage({ canal: canalInicial = 'delivery' }: { canal?: Can
   const [vista, setVista] = useState<Vista>('tablero');
   const [repartidorEnfocar, setRepartidorEnfocar] = useState<string | null>(null);
   const [vehiculosPanel, setVehiculosPanel] = useState(false);
+  const [reporteDinamicoOpen, setReporteDinamicoOpen] = useState(false);
+  const configReporte = useMemo(() => crearConfigReporteDelivery(canal), [canal]);
 
   const hoy = useMemo(hoyVenezuela, []);
   const [verCerrados, setVerCerrados] = useState(false);
@@ -197,6 +201,15 @@ export function DeliveryPage({ canal: canalInicial = 'delivery' }: { canal?: Can
           )}
           <button
             type="button"
+            className="btn btn-ghost btn-sm"
+            style={{ borderColor: 'var(--border-strong)' }}
+            onClick={() => setReporteDinamicoOpen(true)}
+            title="Constructor dinámico de reporte filtrable, agrupable y exportable (PDF, Excel, CSV)"
+          >
+            📊 Reporte dinámico
+          </button>
+          <button
+            type="button"
             className="btn btn-sm dlv-admin-vehiculos"
             style={{ background: 'var(--surface-3)', border: '1px solid var(--border-strong)', color: 'var(--text)' }}
             onClick={() => setVehiculosPanel(true)}
@@ -281,6 +294,12 @@ export function DeliveryPage({ canal: canalInicial = 'delivery' }: { canal?: Can
       {!cargandoHist && !errorHist && vista === 'por_delivery' && <PorDeliveryTab filas={historial} desde={desde} hasta={hasta} />}
 
       {vehiculosPanel && <VehiculosDrawer canal={canal} canWrite={canWrite} onClose={() => setVehiculosPanel(false)} />}
+      {reporteDinamicoOpen && (
+        <ReporteDinamicoGenericoModal
+          config={configReporte}
+          onClose={() => setReporteDinamicoOpen(false)}
+        />
+      )}
     </div>
   );
 }

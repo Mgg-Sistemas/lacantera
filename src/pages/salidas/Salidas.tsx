@@ -45,6 +45,8 @@ import { useNotaDeTraslado } from './NotaDeTraslado'
 import { CabeceraSalidas } from './CabeceraSalidas'
 import { ModalFormatoSalidaAutorizada } from './ModalFormatoSalidaAutorizada'
 import { ModalFormatoEntradaAutorizada } from './ModalFormatoEntradaAutorizada'
+import { CONFIG_REPORTE_SALIDAS } from '@/lib/salidas/salidasReporteDinamico'
+import { ReporteDinamicoGenericoModal } from '@/shared/ui/ReporteDinamicoGenericoModal'
 
 /*
   LO QUE SALIÓ Y LO QUE SE MOVIÓ, EN UNA SOLA PANTALLA
@@ -115,6 +117,7 @@ export function Salidas() {
   const [reporte, setReporte] = useState<ArchivoArmado | null>(null)
   const [abriendoFormato, setAbriendoFormato] = useState(false)
   const [abriendoFormatoEntrada, setAbriendoFormatoEntrada] = useState(false)
+  const [reporteDinamicoOpen, setReporteDinamicoOpen] = useState(false)
   const [eliminandoSalida, setEliminandoSalida] = useState<{
     notaSalida: string
     ordenNumero: string | null
@@ -310,6 +313,9 @@ export function Salidas() {
             </Button>
             <Button variant="outline" icon={<FileText />} onClick={() => setAbriendoFormato(true)}>
               Formato de salida
+            </Button>
+            <Button variant="outline" onClick={() => setReporteDinamicoOpen(true)}>
+              📊 Reporte dinámico
             </Button>
             <Button
               variant="outline"
@@ -609,6 +615,13 @@ export function Salidas() {
           </div>
         </Modal>
       ) : null}
+
+      {reporteDinamicoOpen && (
+        <ReporteDinamicoGenericoModal
+          config={CONFIG_REPORTE_SALIDAS}
+          onClose={() => setReporteDinamicoOpen(false)}
+        />
+      )}
     </>
   )
 }

@@ -48,6 +48,8 @@ import { ModalReporteSalida } from './ModalReporteSalida'
 import { ModalEditarSolicitud } from './ModalEditarSolicitud'
 import { ModalFormatoSalidaAutorizada } from './ModalFormatoSalidaAutorizada'
 import { ModalFormatoEntradaAutorizada } from './ModalFormatoEntradaAutorizada'
+import { CONFIG_REPORTE_SALIDAS } from '@/lib/salidas/salidasReporteDinamico'
+import { ReporteDinamicoGenericoModal } from '@/shared/ui/ReporteDinamicoGenericoModal'
 import { textoSalidaAprobada, textoSalidaPedida, textoSalidaRechazada } from '@/lib/ficha/salidasWhatsapp'
 import { ModalWhatsappCompra } from '@/pages/compras/ModalWhatsappCompra'
 import { empresaDelPapel, useEmpresa } from '@/lib/api/empresa'
@@ -123,6 +125,7 @@ export function Solicitudes() {
   const [pidiendo, setPidiendo] = useState(false)
   const [abriendoFormato, setAbriendoFormato] = useState(false)
   const [abriendoFormatoEntrada, setAbriendoFormatoEntrada] = useState(false)
+  const [reporteDinamicoOpen, setReporteDinamicoOpen] = useState(false)
   const [desdeFila, setDesdeFila] = useState<{ articulo?: string; almacen?: string }>({})
   const [cerrando, setCerrando] = useState<{ s: SolicitudDeSalida; como: 'RECHAZAR' | 'CANCELAR' } | null>(null)
   const [motivo, setMotivo] = useState('')
@@ -561,6 +564,9 @@ export function Solicitudes() {
             </Button>
             <Button variant="outline" icon={<FileText />} onClick={() => setAbriendoFormato(true)}>
               Formato de salida
+            </Button>
+            <Button variant="outline" onClick={() => setReporteDinamicoOpen(true)}>
+              📊 Reporte dinámico
             </Button>
             <Button icon={<SendHorizontal />} onClick={() => setPidiendo(true)}>
               Solicitar salida
@@ -1046,6 +1052,13 @@ export function Solicitudes() {
           onCerrar={() => setVerReporteSalida(null)}
         />
       ) : null}
+
+      {reporteDinamicoOpen && (
+        <ReporteDinamicoGenericoModal
+          config={CONFIG_REPORTE_SALIDAS}
+          onClose={() => setReporteDinamicoOpen(false)}
+        />
+      )}
     </>
   )
 }

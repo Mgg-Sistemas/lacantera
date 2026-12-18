@@ -26,6 +26,8 @@ import { cn } from '@/lib/cn'
 import { fecha } from '@/lib/formato'
 import { useSesion } from '@/lib/sesion'
 import { useMisRoles } from '@/lib/api/catalogo'
+import { CONFIG_REPORTE_USUARIOS } from '@/lib/usuarios/usuariosReporteDinamico'
+import { ReporteDinamicoGenericoModal } from '@/shared/ui/ReporteDinamicoGenericoModal'
 import { esModuloEnObra, PANTALLAS_DE_TELEFONO } from '@/config/navigation'
 import { UsuariosAutorizados } from '@/pages/config/UsuariosAutorizados'
 import {
@@ -1915,6 +1917,7 @@ function PestanaUsuarios({ editable }: { editable: boolean }) {
 
 export function Usuarios() {
   const [pestana, setPestana] = useState<'usuarios' | 'roles'>('usuarios')
+  const [reporteDinamicoOpen, setReporteDinamicoOpen] = useState(false)
   const { puede, isPending } = useMisRoles()
 
   // Administrar usuarios exige ADMIN en la base. Sin él la pantalla se lee,
@@ -1935,6 +1938,11 @@ export function Usuarios() {
           pestana === 'usuarios'
             ? 'Cree cuentas, corrija sus datos, cambie claves y habilite o inhabilite accesos.'
             : 'La matriz de permisos de cada rol, módulo por módulo.'
+        }
+        actions={
+          <Button variant="outline" onClick={() => setReporteDinamicoOpen(true)}>
+            📊 Reporte dinámico
+          </Button>
         }
       />
 
@@ -1976,6 +1984,13 @@ export function Usuarios() {
         <PestanaUsuarios editable={editable} />
       ) : (
         <PestanaRoles editable={editable} />
+      )}
+
+      {reporteDinamicoOpen && (
+        <ReporteDinamicoGenericoModal
+          config={CONFIG_REPORTE_USUARIOS}
+          onClose={() => setReporteDinamicoOpen(false)}
+        />
       )}
     </>
   )

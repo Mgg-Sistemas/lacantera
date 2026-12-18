@@ -45,6 +45,8 @@ import {
   ultimoPasoDeTraslado,
   type ModoTablero,
 } from './tableroSalidas'
+import { CONFIG_REPORTE_SALIDAS } from '@/lib/salidas/salidasReporteDinamico'
+import { ReporteDinamicoGenericoModal } from '@/shared/ui/ReporteDinamicoGenericoModal'
 
 /*
   COMO MGG (FASE 5), 08/11/2026.
@@ -102,6 +104,7 @@ export function Traslados() {
   const tengoFirma = miFirma?.usar === true
 
   const [abierto, setAbierto] = useState(false)
+  const [reporteDinamicoOpen, setReporteDinamicoOpen] = useState(false)
   const [firmando, setFirmando] = useState<{ t: Traslado; paso: 'aceptar' | 'recibir' } | null>(
     null,
   )
@@ -255,11 +258,16 @@ export function Traslados() {
         title="Traslados"
         description="Traslados de material entre almacenes: solicitados, enviados o directos. Cada fila indica lo pendiente y a quién le corresponde."
         actions={
-          puede('SALIDAS', 'ESCRITURA') ? (
-            <Button icon={<MoveRight className="size-[18px]" />} onClick={() => setAbierto(true)}>
-              Nuevo traslado
+          <div className="flex flex-wrap gap-2">
+            <Button variant="outline" onClick={() => setReporteDinamicoOpen(true)}>
+              📊 Reporte dinámico
             </Button>
-          ) : null
+            {puede('SALIDAS', 'ESCRITURA') ? (
+              <Button icon={<MoveRight className="size-[18px]" />} onClick={() => setAbierto(true)}>
+                Nuevo traslado
+              </Button>
+            ) : null}
+          </div>
         }
       />
 
@@ -575,6 +583,13 @@ export function Traslados() {
         </p>
         {errorAlCancelar ? <p className="text-danger mt-3 text-sm">{errorAlCancelar}</p> : null}
       </Modal>
+
+      {reporteDinamicoOpen && (
+        <ReporteDinamicoGenericoModal
+          config={CONFIG_REPORTE_SALIDAS}
+          onClose={() => setReporteDinamicoOpen(false)}
+        />
+      )}
     </>
   )
 }

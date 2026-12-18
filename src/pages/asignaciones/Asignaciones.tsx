@@ -32,6 +32,8 @@ import { dolares, fecha } from '@/lib/formato'
 import { Visor } from '@/components/Visor'
 import { armarConstanciaDeEntrega } from '@/lib/ficha/entregaPdf'
 import { armarInformeAsignaciones } from '@/lib/ficha/asignacionesPdf'
+import { CONFIG_REPORTE_ASIGNACIONES } from '@/lib/asignaciones/asignacionesReporteDinamico'
+import { ReporteDinamicoGenericoModal } from '@/shared/ui/ReporteDinamicoGenericoModal'
 import { EMPRESA } from '@/lib/empresa'
 import type { ArchivoArmado } from '@/lib/ficha/armado'
 import { cn } from '@/lib/cn'
@@ -85,6 +87,7 @@ export function Asignaciones() {
     que el informe cuente también lo ya devuelto y lo perdido del período.
   */
   const [generandoInforme, setGenerandoInforme] = useState(false)
+  const [reporteDinamicoOpen, setReporteDinamicoOpen] = useState(false)
   const [rangoInforme, setRangoInforme] = useState<Rango>({ desde: `${hoy.slice(0, 7)}-01`, hasta: hoy })
   const paraInforme = useAsignaciones({
     desde: rangoInforme.desde || undefined,
@@ -211,6 +214,9 @@ export function Asignaciones() {
         description="Bienes asignados a cada persona, con su fecha de entrega y lo pendiente por entregar. Los retornables no descuentan del almacén: siguen siendo de la empresa."
         actions={
           <>
+            <Button variant="outline" onClick={() => setReporteDinamicoOpen(true)}>
+              📊 Reporte dinámico
+            </Button>
             <Button variant="outline" icon={<Printer />} onClick={() => setGenerandoInforme(true)}>
               Informe PDF
             </Button>
@@ -504,6 +510,13 @@ export function Asignaciones() {
         onCerrar={() => setEntregando(undefined)}
       />
       <ModalCierre cierre={cerrando} onCerrar={() => setCerrando(null)} />
+
+      {reporteDinamicoOpen && (
+        <ReporteDinamicoGenericoModal
+          config={CONFIG_REPORTE_ASIGNACIONES}
+          onClose={() => setReporteDinamicoOpen(false)}
+        />
+      )}
     </>
   )
 }
