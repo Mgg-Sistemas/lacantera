@@ -1,4 +1,5 @@
 import { fileURLToPath, URL } from 'node:url'
+import { execSync } from 'node:child_process'
 import { defineConfig } from 'vite'
 import type { Plugin } from 'vite'
 import react from '@vitejs/plugin-react'
@@ -25,9 +26,6 @@ import tailwindcss from '@tailwindcss/vite'
 */
 function commitDeGit(): string | null {
   try {
-    // `execSync` en vez de importarlo arriba: solo se usa aquí y solo cuando
-    // hace falta, y así el archivo no arrastra `child_process` sin motivo.
-    const { execSync } = require('node:child_process') as typeof import('node:child_process')
     return execSync('git rev-parse --short HEAD', { stdio: ['ignore', 'pipe', 'ignore'] })
       .toString()
       .trim()
@@ -36,11 +34,27 @@ function commitDeGit(): string | null {
   }
 }
 
+function appGitInfo(): { autor: string; titulo: string; fecha: string } {
+  try {
+    const raw = execSync('git log -1 --format=%an%n%s%n%cI', { stdio: ['ignore', 'pipe', 'ignore'] })
+      .toString()
+      .split(/\r?\n/)
+    return {
+      autor: (raw[0] ?? '').trim(),
+      titulo: (raw[1] ?? '').trim(),
+      fecha: (raw[2] ?? '').trim(),
+    }
+  } catch {
+    return { autor: '', titulo: '', fecha: '' }
+  }
+}
+
 const commit = (
-  process.env.VERCEL_GIT_COMMIT_SHA?.slice(0, 7) ??
-  commitDeGit() ??
+  (process.env.VITE_APP_VERSION || process.env.APP_VERSION || process.env.VERCEL_GIT_COMMIT_SHA || process.env.GITHUB_SHA || process.env.SOURCE_COMMIT || '').trim().slice(0, 12) ||
+  commitDeGit() ||
   'local'
 )
+const GIT_INFO = appGitInfo()
 const compiladoEn = new Date().toISOString().slice(0, 16).replace('T', ' ')
 
 const VERSION = `${commit} · ${compiladoEn}`
@@ -70,6 +84,11 @@ export default defineConfig({
   plugins: [react(), tailwindcss(), publicarVersion()],
   define: {
     __VERSION__: JSON.stringify(VERSION),
+    'import.meta.env.VITE_APP_VERSION': JSON.stringify(commit),
+    'import.meta.env.VITE_APP_COMMIT_AUTHOR': JSON.stringify(GIT_INFO.autor),
+    'import.meta.env.VITE_APP_COMMIT_TITLE': JSON.stringify(GIT_INFO.titulo),
+    'import.meta.env.VITE_APP_COMMIT_DATE': JSON.stringify(GIT_INFO.fecha),
+    'import.meta.env.VITE_APP_BUILD_TIME': JSON.stringify(compiladoEn),
   },
   resolve: {
     alias: {

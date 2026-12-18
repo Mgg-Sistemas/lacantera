@@ -70,7 +70,7 @@ import {
 } from '@/lib/api/auditoriaAnalitica'
 import { usePerfiles } from '@/lib/api/catalogo'
 import { empresaDelPapel, useEmpresa } from '@/lib/api/empresa'
-import { usePresencia } from '@/lib/api/usuarios'
+import { usePresencia, useMisPermisos } from '@/lib/api/usuarios'
 import { useSesion } from '@/lib/sesion'
 import type { ArchivoArmado } from '@/lib/ficha/armado'
 import { armarInformeAuditoriaUsuario } from '@/lib/ficha/auditoriaPdf'
@@ -125,6 +125,8 @@ export function Auditoria() {
   const hoy = useMemo(() => hoyYmdCaracas(), [])
   const { nombre: miNombre, usuario: miUsuario } = useSesion()
   const { data: empresa } = useEmpresa()
+  const { puede } = useMisPermisos()
+  const puedeVerVersionGit = puede('AUDITORIA', 'TOTAL')
 
   const [vista, setVista] = useState<VistaAuditoria>('reporte')
   const [preset, setPreset] = useState<PresetPeriodo>('7d')
@@ -441,6 +443,35 @@ export function Auditoria() {
           </div>
         }
       />
+
+      {puedeVerVersionGit && (() => {
+        const env = import.meta.env as Record<string, string | undefined>
+        const hash = (env.VITE_APP_VERSION ?? '').trim()
+        const autor = (env.VITE_APP_COMMIT_AUTHOR ?? '').trim()
+        const titulo = (env.VITE_APP_COMMIT_TITLE ?? '').trim()
+        const fechaIso = (env.VITE_APP_COMMIT_DATE ?? '').trim()
+        const compilado = (env.VITE_APP_BUILD_TIME ?? '').trim()
+        const sello = typeof __VERSION__ !== 'undefined' ? __VERSION__ : ''
+        const fechaFmt = fechaIso ? fechaHora(fechaIso) : compilado
+        if (!hash && !titulo && !sello) return null
+        return (
+          <Card className="flex flex-wrap items-center justify-between gap-2 px-4 py-2.5 text-xs">
+            <div className="flex min-w-0 flex-wrap items-center gap-2">
+              <Chip tone="royal">🚀 Versión en vivo</Chip>
+              {(hash || sello) && (
+                <code className="text-tierra-600 dark:text-tierra-300 font-mono font-bold">
+                  {hash || sello}
+                </code>
+              )}
+              {titulo && <span className="text-ink font-semibold">{titulo}</span>}
+            </div>
+            <div className="text-ink/60 flex flex-wrap items-center gap-3">
+              {autor && <span>👤 {autor}</span>}
+              {fechaFmt && <span>🕒 {fechaFmt}</span>}
+            </div>
+          </Card>
+        )
+      })()}
 
       {/* Barra global de navegación y período */}
       <Card className="p-4">
