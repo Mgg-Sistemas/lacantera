@@ -625,18 +625,22 @@ export function DeliveryMapa({
             <option value="pedido" disabled={!pedidoEnfocar}>Ruta del pedido</option>
             <option value="conductor" disabled={!seleccionado && !pedidoEnfocar?.repartidor_id}>Ruta del conductor</option>
           </select>
-          {puedeMarcar && (
-            <button
-              type="button"
-              className={`dlv-map-tool-btn dlv-atencion-accion ${modoAtencion ? 'activo' : ''}`}
-              aria-pressed={modoAtencion}
-              disabled={!pedidoEnfocar || !enCurso(pedidoEnfocar)}
-              title="Selecciona un pedido tomado para avisar a su conductor"
-              onClick={() => { setModoAtencion((v) => !v); setModoAlmacen(false); }}
-            >
-              {modoAtencion ? '✓ Dejar de marcar' : '⚠ Atención'}
-            </button>
-          )}
+          <div className="dlv-control-grupo" aria-label="Avisos al conductor">
+            <div>
+              {puedeMarcar && (
+                <button
+                  type="button"
+                  className={`dlv-map-tool-btn dlv-atencion-accion ${modoAtencion ? 'activo' : ''}`}
+                  aria-pressed={modoAtencion}
+                  disabled={!pedidoEnfocar || !enCurso(pedidoEnfocar)}
+                  title="Selecciona un pedido tomado para avisar a su conductor"
+                  onClick={() => { setModoAtencion((v) => !v); setModoAlmacen(false); }}
+                >
+                  {modoAtencion ? '✓ Dejar de marcar' : '⚠ Atención'}
+                </button>
+              )}
+            </div>
+          </div>
           <details className="dlv-control-popover">
             <summary className="dlv-map-tool-btn">Capas ▾</summary>
             <div className="dlv-popover-contenido">
@@ -644,6 +648,7 @@ export function DeliveryMapa({
                 type="button"
                 className={`dlv-map-tool-btn ${proveedoresVisibles ? 'activo' : ''}`}
                 aria-pressed={proveedoresVisibles}
+                title={proveedoresVisibles ? 'Ocultar proveedores en este mapa' : 'Mostrar proveedores en este mapa'}
                 onClick={() => { const m = mapa.current; const g = capaProveedores.current; if (m && g) { if (m.hasLayer(g)) m.removeLayer(g); else m.addLayer(g); } }}
               >
                 📍 Proveedores ({gruposProv.length})
@@ -666,13 +671,17 @@ export function DeliveryMapa({
               </button>
             </div>
           </details>
-          <button type="button" className="dlv-map-tool-btn" onClick={verATodos} title="Encuadrar todos los conductores">🎯 Ver todos</button>
-          {onToggleExpandir && (
-            <button type="button" className="dlv-map-tool-btn" onClick={onToggleExpandir}>
-              {expandido ? '⤡ Reducir mapa' : '⤢ Ampliar mapa'}
-            </button>
-          )}
-          <details className="dlv-control-popover">
+          <div className="dlv-control-grupo" aria-label="Encuadre del mapa">
+            <div>
+              <button type="button" className="dlv-map-tool-btn" onClick={verATodos} title="Encuadrar todos los conductores">🎯 Ver todos</button>
+              {onToggleExpandir && (
+                <button type="button" className="dlv-map-tool-btn" onClick={onToggleExpandir}>
+                  {expandido ? '⤡ Reducir mapa' : '⤢ Ampliar mapa'}
+                </button>
+              )}
+            </div>
+          </div>
+          <details className="dlv-control-opciones dlv-control-popover">
             <summary className="dlv-map-tool-btn">Más ▾</summary>
             <div className="dlv-popover-contenido">
               <button

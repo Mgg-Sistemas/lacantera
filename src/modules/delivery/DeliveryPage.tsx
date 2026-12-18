@@ -46,7 +46,8 @@ import { etiquetaChatPedido } from './chatDelivery.utils';
 import { CambiarVehiculoModal, VehiculosDrawer } from './VehiculosPanel';
 import { cambiarTipoRequeridoPedido, listTiposVehiculo } from './vehiculos.repository';
 import type { TipoVehiculo } from './vehiculos';
-import { HistoricoTab, PorDeliveryTab, TrazabilidadTab } from './DeliveryAnalystTabs';
+import { CabeceraAnalista, HistoricoTab, IndicadoresAnalista, PorDeliveryTab, TrazabilidadTab } from './DeliveryAnalystTabs';
+import { normalizarBusquedaDelivery } from './deliveryAnalista';
 import './deliveryPanel.css';
 
 type Vista = 'tablero' | 'repartidores' | 'trazabilidad' | 'historico' | 'por_delivery';
@@ -189,15 +190,19 @@ export function DeliveryPage({ canal: canalInicial = 'delivery' }: { canal?: Can
               ))}
             </div>
           )}
-          {tieneTelefono && <Link to={cfgCanal.rutaTelefono} className="btn btn-ghost btn-sm">📱 Vista de teléfono</Link>}
+          {tieneTelefono && (
+            <Link to={cfgCanal.rutaTelefono} className="btn btn-ghost btn-sm" style={{ borderColor: 'var(--border-strong)' }} title="Abrir vista móvil de conductor">
+              📱 Vista teléfono
+            </Link>
+          )}
           <button
             type="button"
-            className="btn btn-sm"
+            className="btn btn-sm dlv-admin-vehiculos"
             style={{ background: 'var(--surface-3)', border: '1px solid var(--border-strong)', color: 'var(--text)' }}
             onClick={() => setVehiculosPanel(true)}
             title="Abrir catálogo de vehículos, tipos y grupos (panel lateral)"
           >
-            ⚙️ Vehículos
+            🚚 Administrar vehículos
           </button>
         </div>
       </div>
@@ -218,12 +223,21 @@ export function DeliveryPage({ canal: canalInicial = 'delivery' }: { canal?: Can
         </div>
       )}
 
-      <div className="view-toggle" role="tablist" aria-label="Vista de Delivery" style={{ marginBottom: '1rem', flexWrap: 'wrap' }}>
-        {TABS.map((t) => (
-          <button key={t.key} role="tab" aria-selected={vista === t.key} className={vista === t.key ? 'active' : ''} onClick={() => setVista(t.key)}>
-            {t.icon} {t.label}
-          </button>
-        ))}
+      <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '.75rem', flexWrap: 'wrap', marginBottom: '.85rem' }}>
+        <div className="view-toggle" role="tablist" aria-label="Vista de Delivery" style={{ flexWrap: 'wrap' }}>
+          {TABS.map((t, idx) => (
+            <button
+              key={t.key}
+              role="tab"
+              aria-selected={vista === t.key}
+              className={vista === t.key ? 'active' : ''}
+              style={idx === 2 ? { marginLeft: '.35rem' } : undefined}
+              onClick={() => setVista(t.key)}
+            >
+              {t.icon} {t.label}
+            </button>
+          ))}
+        </div>
       </div>
 
       {vista === 'tablero' && (
@@ -498,7 +512,7 @@ function TableroTab({
                       <strong style={{ fontSize: '.86rem', fontFamily: 'var(--font-mono)' }}>{retiro ? p.codigo : ocDe(p)}</strong>
                       {p.urgente && <span className="badge danger">URGENTE</span>}
                       {slaMin != null && (
-                        <span className={`dlv-sla ${slaTono}`} title={`Tiempo: ${slaMin} min`}>
+                        <span className={`dlv-sla ${slaTono}`} title={`${p.estado === 'por_tomar' ? 'Tiempo en espera desde pago o revisión' : 'Tiempo individual desde que se tomó el pedido'} · ${slaMin} min. Mes de duración = 30 días.`}>
                           ⏱ {duracionTxt(slaMin)}
                         </span>
                       )}
@@ -1058,6 +1072,9 @@ function BarraRango({ hoy, desde, hasta, setDesde, setHasta, cargando }: {
   const activo = rangoDeliveryActivo(desde, hasta, hoy);
   return (
     <div className="card" style={{ marginBottom: '1rem', display: 'flex', alignItems: 'flex-end', gap: '.8rem', flexWrap: 'wrap' }}>
+      <div style={{ flexBasis: '100%', fontSize: '.76rem', color: 'var(--muted)' }}>
+        Período de consulta · pedidos tomados entre estas fechas
+      </div>
       <div className="form-row" style={{ margin: 0 }}>
         <label htmlFor="dlv-desde" style={{ fontSize: '.72rem' }}>Desde</label>
         <input id="dlv-desde" className="input" type="date" value={desde} max={hasta || undefined} onChange={(e) => setDesde(e.target.value)} />
@@ -1104,14 +1121,24 @@ function RepartidoresTab({
   onVerEnMapa?: (repartidorId: string) => void;
 }) {
   const quien = useQuien();
+  const [busqueda, setBusqueda] = useState('');
+  const [filtro, setFiltro] = useState('todos');
   const [ubic, setUbic] = useState<UbicacionDelivery[]>([]);
   const [cargando, setCargando] = useState(true);
   const [editandoAlias, setEditandoAlias] = useState<{ id: string; nombre: string; aliasActual: string } | null>(null);
   const [nuevoAlias, setNuevoAlias] = useState('');
   const [recargaLocal, setRecargaLocal] = useState(0);
+  const [errorUbic, setErrorUbic] = useState<string | null>(null);
 
   const cargar = useCallback(async () => {
-    try { setUbic(await listUbicaciones(canal)); } catch { /* sin ubicaciones: solo pedidos */ } finally { setCargando(false); }
+    try {
+      setUbic(await listUbicaciones(canal));
+      setErrorUbic(null);
+    } catch (e) {
+      setErrorUbic(msgError(e, 'No se pudieron leer las ubicaciones.'));
+    } finally {
+      setCargando(false);
+    }
   }, [canal]);
   useEffect(() => { void cargar(); }, [cargar]);
   useRealtime(['delivery_ubicaciones'], () => { void cargar(); });
@@ -1122,7 +1149,7 @@ function RepartidoresTab({
     const norm = (x: string | null | undefined) => (x ?? '').trim().toUpperCase();
     const mapa = new Map<string, { id: string; nombre: string; u: UbicacionDelivery | null; enCurso: PedidoDelivery[]; entregados: number; minutos: number[] }>();
     const fila = (id: string, nombre: string) => {
-      const k = norm(nombre) || id || '—';
+      const k = id || norm(nombre) || '—';
       if (!mapa.has(k)) mapa.set(k, { id, nombre: nombre || '—', u: null, enCurso: [], entregados: 0, minutos: [] });
       return mapa.get(k)!;
     };
@@ -1131,33 +1158,75 @@ function RepartidoresTab({
       if (!f.u || f.u.actualizado_en < u.actualizado_en) f.u = u;
     }
     for (const p of pedidos) {
-      if ((p.estado === 'aceptado' || p.estado === 'en_ruta') && p.repartidor_nombre) {
-        fila(p.repartidor_id || p.repartidor_nombre, p.repartidor_nombre).enCurso.push(p);
+      if ((p.estado === 'aceptado' || p.estado === 'en_ruta') && p.repartidor_id) {
+        fila(p.repartidor_id || '', p.repartidor_nombre || 'Conductor').enCurso.push(p);
       }
     }
     for (const h of deHoy) {
       if (h.estado !== 'entregado' || !h.repartidor || h.repartidor === '—') continue;
-      const f = fila(h.repartidor, h.repartidor);
+      const f = fila(h.repartidor_id || h.repartidor, h.repartidor);
       f.entregados++;
       if (h.minutos != null) f.minutos.push(h.minutos);
     }
     return [...mapa.values()].sort((a, b) => b.enCurso.length - a.enCurso.length || String(b.u?.actualizado_en ?? '').localeCompare(String(a.u?.actualizado_en ?? '')));
-  }, [ubic, pedidos, deHoy, quien]);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [ubic, pedidos, deHoy, quien, recargaLocal]);
 
-  if (cargando && !filas.length) return <p className="muted">Cargando…</p>;
-  if (!filas.length) return <div className="card"><p className="muted" style={{ margin: 0 }}>Todavía no hay repartidores con ubicación ni pedidos hoy.</p></div>;
+  const gpsReciente = (r: typeof filas[number]) => !!r.u && Date.now() - Date.parse(r.u.actualizado_en) <= UBICACION_VIEJA_MS;
+  const visibles = filas.filter((r) => (
+    filtro === 'todos'
+    || (filtro === 'gps' ? gpsReciente(r) : filtro === 'sin_gps' ? !gpsReciente(r) : r.enCurso.length > 0)
+  ) && normalizarBusquedaDelivery(
+    [r.nombre, obtenerDiferenciador(r.id, r.nombre, canal, 0).nombreVisible, ...r.enCurso.map(ocDe)].join(' '),
+  ).includes(normalizarBusquedaDelivery(busqueda)));
 
   return (
-    <div data-recarga={recargaLocal}>
+    <section className="dlva-seccion">
+      <CabeceraAnalista
+        titulo="Repartidores conectados"
+        descripcion="Ubicación compartida y carga de trabajo actual. Un GPS sin señal reciente no significa que el conductor esté libre."
+      >
+        <button type="button" className="btn btn-ghost" onClick={() => void cargar()}>Actualizar ubicaciones</button>
+      </CabeceraAnalista>
+      <IndicadoresAnalista items={[
+        { titulo: 'Conductores registrados', valor: filas.length },
+        { titulo: 'GPS reciente', valor: filas.filter(gpsReciente).length, tono: 'verde' },
+        { titulo: 'Con pedidos en curso', valor: filas.filter((r) => r.enCurso.length).length, tono: 'azul' },
+        { titulo: 'Sin GPS reciente', valor: filas.filter((r) => !gpsReciente(r)).length, tono: 'amber' },
+      ]} />
+      <div className="dlva-panel dlva-filtros">
+        <label className="dlva-busqueda">
+          Buscar conductor o pedido
+          <input className="input" placeholder="Nombre, unidad u orden…" value={busqueda} onChange={(e) => setBusqueda(e.target.value)} />
+        </label>
+        <label>
+          Mostrar
+          <select className="select" value={filtro} onChange={(e) => setFiltro(e.target.value)}>
+            <option value="todos">Todos los conductores</option>
+            <option value="gps">GPS reciente</option>
+            <option value="sin_gps">Sin GPS reciente</option>
+            <option value="en_curso">Con pedidos en curso</option>
+          </select>
+        </label>
+      </div>
+      {errorUbic && <div className="aviso warning" role="alert">{errorUbic} Puedes reintentar con «Actualizar ubicaciones».</div>}
+      {cargando && <p className="muted">Cargando ubicaciones…</p>}
+      {!cargando && !visibles.length && (
+        <div className="dlva-vacio">
+          <h3>{filas.length ? 'Sin coincidencias' : 'Sin actividad de conductores'}</h3>
+          <p>{filas.length ? 'Ajusta la búsqueda o el filtro.' : 'Aquí aparecerán los conductores con ubicación compartida, pedidos en curso o entregas de hoy.'}</p>
+          <span className="badge">{pedidos.filter((p) => p.estado === 'por_tomar').length} pedidos por tomar</span>
+        </div>
+      )}
       <div className="dlv-repartidores">
-        {filas.map((r, idx) => {
+        {visibles.map((r, idx) => {
           const dif = obtenerDiferenciador(r.id || r.u?.repartidor_id || r.nombre, r.nombre, canal, idx);
           const conSenal = !!r.u && Date.now() - new Date(r.u.actualizado_en).getTime() <= UBICACION_VIEJA_MS;
           const prom = r.minutos.length ? Math.round(r.minutos.reduce((a, b) => a + b, 0) / r.minutos.length) : null;
           const vel = r.u?.velocidad != null && r.u.velocidad > 0 ? Math.round(r.u.velocidad * 3.6) : null;
 
           return (
-            <div key={r.nombre} className="dlv-repartidor">
+            <div key={r.id} className="dlv-repartidor">
               <div className="fila">
                 <div
                   className={`dlv-avatar${conSenal ? '' : ' sin-senal'}`}
@@ -1197,18 +1266,25 @@ function RepartidoresTab({
                 {vel != null ? <> · <strong>{vel} km/h</strong></> : null}
               </div>
 
-              <div className="dato">
+              <div>
+                <div className="dlva-listado-title"><strong>{r.enCurso.length} pedidos en curso</strong></div>
                 {r.enCurso.length ? (
-                  <>
-                    🚚 Lleva:{' '}
+                  <ul className="dlva-pedidos-activos">
                     {r.enCurso.map((p) => (
-                      <strong key={claveDelivery(p)} style={{ marginRight: '.35rem' }}>
-                        {esRetiroAlmacen(p) ? p.codigo : ocDe(p)} ({etiquetaEstado(p.estado, p.origen, p.motivo_cancel)})
-                      </strong>
+                      <li key={claveDelivery(p)}>
+                        <div>
+                          <strong>{esRetiroAlmacen(p) ? p.codigo : ocDe(p)}</strong>
+                          <small>{p.proveedor_nombre || 'Retiro en almacén'}</small>
+                          <small>{p.fotos_recibo?.length ? 'Hacia la entrega' : 'Recogida pendiente'}</small>
+                        </div>
+                        <time title="Tiempo desde que tomó este pedido">
+                          {minutosTxt(p.aceptado_en ? minutosEntre(p.aceptado_en, new Date().toISOString()) : null)}
+                        </time>
+                      </li>
                     ))}
-                  </>
+                  </ul>
                 ) : (
-                  <>✅ Libre</>
+                  <p className="muted">Sin pedidos activos registrados.</p>
                 )}
               </div>
 
@@ -1217,14 +1293,14 @@ function RepartidoresTab({
                 {prom != null ? <> · ⏱ promedio <strong>{minutosTxt(prom)}</strong></> : null}
               </div>
 
-              {onVerEnMapa && r.u && (
+              {onVerEnMapa && (r.u || r.enCurso.length > 0) && (
                 <div style={{ marginTop: 'auto', paddingTop: 6, borderTop: '1px solid var(--border)', display: 'flex', justifyContent: 'flex-end' }}>
                   <button
                     type="button"
                     className="btn btn-ghost btn-sm"
-                    onClick={() => onVerEnMapa(r.u!.repartidor_id)}
+                    onClick={() => onVerEnMapa(r.id)}
                   >
-                    🎯 Ver en Centro de Control
+                    Ver ruta del conductor ↗
                   </button>
                 </div>
               )}
@@ -1284,7 +1360,7 @@ function RepartidoresTab({
           </div>
         </Modal>
       )}
-    </div>
+    </section>
   );
 }
 

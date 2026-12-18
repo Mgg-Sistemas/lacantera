@@ -259,8 +259,15 @@ export function DeliveryMovilView({ canal = 'delivery' }: { canal?: CanalDeliver
   const [accion, setAccion] = useState<{ tipo: 'cancelar' | 'entregar' | 'no_disponible'; clave: string } | null>(null);
   const [listo, setListo] = useState<{ titulo: string; texto: string } | null>(null);
   const [fotosModalDe, setFotosModalDe] = useState<PedidoDelivery | null>(null);
-  const abrirFotos = (p: PedidoDelivery) => { setFotosModalDe(p); };
-  const cerrarFotos = () => { setFotosModalDe(null); };
+  const [fotosGrupoInicial, setFotosGrupoInicial] = useState<TipoFotoDelivery | null>(null);
+  const abrirFotos = (p: PedidoDelivery, grupo: TipoFotoDelivery | null = null) => {
+    setFotosGrupoInicial(grupo);
+    setFotosModalDe(p);
+  };
+  const cerrarFotos = () => {
+    setFotosModalDe(null);
+    setFotosGrupoInicial(null);
+  };
   const [comprobanteDe, setComprobanteDe] = useState<PedidoDelivery | null>(null);
   const [chatDe, setChatDe] = useState<PedidoDelivery | null>(null);
   const [confirmarToma, setConfirmarToma] = useState<PedidoDelivery | null>(null);
@@ -492,7 +499,7 @@ export function DeliveryMovilView({ canal = 'delivery' }: { canal?: CanalDeliver
   const iconoConductor = enCurso?.vehiculo_icono || miVehiculoHabitual?.icono || cfgCanal.icono;
 
   return (
-    <div className={`dlv-app-viewport ${modoConduccion && enCurso ? 'conduciendo' : ''}`}>
+    <div className={`dlv-app-viewport ${snap === 'peek' ? 'solo-mapa' : ''} ${modoConduccion && enCurso ? 'conduciendo' : ''}`}>
       {/* 1. LIENZO DE MAPA DE FONDO */}
       <div className="dlv-map-stage">
         <MapaMotorizado
@@ -518,14 +525,14 @@ export function DeliveryMovilView({ canal = 'delivery' }: { canal?: CanalDeliver
           <div className="dlv-avatar-mini" title={quien}>{iconoConductor}</div>
           <div className="dlv-conductor-textos">
             <span className="dlv-conductor-nombre">{quien}</span>
-            <span className="dlv-conductor-flota">{cfgCanal.titulo}</span>
+            <span className="dlv-conductor-flota">{canal === 'carga_pesada' ? 'Chofer Carga Pesada' : 'Motorizado Delivery'}</span>
           </div>
         </div>
 
         <div className="dlv-topbar-pills">
           {gpsActivo ? (
             <span className="dlv-pill-status" title="GPS conectado y enviando posición">
-              <span className="dlv-dot-live" /> GPS OK
+              <span className="dlv-dot-live" /> En línea
             </span>
           ) : (
             <button
@@ -534,7 +541,7 @@ export function DeliveryMovilView({ canal = 'delivery' }: { canal?: CanalDeliver
               onClick={() => setModalGpsInfo(true)}
               title="Permiso de ubicación necesario"
             >
-              ⚠️ GPS
+              ⚠️ Sin GPS
             </button>
           )}
 
@@ -589,9 +596,42 @@ export function DeliveryMovilView({ canal = 'delivery' }: { canal?: CanalDeliver
         </div>
       </header>
 
+      {/* 1.5 HUD DE NAVEGACIÓN ACTIVA EN RUTA (estilo MGG/GT) */}
+      {!modoConduccion && enCurso && siguiente && (
+        <div className="dlv-nav-hud-top">
+          <div className="dlv-nav-hud-icono">
+            {siguiente.tipo === 'entrega' ? '🏬' : '📦'}
+          </div>
+          <div className="dlv-nav-hud-info">
+            <div className="dlv-nav-hud-paso">
+              {siguiente.tipo === 'entrega' ? 'Retorno a Almacén' : 'Recogida en Proveedor'}
+            </div>
+            <div className="dlv-nav-hud-destino">{siguiente.nombre}</div>
+            {rutaMapa?.ruta && (
+              <div className="dlv-nav-hud-meta">
+                🧭 {distanciaTxt(rutaMapa.ruta.metros)} {rutaMapa.ruta.segundos != null ? `· ${duracionTxt(rutaMapa.ruta.segundos)}` : ''}
+              </div>
+            )}
+          </div>
+          <button
+            type="button"
+            className="dlv-nav-hud-btn-gmaps"
+            style={{ background: 'var(--primary)', color: '#1a0e00', borderColor: 'transparent', fontWeight: 800 }}
+            onClick={() => setModoConduccion(true)}
+            title="Iniciar navegación giro a giro con voz en la app"
+          >
+            🧭 Navegar
+          </button>
+          <button type="button" className="dlv-nav-hud-btn-gmaps" onClick={handleNavegar} title="Abrir navegación en Google Maps">
+            🗺 Maps
+          </button>
+        </div>
+      )}
+
       {/* Indicaciones enviadas por el controlador */}
       {avisos.atenciones.length > 0 && (
-        <div className="dlv-conductor-atenciones">
+        <details key={avisos.atenciones.map((a) => a.id).join(',')} open className="dlv-conductor-atenciones">
+          <summary>⚠ {avisos.atenciones.length} indicación(es) del analista</summary>
           <AtencionesDelivery
             atenciones={avisos.atenciones}
             usuarioId={canWrite ? uid : undefined}
@@ -599,7 +639,7 @@ export function DeliveryMovilView({ canal = 'delivery' }: { canal?: CanalDeliver
             onEnfocar={setAtencionEnfocar}
             onRecargar={() => void avisos.recargar()}
           />
-        </div>
+        </details>
       )}
 
       {/* Modo conducción giro a giro */}
@@ -809,55 +849,77 @@ export function DeliveryMovilView({ canal = 'delivery' }: { canal?: CanalDeliver
                       <div style={{
                         display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '.6rem',
                         padding: '.55rem .7rem', borderRadius: 12,
-                        background: 'rgba(56, 189, 248, 0.1)', border: '1px solid rgba(56, 189, 248, 0.3)',
-                        fontSize: '.78rem', color: '#e0f2fe',
+                        background: 'color-mix(in srgb, var(--primary) 12%, transparent)',
+                        border: '1px solid color-mix(in srgb, var(--primary) 40%, transparent)',
                       }}>
-                        <span>
-                          {rutaVigente.fuente === 'osrm'
-                            ? `🧭 ${distanciaTxt(rutaVigente.metros)} · ${duracionTxt(rutaVigente.segundos)} · ruta vial óptima`
-                            : '⚠ Sin ruta vial OSRM · línea recta aproximada'}
-                        </span>
+                        <div style={{ minWidth: 0, flex: 1 }}>
+                          <div style={{ fontSize: '.74rem', fontWeight: 800, color: 'var(--primary-2)' }}>
+                            {rutaVigente.fuente === 'osrm' ? '🧭 Recorrido sugerido' : '⚠ Línea aproximada · sin ruta vial'}
+                            {rutaVigente.alternativasEvaluadas ? ` (${rutaVigente.alternativasEvaluadas} opciones)` : ''}
+                          </div>
+                          <div style={{ fontSize: '.76rem', color: 'var(--text)', whiteSpace: 'normal' }}>
+                            {distanciaTxt(rutaVigente.metros)} {duracionTxt(rutaVigente.segundos)}
+                            {rutaVigente.resumenVia ? ` · Vía ${rutaVigente.resumenVia}` : ''}
+                          </div>
+                        </div>
                         <button
                           type="button"
-                          className="dlv-btn-link"
+                          className="btn btn-primary btn-sm"
+                          style={{ flexShrink: 0 }}
                           onClick={() => setModoConduccion(true)}
                         >
-                          🎙 Guiar
+                          🧭 Seguir ruta
                         </button>
                       </div>
                     )}
 
-                    {/* Destino y Origen del pedido */}
-                    <div className="dlv-route-timeline">
-                      <div className="dlv-route-point">
-                        <span className="dlv-route-dot origen">●</span>
-                        <span className="dlv-route-label">
-                          {esRetiroAlmacen(enCurso) ? 'Retiro en' : 'Proveedor (Recogida)'}
-                        </span>
-                        <div className="dlv-route-name">
-                          {esRetiroAlmacen(enCurso) ? ALMACEN_RETIRO : (enCurso.proveedor_nombre ?? 'Proveedor')}
-                        </div>
-                        {enCurso.proveedor_direccion && (
-                          <div style={{ fontSize: '.78rem', color: '#94a3b8' }}>{enCurso.proveedor_direccion}</div>
-                        )}
+                    {rutaVigente?.segundos != null && (
+                      <details style={{ fontSize: '.8rem', padding: '.4rem .7rem' }}>
+                        <summary>ⓘ Tiempo estimado</summary>
+                        <p style={{ margin: '.35rem 0 0', color: '#94a3b8' }}>
+                          *Con tráfico: escenario orientativo de 50 % más de tiempo, no congestión medida. Estos tiempos no son el tiempo transcurrido del pedido.
+                        </p>
+                      </details>
+                    )}
+
+                    {/* Trazado y paradas de la carrera */}
+                    <div className="dlv-trip-card" style={{ cursor: 'default' }}>
+                      <div className="dlv-trip-header">
+                        <span className="dlv-trip-codigo">{esRetiroAlmacen(enCurso) ? enCurso.codigo : ocDe(enCurso)}</span>
+                        <span className="dlv-trip-dist">{esRetiroAlmacen(enCurso) ? 'Retiro de Almacén' : 'Compra con Proveedor'}</span>
                       </div>
 
-                      <div className="dlv-route-point">
-                        <span className="dlv-route-dot destino">●</span>
-                        <span className="dlv-route-label">Entregar en</span>
-                        <div className="dlv-route-name">
-                          Almacén {nombreAlmacenVisible(enCurso.almacen_entrega ?? enCurso.almacen_destino)}
+                      <div className="dlv-route-timeline">
+                        <div className="dlv-route-point">
+                          <span className="dlv-route-dot origen">1</span>
+                          <span className="dlv-route-label">
+                            {esRetiroAlmacen(enCurso) ? 'Retiro en' : 'Recogida / Retiro'}
+                          </span>
+                          <div className="dlv-route-name">
+                            {esRetiroAlmacen(enCurso) ? ALMACEN_RETIRO : (enCurso.proveedor_nombre ?? 'Proveedor')}
+                          </div>
+                          {enCurso.proveedor_direccion && (
+                            <small style={{ color: '#94a3b8' }}>{enCurso.proveedor_direccion}</small>
+                          )}
+                        </div>
+
+                        <div className="dlv-route-point">
+                          <span className="dlv-route-dot destino">2</span>
+                          <span className="dlv-route-label">Entrega en Destino</span>
+                          <div className="dlv-route-name">
+                            Almacén {nombreAlmacenVisible(enCurso.almacen_entrega ?? enCurso.almacen_destino)}
+                          </div>
                         </div>
                       </div>
                     </div>
 
                     {/* Navegación rápida y Contacto */}
-                    <div className="dlv-quick-nav-row">
-                      <button type="button" className="dlv-btn-nav-gmaps" onClick={handleNavegar}>
-                        🗺 Ir con Google Maps
+                    <div className="dlv-quick-nav-row" style={{ gridTemplateColumns: '1.4fr 1fr' }}>
+                      <button type="button" className="dlv-btn-nav-gmaps" onClick={handleNavegar} title="Abrir ruta en Google Maps">
+                        <span>🧭 Abrir en Google Maps</span>
                       </button>
-                      <button type="button" className="dlv-btn-call" onClick={() => setModalLlamar(true)}>
-                        📞 Llamar
+                      <button type="button" className="dlv-btn-call" onClick={() => setModalLlamar(true)} title="Llamar al analista">
+                        <span>📞 Llamar</span>
                       </button>
                     </div>
 
@@ -879,15 +941,14 @@ export function DeliveryMovilView({ canal = 'delivery' }: { canal?: CanalDeliver
                       <div style={{ display: 'grid', gap: 8 }}>
                         <div className="dlv-cockpit-photo-chip" onClick={() => abrirFotos(enCurso)} role="button" tabIndex={0}>
                           <span>
-                            📸 Evidencias · Recibo ({enCurso.fotos_recibo.length}) · Entrega ({enCurso.fotos_entrega.length})
-                            {!esRetiroAlmacen(enCurso) && ` · Factura (${enCurso.fotos_factura.length})`}
+                            📸 Evidencias ({enCurso.fotos_recibo.length} recibo{!esRetiroAlmacen(enCurso) && ` · ${enCurso.fotos_factura.length} factura`} · {enCurso.fotos_entrega.length} entrega)
                           </span>
-                          <span className="dlv-chip-cta">Ver / Editar</span>
+                          <span className="dlv-chip-cta">Tomar / Ver →</span>
                         </div>
 
                         {enCurso.fotos_recibo.length === 0 && (
                           <label className="dlv-btn-hero dlv-btn-hero-amber" style={{ cursor: 'pointer', minHeight: 46 }}>
-                            {subiendoFotoRapida ? 'Subiendo foto…' : '📷 Tomar foto al recibir (obligatoria)'}
+                            {subiendoFotoRapida ? 'Subiendo foto…' : '📸 Tomar Foto al Recibir (0/6) · Obligatoria'}
                             <input
                               type="file"
                               accept="image/*"
@@ -905,36 +966,99 @@ export function DeliveryMovilView({ canal = 'delivery' }: { canal?: CanalDeliver
                       </div>
                     )}
 
-                    {/* Botón Principal de Fase */}
-                    {canWrite && enCurso.estado === 'aceptado' && (
+                    {/* Chat interno y acceso directo a factura */}
+                    <button
+                      type="button"
+                      className="dlv-btn-subtle"
+                      style={{ color: '#38bdf8', alignSelf: 'center' }}
+                      onClick={() => setChatDe(enCurso)}
+                    >
+                      💬 Chat con Compras
+                      {(noLeidosChat.get(enCurso.orden_id) ?? 0) > 0 && (
+                        <span style={{ marginLeft: 6, background: '#ef4444', color: '#fff', borderRadius: 10, padding: '0 7px', fontWeight: 700, fontSize: '.72rem' }}>
+                          {noLeidosChat.get(enCurso.orden_id)}
+                        </span>
+                      )}
+                    </button>
+
+                    {canWrite && !esRetiroAlmacen(enCurso) && (
                       <button
                         type="button"
-                        className="dlv-btn-hero dlv-btn-hero-blue"
-                        disabled={!!ocupado}
-                        onClick={() => void enRuta(enCurso)}
+                        className="dlv-btn-subtle"
+                        style={{ color: '#fbbf24', alignSelf: 'center' }}
+                        onClick={() => abrirFotos(enCurso, 'factura')}
                       >
-                        {ocupado === claveDelivery(enCurso) ? 'Actualizando…' : '🚚 Iniciar Retorno a Sede'}
+                        🧾 {(enCurso.fotos_factura?.length ?? 0) > 0
+                          ? `Ver / Agregar factura (${enCurso.fotos_factura.length})`
+                          : 'Tomar foto de la factura'}
                       </button>
+                    )}
+
+                    {/* Botón Principal de Fase */}
+                    {canWrite && enCurso.estado === 'aceptado' && enCurso.fotos_recibo.length > 0 && (
+                      <>
+                        <div className="dlv-phase-badge-ok" style={{ flexDirection: 'column', alignItems: 'flex-start', gap: 4 }}>
+                          <div style={{ display: 'flex', justifyContent: 'space-between', width: '100%', alignItems: 'center' }}>
+                            <span>✓ Foto recibida ({enCurso.fotos_recibo.length} foto/s cargada/s)</span>
+                            <button type="button" className="dlv-btn-link" onClick={() => abrirFotos(enCurso)}>
+                              Ver / Agregar
+                            </button>
+                          </div>
+                          <span style={{ fontSize: '.72rem', color: '#93c5fd', fontWeight: 500 }}>
+                            ℹ️ Retorno preliminar: confirma cuando inicies el viaje o registra entrega si ya estás en almacén.
+                          </span>
+                        </div>
+                        <button
+                          type="button"
+                          className="dlv-btn-hero dlv-btn-hero-blue"
+                          disabled={!!ocupado}
+                          onClick={() => void enRuta(enCurso)}
+                        >
+                          {ocupado === claveDelivery(enCurso) ? 'Iniciando…' : '🚚 Iniciar Retorno a Sede'}
+                        </button>
+                        <button
+                          type="button"
+                          className="dlv-btn-subtle"
+                          style={{ color: '#34d399', alignSelf: 'center', marginTop: -4 }}
+                          onClick={() => setAccion({ tipo: 'entregar', clave: claveDelivery(enCurso) })}
+                        >
+                          📦 ¿Ya llegaste a Almacén? Registrar Entrega Directa
+                        </button>
+                      </>
+                    )}
+
+                    {canWrite && enCurso.estado === 'aceptado' && enCurso.fotos_recibo.length === 0 && (
+                      <>
+                        <div className="dlv-hero-subtext">
+                          Sube foto de la remisión o los paquetes para habilitar el retorno. La factura se carga aparte.
+                        </div>
+                        <button
+                          type="button"
+                          className="dlv-btn-hero dlv-btn-hero-blue"
+                          disabled={!!ocupado}
+                          onClick={() => void enRuta(enCurso)}
+                        >
+                          {ocupado === claveDelivery(enCurso) ? 'Actualizando…' : '🚚 Iniciar Retorno a Sede'}
+                        </button>
+                      </>
                     )}
 
                     {canWrite && enCurso.estado === 'en_ruta' && (
-                      <button
-                        type="button"
-                        className="dlv-btn-hero dlv-btn-hero-green"
-                        disabled={!!ocupado}
-                        onClick={() => setAccion({ tipo: 'entregar', clave: claveDelivery(enCurso) })}
-                      >
-                        📦 Confirmar Entrega en Almacén
-                      </button>
-                    )}
-
-                    {enCurso.estado === 'aceptado' && enCurso.fotos_recibo.length > 0 && (
-                      <div className="dlv-phase-badge-ok">
-                        <span>✓ Foto de recibo lista ({enCurso.fotos_recibo.length})</span>
-                        <button type="button" className="dlv-btn-link" onClick={() => abrirFotos(enCurso)}>
-                          Gestionar fotos
+                      <>
+                        {enCurso.fotos_recibo.length > 0 && (
+                          <div className="dlv-phase-badge-ok">
+                            <span>✓ Recogida registrada · Entrega pendiente</span>
+                          </div>
+                        )}
+                        <button
+                          type="button"
+                          className="dlv-btn-hero dlv-btn-hero-green"
+                          disabled={!!ocupado}
+                          onClick={() => setAccion({ tipo: 'entregar', clave: claveDelivery(enCurso) })}
+                        >
+                          📦 Registrar Entrega Final
                         </button>
-                      </div>
+                      </>
                     )}
 
                     {/* Lista rápida de ítems del pedido */}
@@ -953,42 +1077,47 @@ export function DeliveryMovilView({ canal = 'delivery' }: { canal?: CanalDeliver
                       </details>
                     )}
 
-                    {/* Acciones secundarias de soporte y control */}
+                    {/* Acciones secundarias limpias */}
                     <div className="dlv-secondary-actions">
-                      <button type="button" className="dlv-btn-subtle" style={{ color: '#7dd3fc' }} onClick={() => setChatDe(enCurso)}>
-                        💬 Chat Compras
-                        {(noLeidosChat.get(enCurso.orden_id) ?? 0) > 0 && (
-                          <span style={{ marginLeft: 5, background: '#ef4444', color: '#fff', borderRadius: 10, padding: '0 6px', fontSize: '.7rem' }}>
-                            {noLeidosChat.get(enCurso.orden_id)}
-                          </span>
-                        )}
-                      </button>
-
-                      {!esRetiroAlmacen(enCurso) && (
-                        <button type="button" className="dlv-btn-subtle" onClick={() => setComprobanteDe(enCurso)}>
-                          🧾 Pago
-                        </button>
-                      )}
-
-                      <button type="button" className="dlv-btn-subtle" onClick={() => setIncidenciaDe(enCurso)}>
-                        ⚠️ Incidencia
-                      </button>
-
-                      <button type="button" className="dlv-btn-subtle" onClick={() => setKmDe(enCurso)}>
-                        ⛽ Km / Combustible
+                      <button
+                        type="button"
+                        className="dlv-btn-subtle"
+                        style={{ color: 'var(--primary)', fontWeight: 700 }}
+                        onClick={() => setModoConduccion(true)}
+                      >
+                        🧭 Modo Conducción
                       </button>
 
                       {canWrite && (
+                        <button type="button" className="dlv-btn-subtle" style={{ color: 'var(--warning)' }} onClick={() => setIncidenciaDe(enCurso)}>
+                          ⚠️ Incidencia
+                        </button>
+                      )}
+
+                      {canWrite && (
+                        <button type="button" className="dlv-btn-subtle" style={{ color: 'var(--success)' }} onClick={() => setKmDe(enCurso)}>
+                          ⛽ Km / Combustible
+                        </button>
+                      )}
+
+                      {canWrite && !tieneEvidenciaDelivery(enCurso) && (
                         <button
                           type="button"
                           className="dlv-btn-subtle dlv-btn-subtle-danger"
                           onClick={() => setAccion({ tipo: 'cancelar', clave: claveDelivery(enCurso) })}
                         >
-                          ✕ Cancelar pedido
+                          ✕ Desasignar / Cancelar
+                        </button>
+                      )}
+
+                      {!esRetiroAlmacen(enCurso) && (
+                        <button type="button" className="dlv-btn-subtle" onClick={() => setComprobanteDe(enCurso)}>
+                          🧾 Ver Comprobante
                         </button>
                       )}
                     </div>
 
+                    {tieneEvidenciaDelivery(enCurso) && <small style={{ color: '#94a3b8' }}>Pedido con evidencias registradas.</small>}
                     <LiberarPedidoAdmin pedido={enCurso} onHecho={() => void reload()} />
                   </div>
                 )}
@@ -1276,8 +1405,13 @@ export function DeliveryMovilView({ canal = 'delivery' }: { canal?: CanalDeliver
         <Modal title="Permisos de Ubicación (GPS)" compact onClose={() => setModalGpsInfo(false)}>
           <div style={{ display: 'grid', gap: '1rem', color: '#f8fafc' }}>
             <p style={{ margin: 0, fontSize: '.92rem' }}>
-              Para mostrarte los proveedores cercanos y que el almacén conozca tu ruta en tiempo real, activa la ubicación del teléfono y autorízala en el navegador.
+              Para mostrar tu posición en el mapa en vivo y calcular distancias hacia los proveedores, la página necesita permiso de geolocalización.
             </p>
+            <ol style={{ paddingLeft: '1.2rem', margin: 0, fontSize: '.88rem', lineHeight: '1.6' }}>
+              <li>Toca el candado 🔒 junto a la barra de direcciones del navegador.</li>
+              <li>Entra en <strong>Permisos</strong> &gt; <strong>Ubicación</strong> &gt; <strong>Permitir</strong>.</li>
+              <li>Asegúrate de tener el GPS encendido en el teléfono y recarga la página.</li>
+            </ol>
             {gps.error && <p className="dlv-gps-error" style={{ color: '#f87171', margin: 0 }}>{gps.error}</p>}
             <button type="button" className="btn btn-primary" onClick={() => setModalGpsInfo(false)}>Entendido</button>
           </div>
@@ -1291,10 +1425,12 @@ export function DeliveryMovilView({ canal = 'delivery' }: { canal?: CanalDeliver
           pedidoId={fotosModalDe.pedido_id}
           estado={fotosModalDe.estado}
           origen={fotosModalDe.origen}
-          titulo={esRetiroAlmacen(fotosModalDe) ? fotosModalDe.codigo : ocDe(fotosModalDe)}
+          titulo={esRetiroAlmacen(fotosModalDe) ? `Fotos de ${fotosModalDe.codigo}` : `Fotos de ${ocDe(fotosModalDe)}`}
           fotosRecibo={fotosModalDe.fotos_recibo}
           fotosEntrega={fotosModalDe.fotos_entrega}
           fotosFactura={fotosModalDe.fotos_factura}
+          permitirFacturaAbierta={!esRetiroAlmacen(fotosModalDe)}
+          grupoInicial={fotosGrupoInicial}
           onClose={cerrarFotos}
           onGuardado={() => { cerrarFotos(); void reload(); }}
         />
@@ -1376,18 +1512,22 @@ export function CargaPesadaMovilView() {
 function FormCancelar({ p, quien, onCancel, onHecho }: {
   p: PedidoDelivery; quien: string; onCancel: () => void; onHecho: (titulo: string, texto: string) => void;
 }) {
-  const [motivo, setMotivo] = useState(MOTIVOS_CANCELACION[0]);
+  const [motivo, setMotivo] = useState('');
   const [detalle, setDetalle] = useState('');
   const [guardando, setGuardando] = useState(false);
+  const esOtro = motivo === MOTIVOS_CANCELACION[MOTIVOS_CANCELACION.length - 1];
 
   async function guardar(e: FormEvent) {
     e.preventDefault();
     if (!p.pedido_id) return;
+    if (tieneEvidenciaDelivery(p)) { toast('Este pedido tiene evidencias registradas y no se puede cancelar.', 'error'); return; }
+    if (!motivo) { toast('Elige el motivo.', 'error'); return; }
+    if (esOtro && !detalle.trim()) { toast('Escribe cuál es el motivo.', 'error'); return; }
     setGuardando(true);
     try {
       await cancelarPedido(p.pedido_id, motivo, detalle.trim() || null);
-      toast('Pedido liberado para otros repartidores.', 'info');
-      onHecho('Pedido cancelado', mensajeCancelado(p, quien, motivo, detalle.trim() || null));
+      toast(`Liberaste ${esRetiroAlmacen(p) ? `el retiro ${p.codigo}` : `la orden ${ocDe(p)}`}. Queda disponible para otro compañero.`, 'success');
+      onHecho(esRetiroAlmacen(p) ? 'Retiro liberado' : 'Pedido liberado', mensajeCancelado(p, quien, motivo, detalle.trim() || null));
     } catch (err) {
       toast(errMsg(err, 'No se pudo cancelar el pedido'), 'error');
     } finally { setGuardando(false); }
@@ -1396,34 +1536,48 @@ function FormCancelar({ p, quien, onCancel, onHecho }: {
   return (
     <form className="dlv-cockpit" onSubmit={(e) => void guardar(e)}>
       <div className="dlv-cockpit-bar" style={{ background: 'rgba(239, 68, 68, 0.14)', borderColor: '#ef4444' }}>
-        <span className="dlv-cockpit-tag" style={{ color: '#f87171' }}>⛔ Cancelar Viaje</span>
+        <span className="dlv-cockpit-tag" style={{ color: '#f87171' }}>⛔ Desasignar Pedido</span>
         <span style={{ fontSize: '.85rem', color: '#94a3b8' }}>{esRetiroAlmacen(p) ? p.codigo : ocDe(p)}</span>
       </div>
 
-      <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
-        <label style={{ fontSize: '.82rem', color: '#94a3b8' }}>Motivo</label>
-        <select className="input surt-input" value={motivo} onChange={(e) => setMotivo(e.target.value)}>
-          {MOTIVOS_CANCELACION.map((m) => (
-            <option key={m} value={m} style={{ color: '#0f172a' }}>{m}</option>
-          ))}
-        </select>
+      <p style={{ margin: 0, fontSize: '.85rem', color: '#94a3b8' }}>
+        El pedido volverá a quedar disponible para toda la flota. Selecciona el motivo:
+      </p>
+
+      <div style={{ display: 'grid', gap: '8px' }}>
+        {MOTIVOS_CANCELACION.map((m) => (
+          <button
+            key={m}
+            type="button"
+            className="dlv-tab-btn"
+            style={{
+              justifyContent: 'flex-start',
+              background: motivo === m ? '#1e293b' : 'rgba(255, 255, 255, 0.05)',
+              border: motivo === m ? '1.5px solid #f59e0b' : '1px solid transparent',
+              color: motivo === m ? '#f8fafc' : '#cbd5e1',
+              padding: '10px 14px',
+            }}
+            onClick={() => setMotivo(m)}
+          >
+            <span>{motivo === m ? '●' : '○'}</span> {m}
+          </button>
+        ))}
       </div>
 
-      <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
-        <label style={{ fontSize: '.82rem', color: '#94a3b8' }}>Detalle adicional (opcional)</label>
+      {esOtro && (
         <textarea
           className="input surt-input"
-          rows={2}
+          rows={3}
           value={detalle}
-          placeholder="Explica brevemente qué ocurrió…"
+          placeholder="Escribe el motivo aquí…"
           onChange={(e) => setDetalle(e.target.value)}
         />
-      </div>
+      )}
 
       <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 10, marginTop: 6 }}>
         <button type="button" className="btn btn-ghost" onClick={onCancel} disabled={guardando}>← Volver</button>
-        <button type="submit" className="btn btn-peligro" disabled={guardando}>
-          {guardando ? 'Cancelando…' : 'Confirmar Cancelación'}
+        <button type="submit" className="btn btn-peligro" disabled={guardando || !motivo}>
+          {guardando ? 'Guardando…' : 'Confirmar'}
         </button>
       </div>
     </form>

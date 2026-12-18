@@ -47,6 +47,8 @@ export function EditarFotosDeliveryModal({
   fotosRecibo,
   fotosEntrega,
   fotosFactura = SIN_FOTOS,
+  permitirFacturaAbierta = false,
+  grupoInicial = null,
   onClose,
   onGuardado,
 }: {
@@ -57,6 +59,8 @@ export function EditarFotosDeliveryModal({
   fotosRecibo: FotoDelivery[];
   fotosEntrega: FotoDelivery[];
   fotosFactura?: FotoDelivery[];
+  permitirFacturaAbierta?: boolean;
+  grupoInicial?: Tipo | null;
   onClose: () => void;
   onGuardado: () => void;
 }) {
@@ -78,7 +82,9 @@ export function EditarFotosDeliveryModal({
     return () => { vivo = false; };
   }, [fotosRecibo, fotosEntrega, fotosFactura]);
 
-  const tiposActivos: Tipo[] = origen === 'almacen' ? ['recibo', 'entrega'] : ['recibo', 'factura', 'entrega'];
+  const tiposActivos: Tipo[] = origen === 'almacen'
+    ? ['recibo', 'entrega']
+    : ['recibo', ...(permitirFacturaAbierta || estado === 'entregado' || fotosFactura.length > 0 ? (['factura'] as const) : []), 'entrega'];
   const cambios = tiposActivos.filter((t) => nuevos[t].length || quitadas[t].length);
 
   function agregar(tipo: Tipo, lista: FileList | null) {
@@ -132,7 +138,13 @@ export function EditarFotosDeliveryModal({
       .map((f) => ({ path: f.path, url: urls[f.path], filename: f.filename, etiqueta: `${titulo} · ${rotulo}` }));
 
     return (
-      <div key={tipo} style={{ marginBottom: '1rem' }}>
+      <div
+        key={tipo}
+        style={{
+          marginBottom: '1rem',
+          ...(grupoInicial === tipo ? { border: '1px solid var(--primary)', borderRadius: 10, padding: '.6rem .75rem', background: 'color-mix(in srgb, var(--primary) 6%, transparent)' } : {}),
+        }}
+      >
         <div className="card-title" style={{ fontSize: '.9rem' }}>{rotulo} ({total}/{MAX_FOTOS_DELIVERY})</div>
         <div style={{ display: 'grid', gap: '.5rem', gridTemplateColumns: 'repeat(auto-fill, minmax(120px, 1fr))' }}>
           {quedan[tipo].map((f) => (

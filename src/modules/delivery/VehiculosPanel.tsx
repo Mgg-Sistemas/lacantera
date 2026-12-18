@@ -145,13 +145,14 @@ export function VehiculosDrawer({ canal, canWrite = true, onClose }: { canal: Ca
                         </span>
                       </div>
                       <ChipEstado v={v} />
-                      <div className="dlv-veh-row-acts">
+                      <div className="dlv-veh-acc">
                         <button type="button" className="btn btn-ghost btn-sm" onClick={() => setRegistrosDe(v)} title="Kilometraje / combustible">⛽</button>
                         {canWrite && <button type="button" className="btn btn-ghost btn-sm" onClick={() => setEditando(v)} title="Editar">✏</button>}
                         {canWrite && (
                           <button
                             type="button"
                             className="btn btn-ghost btn-sm"
+                            style={{ color: 'var(--danger)' }}
                             onClick={() => setConfirmar({ tipo: 'vehiculo', id: v.id, nombre: etiquetaVehiculo(v) })}
                             title="Eliminar"
                           >
@@ -180,9 +181,9 @@ export function VehiculosDrawer({ canal, canWrite = true, onClose }: { canal: Ca
                     <span>Orden {t.orden} · {t.activo ? 'Activo' : 'Inactivo'}</span>
                   </div>
                   {canWrite && (
-                    <div className="dlv-veh-row-acts">
-                      <button type="button" className="btn btn-ghost btn-sm" onClick={() => setTipoEdit(t)}>✏</button>
-                      <button type="button" className="btn btn-ghost btn-sm" onClick={() => setConfirmar({ tipo: 'tipo', id: t.id, nombre: t.nombre })}>🗑</button>
+                    <div className="dlv-veh-acc">
+                      <button type="button" className="btn btn-ghost btn-sm" onClick={() => setTipoEdit(t)}>Editar</button>
+                      <button type="button" className="btn btn-ghost btn-sm" style={{ color: 'var(--danger)' }} onClick={() => setConfirmar({ tipo: 'tipo', id: t.id, nombre: t.nombre })}>🗑</button>
                     </div>
                   )}
                 </div>
@@ -204,9 +205,9 @@ export function VehiculosDrawer({ canal, canWrite = true, onClose }: { canal: Ca
                     <span>{g.descripcion || 'Sin descripción'}</span>
                   </div>
                   {canWrite && (
-                    <div className="dlv-veh-row-acts">
-                      <button type="button" className="btn btn-ghost btn-sm" onClick={() => setGrupoEdit(g)}>✏</button>
-                      <button type="button" className="btn btn-ghost btn-sm" onClick={() => setConfirmar({ tipo: 'grupo', id: g.id, nombre: g.nombre })}>🗑</button>
+                    <div className="dlv-veh-acc">
+                      <button type="button" className="btn btn-ghost btn-sm" onClick={() => setGrupoEdit(g)}>Editar</button>
+                      <button type="button" className="btn btn-ghost btn-sm" style={{ color: 'var(--danger)' }} onClick={() => setConfirmar({ tipo: 'grupo', id: g.id, nombre: g.nombre })}>🗑</button>
                     </div>
                   )}
                 </div>
@@ -250,6 +251,9 @@ export function VehiculosDrawer({ canal, canWrite = true, onClose }: { canal: Ca
             onConfirm={() => { if (!guardando) void borrar(); }}
           />
         )}
+        <div className="dlv-veh-foot">
+          <b>Nota:</b> la flota operativa de Delivery se gestiona desde aquí; los enlaces con Maquinaria o Vehículos generales son solo informativos.
+        </div>
       </aside>
     </div>,
     document.body,
