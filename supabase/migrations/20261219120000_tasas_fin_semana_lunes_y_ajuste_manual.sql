@@ -60,9 +60,10 @@ end;
 $func$;
 
 -- 2) Ajuste manual explícito (crea o actualiza con automatica = false para hoy..+5d)
+--    Usa `text` (no char(3)) para soportar monedas de 4 letras como USDT sin truncar.
 create or replace function public.ajustar_tasa_manual(
-  p_origen  char(3),
-  p_destino char(3),
+  p_origen  text,
+  p_destino text,
   p_fecha   date,
   p_tasa    numeric,
   p_fuente  text default 'BCV'
@@ -119,8 +120,8 @@ exception
 end;
 $func$;
 
-revoke all on function public.ajustar_tasa_manual(char, char, date, numeric, text) from public, anon;
-grant execute on function public.ajustar_tasa_manual(char, char, date, numeric, text) to authenticated;
+revoke all on function public.ajustar_tasa_manual(text, text, date, numeric, text) from public, anon;
+grant execute on function public.ajustar_tasa_manual(text, text, date, numeric, text) to authenticated;
 
 -- 3) Actualizar registrar_tasa para aceptar la fecha valor del próximo hábil (hasta +5 días)
 create or replace function public.registrar_tasa(
@@ -190,13 +191,13 @@ begin
   select coalesce(m.fuente_tasa, 'BCV')
     into v_fuente
     from public.monedas m
-   where m.codigo = p_origen::char(3);
+   where m.codigo = p_origen::text;
   v_fuente := coalesce(v_fuente, 'BCV');
 
   select t.fecha
     into v_fecha_existente
     from public.tasas_cambio t
-   where t.moneda_origen = p_origen::char(3)
+   where t.moneda_origen = p_origen::text
      and t.moneda_destino = 'VES'
      and t.fuente = v_fuente
      and t.fecha between v_hoy and v_target
@@ -204,8 +205,8 @@ begin
    limit 1;
 
   return public.ajustar_tasa_manual(
-    p_origen::char(3),
-    'VES'::char(3),
+    p_origen::text,
+    'VES'::text,
     coalesce(v_fecha_existente, v_target),
     p_tasa,
     v_fuente
@@ -254,7 +255,7 @@ begin
   -- Si ya hay ajuste manual en fecha valor o en hoy, no tocar nunca.
   if exists (
     select 1 from public.tasas_cambio
-     where moneda_origen = p_origen::char(3)
+     where moneda_origen = p_origen::text
        and moneda_destino = 'VES'
        and fuente = 'BCV'
        and not automatica
@@ -336,7 +337,7 @@ begin
   select id, tasa, automatica
     into v_existe
     from public.tasas_cambio
-   where moneda_origen = p_origen::char(3)
+   where moneda_origen = p_origen::text
      and moneda_destino = 'VES'
      and fecha = v_fecha_out
      and fuente = 'BCV';
@@ -360,7 +361,7 @@ begin
   insert into public.tasas_cambio
     (moneda_origen, moneda_destino, fecha, tasa, fuente, registrado_por, automatica)
   values
-    (p_origen::char(3), 'VES', v_fecha_out, v_valor, 'BCV', null, true)
+    (p_origen::text, 'VES', v_fecha_out, v_valor, 'BCV', null, true)
   on conflict on constraint tasas_unicas do nothing;
 
   return v_valor;
