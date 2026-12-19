@@ -45,10 +45,11 @@ export interface TasaEnVivo {
   vigente: boolean
   /** Quién la publica, para poder decirlo en pantalla. */
   fuente: string
-  /** Si hoy es feriado bancario o no hábil según SUDEBAN */
+  /** Si hoy es feriado bancario SUDEBAN (sin incluir fines de semana). */
   esFeriado?: boolean
   motivoFeriado?: string | null
   esBancario?: boolean
+  esFinDeSemana?: boolean
   motivoBancario?: string | null
   diaValorNombre?: string
   fechaValor?: string
@@ -67,40 +68,127 @@ function fechaEnCaracas(momento: Date): string {
   }).format(momento)
 }
 
+interface CandidatoLive {
+  valor: number
+  fecha: Date
+  fechaIso: string
+  fuente: string
+}
+
+async function desdeEdgeBcv(codigo: string): Promise<CandidatoLive | null> {
+  try {
+    const { data, error } = await supabase.functions.invoke<{
+      ok?: boolean
+      usd?: number
+      eur?: number | null
+      fecha?: string
+    }>('tasa-bcv', { body: {} })
+    if (error || !data?.ok) return null
+    const val = codigo === 'EUR' ? Number(data.eur) : Number(data.usd)
+    if (!Number.isFinite(val) || val <= 0) return null
+    const fechaIso = (data.fecha ?? fechaEnCaracas(new Date())).slice(0, 10)
+    return {
+      valor: val,
+      fecha: new Date(`${fechaIso}T12:00:00-04:00`),
+      fechaIso,
+      fuente: 'BCV',
+    }
+  } catch {
+    return null
+  }
+}
+
+async function desdeDolarapiDirecto(codigo: string): Promise<CandidatoLive | null> {
+  try {
+    const respuesta = await fetch(DOLARAPI[codigo], {
+      headers: { Accept: 'application/json' },
+      signal: AbortSignal.timeout(5000),
+    })
+    if (!respuesta.ok) return null
+    const datos = (await respuesta.json()) as RespuestaApi
+    const valor = datos.promedio ?? datos.venta ?? datos.compra
+    if (valor === null || !Number.isFinite(valor) || valor <= 0) return null
+    const fecha = new Date(datos.fechaActualizacion)
+    return {
+      valor,
+      fecha,
+      fechaIso: fechaEnCaracas(fecha),
+      fuente: 'BCV',
+    }
+  } catch {
+    return null
+  }
+}
+
 async function desdeDolarapi(codigo: string): Promise<TasaEnVivo> {
-  const respuesta = await fetch(DOLARAPI[codigo], { headers: { Accept: 'application/json' } })
-
-  if (!respuesta.ok) {
-    throw new Error(`La fuente de la tasa respondió ${respuesta.status}`)
-  }
-
-  const datos = (await respuesta.json()) as RespuestaApi
-  const valor = datos.promedio ?? datos.venta ?? datos.compra
-
-  if (valor === null || !Number.isFinite(valor) || valor <= 0) {
-    throw new Error('La fuente no devolvió una tasa utilizable')
-  }
-
-  const fecha = new Date(datos.fechaActualizacion)
   const hoyCaracas = fechaEnCaracas(new Date())
-  const fechaCaracas = fechaEnCaracas(fecha)
   const info = resolverDiaValorBcv(hoyCaracas)
+  const esNoHabil = info.esBancario || info.esFinDeSemana
 
-  // En días bancarios o fin de semana, la tasa publicada por el BCV el día hábil anterior
-  // rige para el próximo día hábil (ej: martes si hoy es lunes bancario) y se considera vigente.
+  // En fines de semana/feriados, ve.dolarapi.com suele quedarse con la tasa del viernes;
+  // consultamos también la Edge Function tasa-bcv (que lee el portal oficial del BCV con Fecha Valor lunes)
+  // y las tasas ya registradas en BD para ese período hábil, eligiendo la más reciente / mayor en fin de semana.
+  const [edgeRes, apiRes, dbRes] = await Promise.all([
+    desdeEdgeBcv(codigo),
+    desdeDolarapiDirecto(codigo),
+    Promise.resolve(
+      supabase
+        .from('tasas_cambio')
+        .select('tasa, fecha, automatica')
+        .eq('moneda_origen', codigo)
+        .eq('moneda_destino', 'VES')
+        .eq('fuente', 'BCV')
+        .lte('fecha', info.fechaValor > hoyCaracas ? info.fechaValor : hoyCaracas)
+        .order('fecha', { ascending: false })
+        .order('id', { ascending: false })
+        .limit(6),
+    ).catch(() => ({ data: null })),
+  ])
+
+  const candidatos: CandidatoLive[] = []
+  if (edgeRes) candidatos.push(edgeRes)
+  if (apiRes) candidatos.push(apiRes)
+
+  const filasDb = (dbRes?.data ?? []) as Array<{ tasa: number | string; fecha: string; automatica?: boolean }>
+  for (const r of filasDb) {
+    const val = Number(r.tasa)
+    if (!Number.isFinite(val) || val <= 0) continue
+    if (r.fecha >= hoyCaracas && (r.automatica === false || r.fecha === info.fechaValor)) {
+      candidatos.push({
+        valor: val,
+        fecha: new Date(`${r.fecha}T12:00:00-04:00`),
+        fechaIso: r.fecha,
+        fuente: r.automatica === false ? 'Manual' : 'BCV',
+      })
+    }
+  }
+
+  if (candidatos.length === 0) {
+    throw new Error('No se pudo obtener la tasa oficial del BCV')
+  }
+
+  candidatos.sort((a, b) => {
+    if (a.fechaIso !== b.fechaIso) return b.fechaIso.localeCompare(a.fechaIso)
+    if (esNoHabil && b.valor !== a.valor) return b.valor - a.valor
+    return b.valor - a.valor
+  })
+
+  const ganador = candidatos[0]
+  const fechaCaracas = ganador.fechaIso
+
   const vigente =
     fechaCaracas === hoyCaracas ||
-    (info.esBancario && (fechaCaracas === hoyCaracas || fechaCaracas >= info.fechaHoy || fechaCaracas === info.fechaValor)) ||
-    (info.esFinDeSemana && (fechaCaracas === hoyCaracas || fechaCaracas >= info.fechaHoy || fechaCaracas === info.fechaValor))
+    (esNoHabil && (fechaCaracas === hoyCaracas || fechaCaracas >= info.fechaHoy || fechaCaracas === info.fechaValor))
 
   return {
-    valor,
-    fecha,
+    valor: ganador.valor,
+    fecha: ganador.fecha,
     vigente,
-    fuente: 'BCV',
+    fuente: ganador.fuente,
     esFeriado: info.esBancario,
     motivoFeriado: info.infoFeriado?.motivo ?? null,
     esBancario: info.esBancario,
+    esFinDeSemana: info.esFinDeSemana,
     motivoBancario: info.infoFeriado?.motivo ?? (info.esFinDeSemana ? 'Fin de semana' : null),
     diaValorNombre: info.diaValorNombre,
     fechaValor: info.fechaValor,

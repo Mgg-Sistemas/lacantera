@@ -5,6 +5,8 @@
    sesión o tasa cargada (p. ej. demo local), cae a TASA_FALLBACK (40 Bs/$).
    ============================================================ */
 import { supabase } from '@/lib/supabase';
+import { resolverDiaValorBcv } from '@/lib/calendarioBancario';
+import { elegirFilaTasaVigente } from '@/lib/tasasParse';
 
 export const TASA_FALLBACK = 40;
 
@@ -18,24 +20,32 @@ interface FilaTasaCambio {
   moneda_origen: string;
   tasa: number | string;
   fecha: string;
+  fuente?: string | null;
   automatica?: boolean | null;
 }
 
 function elegirMejorTasa(filas: FilaTasaCambio[], moneda: 'USD' | 'EUR'): { valor: number; fecha: string } | null {
-  const deMoneda = filas.filter((r) => r.moneda_origen === moneda && Number(r.tasa) > 0);
-  if (deMoneda.length === 0) return null;
   const hoy = new Intl.DateTimeFormat('en-CA', {
     timeZone: 'America/Caracas',
     year: 'numeric',
     month: '2-digit',
     day: '2-digit',
   }).format(new Date());
-
-  const manualHoyOFuturo = deMoneda.find((r) => r.automatica === false && r.fecha >= hoy);
-  if (manualHoyOFuturo) return { valor: Number(manualHoyOFuturo.tasa), fecha: manualHoyOFuturo.fecha };
-
-  const reciente = deMoneda[0];
-  return { valor: Number(reciente.tasa), fecha: reciente.fecha };
+  const info = resolverDiaValorBcv(hoy);
+  const deMoneda = filas
+    .filter((r) => r.moneda_origen === moneda && Number(r.tasa) > 0)
+    .map((r) => ({
+      tasa: r.tasa,
+      fecha: r.fecha,
+      fuente: r.fuente ?? 'BCV',
+      automatica: r.automatica,
+    }));
+  const elegida = elegirFilaTasaVigente(deMoneda, {
+    hoy,
+    fechaValor: info.fechaValor,
+    esNoHabil: info.esBancario || info.esFinDeSemana,
+  });
+  return elegida ? { valor: elegida.valor, fecha: elegida.fecha } : null;
 }
 
 export async function cargarTasasBcvHoy(): Promise<TasasBcvHoy> {

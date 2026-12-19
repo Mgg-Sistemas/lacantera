@@ -13,14 +13,14 @@ import { CalendarioBancarioView } from '@/components/CalendarioBancarioView'
 import { useTasaEnVivo } from '@/lib/tasaBcv'
 import {
   hoyEnCaracas,
+  useAjustarTasaManual,
   useMonedasConTasa,
-  useCorregirTasaAutomatica,
-  useRegistrarTasa,
   useTasaDeHoy,
   useTasaVigente,
   useTasasRegistradas,
   useTomarTasaAhora,
 } from '@/lib/api/tasas'
+import { parsearMontoTasa } from '@/lib/tasasParse'
 import { useMisPermisos } from '@/lib/api/usuarios'
 import { tasa as fmtTasa } from '@/lib/formato'
 
@@ -63,22 +63,10 @@ export function Tasas() {
   const enVivo = useTasaEnVivo(elegida)
   const vigente = useTasaVigente(codigo, elegida?.fuente_tasa ?? 'BCV')
   const historial = useTasasRegistradas(60, codigo)
-  const registrar = useRegistrarTasa()
+  const ajustarManual = useAjustarTasaManual()
 
-  /*
-    LA TASA YA NO ESPERA A NADIE
-
-    Una tarea de la base la toma cuatro veces al día de la fuente oficial. Esto
-    es lo que hace falta para acompañarla en pantalla: la fila de hoy tal cual
-    está guardada —para saber si la puso una persona o la máquina—, el botón de
-    pedirla en el momento, y el de enmendarla si la máquina leyó mal.
-
-    `vigente` no sirve para esto: arrastra la del último día que haya, así que
-    no distingue «la de hoy» de «la del viernes que sigue rigiendo».
-  */
   const deHoy = useTasaDeHoy(codigo, elegida?.fuente_tasa ?? 'BCV')
   const tomarAhora = useTomarTasaAhora()
-  const corregir = useCorregirTasaAutomatica()
   const laTomoElSistema = deHoy.data?.automatica === true
 
   /*
@@ -93,6 +81,7 @@ export function Tasas() {
 
   const hoy = hoyEnCaracas()
   const infoBancario = resolverDiaValorBcv(hoy)
+  const esNoHabil = infoBancario.esBancario || infoBancario.esFinDeSemana
   const [tab, setTab] = useState<'tasas' | 'calendario'>(() => {
     if (typeof window !== 'undefined') {
       const p = new URLSearchParams(window.location.search)
@@ -101,7 +90,7 @@ export function Tasas() {
     return 'tasas'
   })
   const [valor, setValor] = useState('')
-  const [dia, setDia] = useState(hoy)
+  const [dia, setDia] = useState(() => (esNoHabil ? infoBancario.fechaValor : hoy))
 
   // Cambiar de moneda vacía el campo: un número tecleado para el euro no debe
   // quedarse esperando en el formulario del dólar.
@@ -109,7 +98,7 @@ export function Tasas() {
 
   const yaRegistradaHoy =
     vigente.data?.fecha === hoy ||
-    (infoBancario.esBancario && vigente.data?.fecha === infoBancario.fechaValor) ||
+    (esNoHabil && vigente.data?.fecha === infoBancario.fechaValor) ||
     Boolean(vigente.data?.fecha && vigente.data.fecha > hoy)
 
   /*
@@ -203,17 +192,19 @@ export function Tasas() {
             }
           />
 
-          {infoBancario.esBancario ? (
+          {esNoHabil ? (
             <div className="border-warning/30 bg-warning-soft mt-4 flex items-start justify-between gap-3 rounded-[6px] border p-3.5">
               <div className="flex items-start gap-2.5 min-w-0">
                 <Banknote className="text-warning mt-px size-[18px] shrink-0" />
                 <div className="min-w-0">
                   <p className="text-ink/80 text-sm font-medium">
-                    Hoy es feriado bancario en Venezuela ({infoBancario.infoFeriado?.motivo}).
+                    {infoBancario.esBancario
+                      ? `Hoy es feriado bancario en Venezuela (${infoBancario.infoFeriado?.motivo}).`
+                      : 'Fin de semana bancario en Venezuela.'}
                   </p>
                   <p className="text-ink/65 mt-0.5 text-xs leading-relaxed">
-                    Tomando de referencia la tasa del día siguiente según el calendario SUDEBAN, el sistema
-                    aplica la tasa oficial BCV del día <strong className="font-semibold">{infoBancario.diaValorNombre} ({fecha(infoBancario.fechaValor)})</strong>, emitida el día hábil anterior.
+                    El BCV publica con fecha valor del próximo día hábil: el sistema aplica la tasa oficial del día{' '}
+                    <strong className="font-semibold">{infoBancario.diaValorNombre} ({fecha(infoBancario.fechaValor)})</strong>.
                   </p>
                 </div>
               </div>
@@ -231,21 +222,24 @@ export function Tasas() {
             <div className="border-success/25 bg-success-soft mt-4 flex items-start gap-2.5 rounded-[6px] border p-3.5">
               <CircleCheck className="text-success mt-px size-[18px] shrink-0" />
               <p className="text-ink/80 text-sm">
-                {infoBancario.esBancario || vigente.data?.esFeriadoBancario ? (
+                {esNoHabil ? (
                   <>
-                    Hoy es feriado bancario ({infoBancario.infoFeriado?.motivo ?? vigente.data?.motivoFeriado ?? 'SUDEBAN'}). Tasa activa
-                    (fecha valor {fecha(vigente.data?.fecha ?? infoBancario.fechaValor)} · {infoBancario.diaValorNombre}):{' '}
+                    {infoBancario.esBancario
+                      ? `Feriado bancario (${infoBancario.infoFeriado?.motivo ?? 'SUDEBAN'})`
+                      : 'Fin de semana'}
+                    . Tasa activa (fecha valor {fecha(vigente.data?.fecha ?? infoBancario.fechaValor)} · {infoBancario.diaValorNombre}):{' '}
                   </>
                 ) : (
                   <>La tasa de hoy ya está registrada: </>
                 )}
                 <span className="tabular font-semibold">Bs {fmtTasa(vigente.data!.tasa)}</span> por{' '}
-                {unidad}. Los documentos que se emitan hoy en {unidad} se valoran con esta.
-                {laTomoElSistema && deHoy.data ? (
+                {unidad}. Los documentos que se emitan hoy en {unidad} se valoran con esta
+                {vigente.data?.esManual ? ' (ajuste manual activo).' : '.'}
+                {laTomoElSistema && deHoy.data && !vigente.data?.esManual ? (
                   <>
                     {' '}
                     Registrada automáticamente a las {hora(deHoy.data.registrado_en)},{' '}
-                    {porBinance ? 'de Binance' : 'del BCV'}. Solo se puede corregir hoy.
+                    {porBinance ? 'de Binance' : 'del BCV'}. Puedes ajustarla manualmente abajo.
                   </>
                 ) : null}
               </p>
@@ -255,17 +249,12 @@ export function Tasas() {
               <TriangleAlert className="text-warning mt-px size-[18px] shrink-0" />
               <div className="min-w-0">
                 <p className="text-ink/80 text-sm">
-                  Todavía no se ha registrado la tasa {infoBancario.esBancario ? `del día (${infoBancario.diaValorNombre})` : 'de hoy'} en {unidad}.{' '}
+                  Todavía no se ha registrado la tasa {esNoHabil ? `valor ${infoBancario.diaValorNombre}` : 'de hoy'} en {unidad}.{' '}
                   {vigente.data
                     ? `Los documentos se están valorando con la del ${fecha(vigente.data.fecha)}.`
                     : `Sin ninguna tasa registrada no se puede emitir nada en ${unidad}.`}
                 </p>
 
-                {/* El sistema la toma a las 08:15, 11:15, 14:15 y 17:15. Quien
-                    llega antes y necesita emitir no tiene por qué esperar a la
-                    próxima pasada ni teclear el número a mano. El USDT también
-                    desde el 17/09/2026: la base consulta el libro de Binance con
-                    la misma cuenta que «Ahora mismo». */}
                 {puedeRegistrar && conFuentePublica ? (
                   <Button
                     variant="outline"
@@ -290,82 +279,74 @@ export function Tasas() {
 
           {!puedeRegistrar ? null : (
             <>
-              {/* Los dos campos arriba y los botones en su propia fila.
-
-                  Estaban los tres en la misma línea con la columna del medio en
-                  `1fr`, y con la tarjeta a dos tercios del ancho los dos botones se
-                  comían el espacio: el campo del valor quedaba en noventa píxeles y
-                  su pista se partía en cuatro renglones verticales, que además
-                  empujaban la fecha hacia abajo por el `items-end`. Un botón no
-                  debe decidir el ancho del campo que lo acompaña. */}
               <div className="mt-4 grid gap-4 sm:grid-cols-2">
-                <Input
-                  label="Fecha"
-                  type="date"
-                  max={infoBancario.esBancario ? infoBancario.fechaValor : hoy}
-                  value={dia}
-                  onChange={(e) => setDia(e.target.value)}
-                />
+                <div>
+                  <Input
+                    label="Fecha (o fecha valor)"
+                    type="date"
+                    max={esNoHabil ? infoBancario.fechaValor : hoy}
+                    value={dia}
+                    onChange={(e) => setDia(e.target.value)}
+                  />
+                  {esNoHabil && dia !== infoBancario.fechaValor ? (
+                    <button
+                      type="button"
+                      className="text-royal-600 mt-1 text-xs font-medium hover:underline"
+                      onClick={() => setDia(infoBancario.fechaValor)}
+                    >
+                      Aplicar a {infoBancario.diaValorNombre} ({infoBancario.fechaValor})
+                    </button>
+                  ) : null}
+                </div>
 
                 <Input
                   label={`Bolívares por ${unidad}`}
-                  type="number"
-                  min="0"
-                  step="0.00000001"
+                  type="text"
                   inputMode="decimal"
-                  placeholder={conFuentePublica && enVivo.data ? String(enVivo.data.valor) : '0,0000'}
+                  placeholder={conFuentePublica && enVivo.data ? fmtTasa(enVivo.data.valor) : '947,40'}
                   value={valor}
                   onChange={(e) => setValor(e.target.value)}
                   hint={
                     !conFuentePublica
                       ? `Se registra como ${elegida?.fuente_tasa ?? 'PARALELO'}: no hay fuente pública que consultar.`
                       : enVivo.data
-                        ? `Según ${quienPublica}${enVivo.data.esBancario ? ` (tasa del ${enVivo.data.diaValorNombre ?? 'martes'})` : ''}: Bs ${fmtTasa(enVivo.data.valor)}${enVivo.data.vigente ? '' : ' (no es de hoy)'}`
-                        : `No se pudo consultar ${quienPublica}; escriba el valor a mano.`
+                        ? `Según ${quienPublica}${esNoHabil ? ` (valor ${enVivo.data.diaValorNombre ?? infoBancario.diaValorNombre})` : ''}: Bs ${fmtTasa(enVivo.data.valor)}${enVivo.data.vigente ? '' : ' (no es de hoy)'}`
+                        : `No se pudo consultar ${quienPublica}; escriba el valor a mano (ej. 947,40).`
                   }
                 />
               </div>
 
               <div className="mt-4 flex flex-wrap justify-end gap-2">
                 {conFuentePublica && enVivo.data ? (
-                  <Button variant="outline" onClick={() => setValor(String(enVivo.data.valor))}>
+                  <Button variant="outline" onClick={() => setValor(String(enVivo.data.valor).replace('.', ','))}>
                     {porBinance ? 'Usar la de Binance' : 'Usar la del BCV'}
                   </Button>
                 ) : null}
-                {/* Enmendar y registrar no son lo mismo, y el botón lo dice.
-
-                    Si la de hoy la tomó la máquina, «Registrar» rebotaría: la
-                    fila ya existe y las tasas no se duplican. Lo que toca es
-                    corregir esa lectura — y solo se puede hoy, porque mañana esa
-                    fila ya valoró documentos. */}
                 <Button
-                  disabled={!valor || registrar.isPending || corregir.isPending}
+                  disabled={!Number.isFinite(parsearMontoTasa(valor)) || ajustarManual.isPending}
                   onClick={async () => {
-                    if (laTomoElSistema && dia === hoy) {
-                      await corregir.mutateAsync({ origen: codigo, tasa: Number(valor) })
-                    } else {
-                      await registrar.mutateAsync({
-                        origen: codigo,
-                        fecha: dia,
-                        tasa: Number(valor),
-                        fuente: elegida?.fuente_tasa ?? 'BCV',
-                      })
-                    }
+                    const monto = parsearMontoTasa(valor)
+                    if (!Number.isFinite(monto)) return
+                    await ajustarManual.mutateAsync({
+                      origen: codigo,
+                      fecha: dia,
+                      tasa: monto,
+                      fuente: elegida?.fuente_tasa ?? 'BCV',
+                    })
                     setValor('')
                   }}
                 >
-                  {registrar.isPending || corregir.isPending
+                  {ajustarManual.isPending
                     ? 'Guardando…'
-                    : laTomoElSistema && dia === hoy
-                      ? 'Corregir la de hoy'
-                      : 'Registrar'}
+                    : yaRegistradaHoy && dia >= hoy
+                      ? 'Guardar ajuste manual'
+                      : 'Registrar tasa manual'}
                 </Button>
               </div>
             </>
           )}
 
-          {registrar.error ? <ErrorDeCarga error={registrar.error} className="mt-2" /> : null}
-          {corregir.error ? <ErrorDeCarga error={corregir.error} className="mt-2" /> : null}
+          {ajustarManual.error ? <ErrorDeCarga error={ajustarManual.error} className="mt-2" /> : null}
         </Card>
 
         <Card>
@@ -460,7 +441,12 @@ export function Tasas() {
                       {fmtTasa(t.tasa)}
                     </td>
                     <td className="px-5 py-2.5 text-right">
-                      <Chip tone={t.fuente === 'BCV' ? 'royal' : 'neutral'}>{t.fuente}</Chip>
+                      <span className="inline-flex items-center justify-end gap-1.5">
+                        <Chip tone={t.automatica === false ? 'warning' : 'neutral'}>
+                          {t.automatica === false ? 'Manual' : 'Auto'}
+                        </Chip>
+                        <Chip tone={t.fuente === 'BCV' ? 'royal' : 'neutral'}>{t.fuente}</Chip>
+                      </span>
                     </td>
                   </tr>
                 ))}

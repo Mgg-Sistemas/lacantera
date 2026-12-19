@@ -83,6 +83,10 @@ export function ChipTasa({ className }: { className?: string }) {
     )
   }
 
+  if (data.esFinDeSemana && !data.arrastrada) {
+    return null
+  }
+
   /*
     Si la tasa está al día, el chip no se dibuja.
 

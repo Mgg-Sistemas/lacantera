@@ -106,7 +106,9 @@ export async function cargarDatosReporteCompras(
       : supabase
           .from('tasas_cambio')
           .select('tasa')
-          .eq('moneda', 'USD')
+          .eq('moneda_origen', 'USD')
+          .eq('moneda_destino', 'VES')
+          .eq('fuente', 'BCV')
           .order('fecha', { ascending: false })
           .limit(1)
           .maybeSingle(),

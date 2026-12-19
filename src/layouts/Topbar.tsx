@@ -167,20 +167,27 @@ function IndicadorTasa() {
   }
 
   const fechaCorta = data.fecha.toLocaleDateString('es-VE', { day: 'numeric', month: 'short' })
+  const esNoHabil = Boolean(data.esBancario || data.esFinDeSemana)
 
   // La publicada de hoy está, pero el sistema todavía valora con una anterior
-  // —o con ninguna—. Es el caso que hacía que la barra dijera una cosa y los
-  // documentos otra. En feriado bancario no se marca como sin registrar si el sistema
-  // ya tomó la tasa vigente/efectiva.
+  // —o con ninguna—. En feriado bancario o fin de semana no se marca como sin registrar
+  // si el sistema ya tomó la tasa vigente/efectiva (o una corrección manual).
   const sinRegistrar =
     data.vigente &&
     !registrada.isPending &&
-    (!registrada.data || (registrada.data.arrastrada && !registrada.data.esFeriadoBancario))
+    (!registrada.data ||
+      (registrada.data.arrastrada && !registrada.data.esFeriadoBancario && !registrada.data.esFinDeSemana))
+
+  const valorMostrar =
+    registrada.data &&
+    (registrada.data.esManual || (!registrada.data.arrastrada && Number(registrada.data.tasa) > data.valor))
+      ? Number(registrada.data.tasa)
+      : data.valor
 
   const enCalma = data.vigente && !sinRegistrar
 
-  const etiquetaDia = data.esBancario
-    ? data.diaValorNombre ?? 'Martes'
+  const etiquetaDia = esNoHabil
+    ? data.diaValorNombre ?? 'Lunes'
     : data.vigente
       ? 'hoy'
       : fechaCorta
@@ -193,11 +200,12 @@ function IndicadorTasa() {
       <div className="leading-tight">
         <span className="text-ink/45 text-2xs block">
           Tasa BCV · {etiquetaDia}
-          {data.esBancario ? ' · Bancario' : ''}
+          {data.esBancario ? ' · Bancario' : data.esFinDeSemana ? ' · Fin de semana' : ''}
+          {registrada.data?.esManual ? ' · Manual' : ''}
           {sinRegistrar ? ' · sin registrar' : ''}
         </span>
         <span className="text-ink/90 tabular block text-sm font-semibold">
-          Bs {formatearTasa(data.valor)}
+          Bs {formatearTasa(valorMostrar)}
         </span>
       </div>
     </>
@@ -216,12 +224,14 @@ function IndicadorTasa() {
         aria-expanded={abierto}
         title={
           data.esBancario
-            ? `Feriado bancario (${data.motivoBancario ?? 'Bancario'}): Rige la tasa oficial BCV del día ${data.diaValorNombre ?? 'Martes'} (${data.fechaValor}).`
-            : sinRegistrar
-              ? 'El BCV ya publicó la tasa de hoy y el sistema todavía valora con otra. Abra para arreglarlo.'
-              : data.vigente
-                ? 'Tasa publicada hoy y registrada en el sistema. Abra para ver las demás monedas y convertir.'
-                : `La última tasa publicada es del ${fechaCorta}. Confirme antes de emitir documentos.`
+            ? `Feriado bancario (${data.motivoBancario ?? 'SUDEBAN'}): Rige la tasa oficial BCV del día ${data.diaValorNombre ?? 'Martes'} (${data.fechaValor}).`
+            : data.esFinDeSemana
+              ? `Fin de semana: Rige la tasa oficial BCV del ${data.diaValorNombre ?? 'Lunes'} (${data.fechaValor}).`
+              : sinRegistrar
+                ? 'El BCV ya publicó la tasa de hoy y el sistema todavía valora con otra. Abra para arreglarlo.'
+                : data.vigente
+                  ? 'Tasa publicada hoy y registrada en el sistema. Abra para ver las demás monedas y convertir.'
+                  : `La última tasa publicada es del ${fechaCorta}. Confirme antes de emitir documentos.`
         }
         className={cn(clases, 'flex transition-colors', sinRegistrar && 'hover:border-warning/60')}
       >
@@ -233,8 +243,8 @@ function IndicadorTasa() {
 
       {abierto ? (
         <div className="border-ink/15 bg-surface absolute top-full right-0 z-50 mt-2 w-80 rounded-[10px] border p-4 shadow-xl">
-          {/* Feriado bancario aviso informativo */}
-          {data.esBancario ? (
+          {/* Feriado bancario o fin de semana aviso informativo */}
+          {esNoHabil ? (
             <Link
               to="/app/tasas?tab=calendario"
               onClick={() => setAbierto(false)}
@@ -242,10 +252,14 @@ function IndicadorTasa() {
             >
               <div className="flex items-center gap-1.5 font-semibold text-amber-400">
                 <span>🏦</span>
-                <span>Hoy es feriado bancario ({data.motivoBancario ?? 'SUDEBAN'})</span>
+                <span>
+                  {data.esBancario
+                    ? `Hoy es feriado bancario (${data.motivoBancario ?? 'SUDEBAN'})`
+                    : 'Fin de semana · calendario bancario'}
+                </span>
               </div>
               <p className="text-ink/75 mt-0.5 text-2xs leading-relaxed">
-                Rige la tasa oficial BCV del día {data.diaValorNombre ?? 'Martes'} ({data.fechaValor}). Ver calendario →
+                Rige la tasa oficial BCV del día {data.diaValorNombre ?? 'Lunes'} ({data.fechaValor}). Ver calendario →
               </p>
             </Link>
           ) : null}

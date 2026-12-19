@@ -2,6 +2,8 @@ import { useMutation, useQueries, useQuery, useQueryClient } from '@tanstack/rea
 import { supabase } from '@/lib/supabase'
 import { desenvolver, rpc } from './rpc'
 import { diaSiguienteVE, resolverDiaValorBcv } from '@/lib/calendarioBancario'
+import { elegirFilaTasaVigente } from '@/lib/tasasParse'
+import { bustTasasCache } from '@/modules/tesoreria/tasas.repository'
 
 export interface TasaRegistrada {
   id: number
@@ -100,168 +102,156 @@ export interface TasaVigente {
   fecha: string
   fuente: string
   arrastrada: boolean
+  esManual?: boolean
   esFeriadoBancario?: boolean
   motivoFeriado?: string | null
   esBancario?: boolean
+  esFinDeSemana?: boolean
   motivoBancario?: string | null
   diaValorNombre?: string
   fechaValor?: string
 }
 
+export async function resolverTasaVigenteDesdeDb(origen = 'USD', fuente = 'BCV'): Promise<TasaVigente | null> {
+  const hoy = hoyEnCaracas()
+  const info = resolverDiaValorBcv(hoy)
+  const esNoHabil = info.esBancario || info.esFinDeSemana
+  const limiteSuperior = info.fechaValor > hoy ? info.fechaValor : hoy
+
+  // 1. Lectura directa en tasas_cambio ordenando hasta la fecha valor del próximo hábil
+  try {
+    const { data: filas } = await supabase
+      .from('tasas_cambio')
+      .select('tasa, fecha, fuente, automatica')
+      .eq('moneda_origen', origen)
+      .eq('moneda_destino', 'VES')
+      .eq('fuente', fuente)
+      .lte('fecha', limiteSuperior)
+      .order('fecha', { ascending: false })
+      .order('id', { ascending: false })
+      .limit(12)
+
+    if (filas && filas.length > 0) {
+      const elegida = elegirFilaTasaVigente(filas, {
+        hoy,
+        fechaValor: info.fechaValor,
+        esNoHabil,
+      })
+      if (elegida) {
+        return {
+          tasa: elegida.tasa,
+          fecha: elegida.fecha,
+          fuente: elegida.fuente,
+          arrastrada: elegida.arrastrada,
+          esManual: elegida.esManual,
+          esFeriadoBancario: info.esBancario,
+          motivoFeriado: info.infoFeriado?.motivo ?? null,
+          esBancario: info.esBancario,
+          esFinDeSemana: info.esFinDeSemana,
+          motivoBancario: info.infoFeriado?.motivo ?? (info.esFinDeSemana ? 'Fin de semana' : null),
+          diaValorNombre: info.diaValorNombre,
+          fechaValor: info.fechaValor,
+        }
+      }
+    }
+  } catch {
+    // Continúa por RPC en caso de error puntual
+  }
+
+  // 2. Consulta estándar por RPC usando fecha valor efectiva cuando no es día hábil
+  const fechaConsulta = esNoHabil ? info.fechaValor : hoy
+  const filas = await rpc<TasaVigente[]>('obtener_tasa', {
+    p_origen: origen,
+    p_destino: 'VES',
+    p_fecha: fechaConsulta,
+    p_fuente: fuente,
+  })
+
+  const resultado = filas?.[0] ?? null
+  if (resultado) {
+    return {
+      ...resultado,
+      esFeriadoBancario: info.esBancario,
+      motivoFeriado: info.infoFeriado?.motivo ?? null,
+      esBancario: info.esBancario,
+      esFinDeSemana: info.esFinDeSemana,
+      motivoBancario: info.infoFeriado?.motivo ?? (info.esFinDeSemana ? 'Fin de semana' : null),
+      diaValorNombre: info.diaValorNombre,
+      fechaValor: info.fechaValor,
+      arrastrada: esNoHabil ? false : resultado.arrastrada,
+    }
+  }
+
+  return null
+}
+
 /**
  * La tasa con la que la base valora los documentos de hoy.
- *
- * Se consulta aparte de la del BCV en vivo porque son dos cosas distintas: la
- * de arriba informa, esta compromete. Si no coinciden, alguien tiene que
- * registrar la del día antes de emitir.
- *
- * SOPORTE PARA FERIADOS BANCARIOS (SUDEBAN):
- * En feriados bancarios (lunes bancario, etc.) o fines de semana, no hay rueda cambiaria y el BCV
- * publica con fecha valor del siguiente día hábil (ej: martes si hoy es lunes bancario). Si esa tasa ya está
- * registrada o disponible en el sistema (fecha = fechaValor o fecha > hoy), se toma automáticamente como vigente.
+ * Prioriza ajustes manuales (`automatica = false`) y, en fines de semana/feriados,
+ * la tasa del próximo día hábil (fechaValor, ej. lunes).
  */
 export function useTasaVigente(origen = 'USD', fuente = 'BCV') {
   return useQuery({
     queryKey: ['tasa-vigente', origen, fuente],
-    queryFn: async (): Promise<TasaVigente | null> => {
-      const hoy = hoyEnCaracas()
-      const manana = diaSiguienteVE(hoy)
-      const info = resolverDiaValorBcv(hoy)
-      const fechasCandidatas = Array.from(new Set([info.fechaValor, manana, hoy]))
-
-      // 1. Verificación directa en base de datos para feriados bancarios o tasa siguiente disponible:
-      try {
-        const { data: filas } = await supabase
-          .from('tasas_cambio')
-          .select('tasa, fecha, fuente, automatica')
-          .eq('moneda_origen', origen)
-          .eq('moneda_destino', 'VES')
-          .in('fecha', fechasCandidatas)
-          .order('fecha', { ascending: false })
-
-        if (filas && filas.length > 0) {
-          // a) Manual siempre manda
-          const manual = filas.find((r) => !r.automatica)
-          if (manual) {
-            return {
-              tasa: String(manual.tasa),
-              fecha: manual.fecha,
-              fuente: manual.fuente,
-              arrastrada: false,
-              esFeriadoBancario: info.esBancario,
-              motivoFeriado: info.infoFeriado?.motivo ?? null,
-              esBancario: info.esBancario,
-              motivoBancario: info.infoFeriado?.motivo ?? (info.esFinDeSemana ? 'Fin de semana' : null),
-              diaValorNombre: info.diaValorNombre,
-              fechaValor: info.fechaValor,
-            }
-          }
-
-          // b) Tasa de la fecha valor del siguiente día hábil si es bancario o tasa futura disponible
-          const tasaFechaValor = filas.find((r) => r.fecha === info.fechaValor)
-          if (tasaFechaValor) {
-            return {
-              tasa: String(tasaFechaValor.tasa),
-              fecha: tasaFechaValor.fecha,
-              fuente: tasaFechaValor.fuente,
-              arrastrada: false,
-              esFeriadoBancario: info.esBancario,
-              motivoFeriado: info.infoFeriado?.motivo ?? null,
-              esBancario: info.esBancario,
-              motivoBancario: info.infoFeriado?.motivo ?? (info.esFinDeSemana ? 'Fin de semana' : null),
-              diaValorNombre: info.diaValorNombre,
-              fechaValor: info.fechaValor,
-            }
-          }
-
-          // c) Tasa del día siguiente si ya está disponible
-          const siguiente = filas.find((r) => r.fecha > hoy)
-          if (siguiente) {
-            return {
-              tasa: String(siguiente.tasa),
-              fecha: siguiente.fecha,
-              fuente: siguiente.fuente,
-              arrastrada: false,
-              esFeriadoBancario: info.esBancario,
-              motivoFeriado: info.infoFeriado?.motivo ?? null,
-              esBancario: info.esBancario,
-              motivoBancario: info.infoFeriado?.motivo ?? (info.esFinDeSemana ? 'Fin de semana' : null),
-              diaValorNombre: info.diaValorNombre,
-              fechaValor: info.fechaValor,
-            }
-          }
-
-          // d) Tasa exacta de hoy
-          const hoyFila = filas.find((r) => r.fecha === hoy)
-          if (hoyFila) {
-            return {
-              tasa: String(hoyFila.tasa),
-              fecha: hoyFila.fecha,
-              fuente: hoyFila.fuente,
-              arrastrada: false,
-              esFeriadoBancario: info.esBancario,
-              motivoFeriado: info.infoFeriado?.motivo ?? null,
-              esBancario: info.esBancario,
-              motivoBancario: info.infoFeriado?.motivo ?? (info.esFinDeSemana ? 'Fin de semana' : null),
-              diaValorNombre: info.diaValorNombre,
-              fechaValor: info.fechaValor,
-            }
-          }
-        }
-      } catch {
-        // En caso de fallo de lectura directa, continúa vía RPC
-      }
-
-      // 2. Consulta estándar por RPC
-      const fechaConsulta = info.esBancario || info.esFinDeSemana ? info.fechaValor : hoy
-      const filas = await rpc<TasaVigente[]>('obtener_tasa', {
-        p_origen: origen,
-        p_destino: 'VES',
-        p_fecha: fechaConsulta,
-        p_fuente: fuente,
-      })
-
-      const resultado = filas?.[0] ?? null
-      if (resultado) {
-        return {
-          ...resultado,
-          esFeriadoBancario: info.esBancario,
-          motivoFeriado: info.infoFeriado?.motivo ?? null,
-          esBancario: info.esBancario,
-          motivoBancario: info.infoFeriado?.motivo ?? (info.esFinDeSemana ? 'Fin de semana' : null),
-          diaValorNombre: info.diaValorNombre,
-          fechaValor: info.fechaValor,
-          // Si hoy es feriado bancario, la tasa arrastrada o del siguiente día no es un error de omisión sino la regla oficial
-          arrastrada: info.esBancario ? false : resultado.arrastrada,
-        }
-      }
-
-      return null
-    },
+    queryFn: () => resolverTasaVigenteDesdeDb(origen, fuente),
     staleTime: 5 * 60_000,
   })
 }
 
 /**
  * La tasa de un día concreto, para enseñarla antes de comprometerla.
- *
- * `useTasaVigente` pregunta siempre por hoy, y hay casos donde la fecha que
- * importa no es hoy: una nómina que se pagó el día del cierre y se registra
- * después tiene que recalcularse con la tasa de ESE día, no con la de ahora.
- *
- * `arrastrada` dice si esa fecha no tiene tasa propia y se está usando la
- * anterior. Importa enseñarlo: no es lo mismo «el BCV publicó esto» que «el
- * BCV no publicó ese día y vale lo del día antes».
+ * Si la fecha cae fin de semana o feriado, resuelve la tasa efectiva del próximo hábil.
  */
 export function useTasaDeFecha(fecha: string | undefined, origen = 'USD', fuente = 'BCV') {
   return useQuery({
     enabled: Boolean(fecha),
     queryKey: ['tasa-de-fecha', origen, fuente, fecha],
     queryFn: async () => {
+      const f = fecha!
+      const info = resolverDiaValorBcv(f)
+      const esNoHabil = info.esBancario || info.esFinDeSemana
+      const limiteSuperior = esNoHabil && info.fechaValor > f ? info.fechaValor : f
+
+      try {
+        const { data: rows } = await supabase
+          .from('tasas_cambio')
+          .select('tasa, fecha, fuente, automatica')
+          .eq('moneda_origen', origen)
+          .eq('moneda_destino', 'VES')
+          .eq('fuente', fuente)
+          .lte('fecha', limiteSuperior)
+          .order('fecha', { ascending: false })
+          .order('id', { ascending: false })
+          .limit(10)
+
+        if (rows && rows.length > 0) {
+          const elegida = elegirFilaTasaVigente(rows, {
+            hoy: f,
+            fechaValor: info.fechaValor,
+            esNoHabil,
+          })
+          if (elegida) {
+            return {
+              tasa: elegida.tasa,
+              fecha: elegida.fecha,
+              fuente: elegida.fuente,
+              arrastrada: elegida.arrastrada,
+              esManual: elegida.esManual,
+              esFeriadoBancario: info.esBancario,
+              esFinDeSemana: info.esFinDeSemana,
+              diaValorNombre: info.diaValorNombre,
+              fechaValor: info.fechaValor,
+            } satisfies TasaVigente
+          }
+        }
+      } catch {
+        /* fallback a RPC */
+      }
+
       const filas = await rpc<TasaVigente[]>('obtener_tasa', {
         p_origen: origen,
         p_destino: 'VES',
-        p_fecha: fecha!,
+        p_fecha: esNoHabil ? info.fechaValor : f,
         p_fuente: fuente,
       })
 
@@ -273,44 +263,16 @@ export function useTasaDeFecha(fecha: string | undefined, origen = 'USD', fuente
 
 /**
  * La tasa vigente de varias monedas a la vez.
- *
- * Va con `enabled` porque el indicador de la barra solo necesita las demás
- * cuando alguien lo despliega. Pedirlas en cada carga de página sería una
- * consulta por moneda para un dato que casi nadie mira.
  */
 export function useTasasVigentes(monedas: Moneda[] | undefined, activo: boolean) {
   return useQueries({
     queries: (monedas ?? []).map((m) => ({
       queryKey: ['tasa-vigente', m.codigo, m.fuente_tasa],
-      queryFn: async () => {
-        const hoy = hoyEnCaracas()
-        const info = resolverDiaValorBcv(hoy)
-        const fechaConsulta = info.fechaValor
-
-        const filas = await rpc<TasaVigente[]>('obtener_tasa', {
-          p_origen: m.codigo,
-          p_destino: 'VES',
-          p_fecha: fechaConsulta,
-          p_fuente: m.fuente_tasa,
-        })
-
-        const t = filas?.[0] ?? null
-        if (t && (info.esBancario || info.esFinDeSemana)) {
-          return {
-            ...t,
-            esBancario: info.esBancario,
-            motivoBancario: info.infoFeriado?.motivo ?? (info.esFinDeSemana ? 'Fin de semana' : null),
-            diaValorNombre: info.diaValorNombre,
-            fechaValor: info.fechaValor,
-          }
-        }
-        return t
-      },
+      queryFn: () => resolverTasaVigenteDesdeDb(m.codigo, m.fuente_tasa),
       staleTime: 5 * 60_000,
       enabled: activo,
     })),
     combine: (resultados) => ({
-      // Cada moneda con su tasa, o con null si nadie se la ha registrado.
       datos: (monedas ?? []).map((m, i) => ({ moneda: m, tasa: resultados[i]?.data ?? null })),
       cargando: resultados.some((r) => r.isPending && r.fetchStatus !== 'idle'),
     }),
@@ -329,8 +291,11 @@ export function useRegistrarTasa() {
         p_fuente: t.fuente,
       }),
     onSuccess: () => {
+      bustTasasCache()
       void qc.invalidateQueries({ queryKey: ['tasas'] })
       void qc.invalidateQueries({ queryKey: ['tasa-vigente'] })
+      void qc.invalidateQueries({ queryKey: ['tasa-de-hoy'] })
+      void qc.invalidateQueries({ queryKey: ['tasa-de-fecha'] })
       void qc.invalidateQueries({ queryKey: ['monedas-usables'] })
     },
   })
@@ -449,11 +414,57 @@ function useAccionTasa<A>(fn: (a: A) => Promise<unknown>) {
   return useMutation({
     mutationFn: fn,
     onSuccess: () => {
+      bustTasasCache()
       void qc.invalidateQueries({ queryKey: ['tasas'] })
       void qc.invalidateQueries({ queryKey: ['tasa-vigente'] })
       void qc.invalidateQueries({ queryKey: ['tasa-de-hoy'] })
+      void qc.invalidateQueries({ queryKey: ['tasa-de-fecha'] })
+      void qc.invalidateQueries({ queryKey: ['tasa-en-vivo'] })
       void qc.invalidateQueries({ queryKey: ['monedas-usables'] })
     },
+  })
+}
+
+/**
+ * Guardar o ajustar manualmente la tasa (funciona tanto para crear como para re-ajustar
+ * la fila de hoy o de la fecha valor del próximo día hábil en fines de semana/feriados).
+ */
+export function useAjustarTasaManual() {
+  return useAccionTasa(async (t: { origen: string; fecha: string; tasa: number; fuente: string }) => {
+    try {
+      return await rpc<number>('ajustar_tasa_manual', {
+        p_origen: t.origen,
+        p_destino: 'VES',
+        p_fecha: t.fecha,
+        p_tasa: t.tasa,
+        p_fuente: t.fuente,
+      })
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : String(err ?? '')
+      const codigo = (err as { code?: string } | null)?.code ?? ''
+      const faltaRpc = codigo === '42883' || codigo === 'PGRST202' || /ajustar_tasa_manual/i.test(msg)
+      if (!faltaRpc) throw err
+
+      // Respaldo compatible si la migración SQL aún no se aplica en la base:
+      const hoy = hoyEnCaracas()
+      if (t.fecha === hoy) {
+        try {
+          return await rpc<number>('corregir_tasa_automatica', {
+            p_origen: t.origen,
+            p_tasa: t.tasa,
+          })
+        } catch {
+          /* intenta registrar_tasa abajo */
+        }
+      }
+      return await rpc<number>('registrar_tasa', {
+        p_origen: t.origen,
+        p_destino: 'VES',
+        p_fecha: t.fecha,
+        p_tasa: t.tasa,
+        p_fuente: t.fuente,
+      })
+    }
   })
 }
 

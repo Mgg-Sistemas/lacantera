@@ -8,6 +8,7 @@
 import { supabase } from '@/shared/lib/supabase';
 import type { MonedaTasa, TasaCambio, TasaHoy, TasaSnapshot } from '@/shared/lib/types';
 import { infoDiaBancario, sincronizarCalendarioBancarioApi } from '@/lib/calendarioBancario';
+import { elegirFilaTasaVigente } from '@/lib/tasasParse';
 
 const CONFIG_KEY = 'tesoreria.tasa_hoy';
 
@@ -96,77 +97,46 @@ async function _resolverTasaHoy(): Promise<TasaHoy> {
   const info = infoDiaBancario(hoy);
   const fechaEfectiva = info.fechaEfectivaBcv;
   const diaNombre = diaSemanaNombre(fechaEfectiva);
+  const limiteSuperior = fechaEfectiva > hoy ? fechaEfectiva : hoy;
 
   // Sincronizar en segundo plano si hay conexión
   void sincronizarCalendarioBancarioApi().catch(() => {});
 
-  // 1. Consultar en tasa_cambio las filas más recientes (USD y EUR).
-  // Trae tanto fechas futuras (día siguiente/feriado), como hoy e histórico reciente.
-  let rows: Array<{ fecha: string; moneda: string; tasa: number; fuente: string | null }> = [];
+  // 1. Consultar en `tasas_cambio` (tabla real de La Cantera) las filas más recientes (USD y EUR).
+  let rows: Array<{ fecha: string; moneda_origen: string; tasa: number | string; fuente: string; automatica?: boolean | null }> = [];
   try {
     const { data } = await supabase
-      .from('tasa_cambio')
-      .select('fecha, moneda, tasa, fuente')
-      .in('moneda', ['USD', 'EUR'])
+      .from('tasas_cambio')
+      .select('fecha, moneda_origen, tasa, fuente, automatica')
+      .in('moneda_origen', ['USD', 'EUR'])
+      .eq('moneda_destino', 'VES')
+      .eq('fuente', 'BCV')
+      .lte('fecha', limiteSuperior)
       .order('fecha', { ascending: false })
-      .limit(30);
+      .order('id', { ascending: false })
+      .limit(24);
     if (data) rows = data as typeof rows;
   } catch {
-    /* si falla red o Supabase, continúa con snapshot/reserva */
+    /* si falla red o Supabase, continúa con snapshot/edge */
   }
 
-  const usdRows = rows.filter((r) => r.moneda === 'USD');
-  const eurRows = rows.filter((r) => r.moneda === 'EUR');
+  const usdElegida = elegirFilaTasaVigente(
+    rows.filter((r) => r.moneda_origen === 'USD'),
+    { hoy, fechaValor: fechaEfectiva, esNoHabil: info.esBancario },
+  );
+  const eurElegida = elegirFilaTasaVigente(
+    rows.filter((r) => r.moneda_origen === 'EUR'),
+    { hoy, fechaValor: fechaEfectiva, esNoHabil: info.esBancario },
+  );
 
-  // PRIORIDAD 1: Corrección manual activa para hoy o día siguiente/futuro (fecha >= hoy con fuente 'manual').
-  // La corrección manual del administrador SIEMPRE manda sobre cualquier API o snapshot.
-  const manualUsd = usdRows.find((r) => r.fecha >= hoy && r.fuente === 'manual');
-  if (manualUsd) {
-    const manualEur = eurRows.find((r) => r.fecha === manualUsd.fecha && r.fuente === 'manual')
-      ?? eurRows.find((r) => r.fecha === manualUsd.fecha)
-      ?? eurRows[0];
+  // PRIORIDAD 1: Corrección manual activa para hoy o fecha valor (automatica === false).
+  if (usdElegida?.esManual) {
     return {
-      usd: Number(manualUsd.tasa),
-      eur: manualEur ? Number(manualEur.tasa) : null,
-      fecha: manualUsd.fecha,
-      fuente: 'manual',
-    };
-  }
-
-  // PRIORIDAD 2: Tasa del día siguiente disponible (fecha > hoy).
-  // Clave en feriados bancarios (ej. lunes bancario) o fines de semana donde ya está
-  // disponible la tasa con fecha valor del siguiente día hábil (ej. martes).
-  const siguienteUsd = usdRows.find((r) => r.fecha > hoy);
-  if (siguienteUsd) {
-    const siguienteEur = eurRows.find((r) => r.fecha === siguienteUsd.fecha) ?? eurRows[0];
-    return {
-      usd: Number(siguienteUsd.tasa),
-      eur: siguienteEur ? Number(siguienteEur.tasa) : null,
-      fecha: siguienteUsd.fecha,
-      fuente: siguienteUsd.fuente ?? 'bcv',
-    };
-  }
-
-  // PRIORIDAD 3: Tasa de hoy (fecha === hoy) en tasa_cambio.
-  const hoyUsd = usdRows.find((r) => r.fecha === hoy);
-  if (hoyUsd) {
-    const hoyEur = eurRows.find((r) => r.fecha === hoy) ?? eurRows[0];
-    return {
-      usd: Number(hoyUsd.tasa),
-      eur: hoyEur ? Number(hoyEur.tasa) : null,
-      fecha: hoy,
-      fuente: hoyUsd.fuente ?? 'bcv',
-    };
-  }
-
-  // PRIORIDAD 4: Snapshot en config (si ya tiene fecha >= hoy).
-  let snap: TasaHoy | null = null;
-  try { snap = await leerSnapshot(); } catch { /* ignore */ }
-  if (snap && snap.fecha && (snap.fecha === fechaEfectiva || snap.fecha >= hoy) && snap.usd != null) {
-    return {
-      ...snap,
-      fecha: fechaEfectiva,
+      usd: usdElegida.valor,
+      eur: eurElegida?.valor ?? null,
+      fecha: usdElegida.fecha,
       fechaValor: fechaEfectiva,
+      fuente: 'manual',
       esBancario: info.esBancario,
       motivoBancario: info.motivo,
       diaNombre,
@@ -174,18 +144,61 @@ async function _resolverTasaHoy(): Promise<TasaHoy> {
     };
   }
 
-  // PRIORIDAD 5: Si no hay tasa para hoy ni mañana en BD, intentar Edge Function `tasa-bcv`.
+  // PRIORIDAD 2: En día hábil con fila de hoy o en fin de semana/feriado con fila vigente (lunes/mayor valor)
+  let tasaFallback: TasaHoy | null = null;
+  if (usdElegida && !usdElegida.arrastrada) {
+    const candidato: TasaHoy = {
+      usd: usdElegida.valor,
+      eur: eurElegida?.valor ?? null,
+      fecha: usdElegida.fecha,
+      fechaValor: fechaEfectiva,
+      fuente: eurElegida?.esManual ? 'manual' : usdElegida.fuente,
+      esBancario: info.esBancario,
+      motivoBancario: info.motivo,
+      diaNombre,
+      etiquetaBancaria: info.esBancario ? `Tasa efectiva para el ${diaNombre}` : null,
+    };
+    if (!info.esBancario || usdElegida.fecha === fechaEfectiva) {
+      return candidato;
+    }
+    tasaFallback = candidato;
+  }
+
+  // PRIORIDAD 3: Snapshot guardado en config (en fin de semana/feriado solo si ya es de fechaEfectiva).
+  let snap: TasaHoy | null = null;
+  try { snap = await leerSnapshot(); } catch { /* ignore */ }
+  const snapVigente = info.esBancario
+    ? Boolean(snap?.fecha && snap.fecha === fechaEfectiva)
+    : Boolean(snap?.fecha && (snap.fecha === fechaEfectiva || snap.fecha >= hoy));
+  if (snap && snapVigente && snap.usd != null) {
+    const usdSnap = tasaFallback?.usd != null ? Math.max(snap.usd, tasaFallback.usd) : snap.usd;
+    return {
+      ...snap,
+      usd: usdSnap,
+      eur: eurElegida?.esManual ? eurElegida.valor : (snap.eur ?? tasaFallback?.eur ?? null),
+      fecha: fechaEfectiva,
+      fechaValor: fechaEfectiva,
+      esBancario: info.esBancario,
+      motivoBancario: info.motivo,
+      diaNombre,
+      etiquetaBancaria: info.esBancario ? `Tasa efectiva para el ${diaNombre}` : null,
+      fuente: eurElegida?.esManual ? 'manual' : snap.fuente,
+    };
+  }
+
+  // PRIORIDAD 4: Edge Function `tasa-bcv` si aún falta la tasa del próximo hábil (lunes) o de hoy.
   try {
     const { data, error } = await supabase.functions.invoke<
       { ok: true; usd: number; eur: number | null; fecha: string } | { error: string }
     >('tasa-bcv', { body: {} });
     if (!error && data && 'ok' in data && data.usd != null) {
+      const usdEdge = tasaFallback?.usd != null ? Math.max(data.usd, tasaFallback.usd) : data.usd;
       return {
-        usd: data.usd,
-        eur: data.eur ?? null,
+        usd: usdEdge,
+        eur: eurElegida?.esManual ? eurElegida.valor : (data.eur ?? tasaFallback?.eur ?? null),
         fecha: fechaEfectiva,
         fechaValor: fechaEfectiva,
-        fuente: 'bcv',
+        fuente: eurElegida?.esManual ? 'manual' : 'bcv',
         esBancario: info.esBancario,
         motivoBancario: info.motivo,
         diaNombre,
@@ -193,8 +206,10 @@ async function _resolverTasaHoy(): Promise<TasaHoy> {
       };
     }
   } catch {
-    /* sin conexión / función no desplegada: usamos lo último conocido */
+    /* sin conexión / función no desplegada: usa reserva */
   }
+
+  if (tasaFallback) return tasaFallback;
 
   // Fallback directo a API oficial
   try {
@@ -206,30 +221,27 @@ async function _resolverTasaHoy(): Promise<TasaHoy> {
       const dataApi = (await res.json()) as { promedio?: number; price?: number };
       const valorUsd = Number(dataApi?.promedio ?? dataApi?.price);
       if (Number.isFinite(valorUsd) && valorUsd > 0) {
-        const u = round2(valorUsd);
-        void Promise.resolve(supabase.from('config').upsert(
-          { key: CONFIG_KEY, value: { usd: u, eur: snap?.eur ?? null, fecha: fechaEfectiva }, updated_at: new Date().toISOString() },
-          { onConflict: 'key' },
-        )).catch(() => {});
+        const u = Math.max(round2(valorUsd), usdElegida?.valor ?? 0);
         return {
           usd: u,
-          eur: snap?.eur ?? null,
+          eur: eurElegida?.valor ?? snap?.eur ?? null,
           fecha: fechaEfectiva,
           fechaValor: fechaEfectiva,
           esBancario: info.esBancario,
           motivoBancario: info.motivo,
           diaNombre,
           etiquetaBancaria: info.esBancario ? `Tasa efectiva para el ${diaNombre}` : null,
-          fuente: 'bcv',
+          fuente: eurElegida?.esManual ? 'manual' : 'bcv',
         };
       }
     }
   } catch { /* offline */ }
 
-  // PRIORIDAD 6: Snapshot guardado en config (aunque sea de día anterior).
+  // PRIORIDAD 5: Snapshot guardado o última fila en `tasas_cambio`
   if (snap && snap.usd != null) {
     return {
       ...snap,
+      eur: eurElegida?.valor ?? snap.eur ?? null,
       fecha: fechaEfectiva,
       fechaValor: fechaEfectiva,
       esBancario: info.esBancario,
@@ -238,28 +250,25 @@ async function _resolverTasaHoy(): Promise<TasaHoy> {
     };
   }
 
-  // PRIORIDAD 7: Última fila por moneda en tasa_cambio.
-  if (usdRows.length > 0) {
-    const u = usdRows[0];
-    const e = eurRows.find((r) => r.fecha === u.fecha) ?? eurRows[0];
+  if (usdElegida) {
     return {
-      usd: Number(u.tasa),
-      eur: e ? Number(e.tasa) : null,
+      usd: usdElegida.valor,
+      eur: eurElegida?.valor ?? null,
       fecha: fechaEfectiva,
       fechaValor: fechaEfectiva,
-      fuente: u.fuente ?? null,
+      fuente: usdElegida.esManual ? 'manual' : usdElegida.fuente,
       esBancario: info.esBancario,
       motivoBancario: info.motivo,
       diaNombre,
     };
   }
 
-  // Último recurso: última fila por moneda del historial.
-  const ult = await ultimaConocida();
   return {
-    ...ult,
+    usd: null,
+    eur: null,
     fecha: fechaEfectiva,
     fechaValor: fechaEfectiva,
+    fuente: null,
     esBancario: info.esBancario,
     motivoBancario: info.motivo,
     diaNombre,
@@ -309,30 +318,44 @@ export async function refrescarTasa(): Promise<TasaHoy> {
   return resFinal;
 }
 
-/** Última tasa conocida (por si no hay snapshot ni conexión). */
-async function ultimaConocida(): Promise<TasaHoy> {
-  const { data } = await supabase
-    .from('tasa_cambio')
-    .select('fecha, moneda, tasa, fuente')
-    .order('fecha', { ascending: false })
-    .limit(8);
-  const rows = (data ?? []) as Array<{ fecha: string; moneda: MonedaTasa; tasa: number; fuente?: string | null }>;
-  const usdRow = rows.find((r) => r.moneda === 'USD');
-  const eurRow = rows.find((r) => r.moneda === 'EUR');
-  return {
-    usd: usdRow ? Number(usdRow.tasa) : null,
-    eur: eurRow ? Number(eurRow.tasa) : null,
-    fecha: usdRow?.fecha ?? eurRow?.fecha ?? null,
-    fuente: usdRow?.fuente ?? null,
-  };
-}
-
-/** Tasa USD del catálogo BCV de La Cantera, vigente en la fecha indicada. */
+/** Tasa USD del catálogo BCV de La Cantera, vigente en la fecha indicada (en fin de semana/feriado usa la fecha valor lunes/hábil). */
 export async function getTasaUsdDeFecha(fecha: string): Promise<number | null> {
+  const hoy = hoyVE();
+  const info = infoDiaBancario(fecha);
+  const fechaRef = info.fechaEfectivaBcv;
+
+  if (fecha === hoy || fechaRef === infoDiaBancario(hoy).fechaEfectivaBcv) {
+    try {
+      const th = await getTasaHoy();
+      if (th.usd != null && th.usd > 0) return th.usd;
+    } catch { /* continúa con consulta puntual */ }
+  }
+
+  try {
+    const { data: rows } = await supabase
+      .from('tasas_cambio')
+      .select('fecha, tasa, fuente, automatica')
+      .eq('moneda_origen', 'USD')
+      .eq('moneda_destino', 'VES')
+      .eq('fuente', 'BCV')
+      .lte('fecha', fechaRef > fecha ? fechaRef : fecha)
+      .order('fecha', { ascending: false })
+      .order('id', { ascending: false })
+      .limit(8);
+    if (rows && rows.length > 0) {
+      const elegida = elegirFilaTasaVigente(rows, {
+        hoy: fecha,
+        fechaValor: fechaRef,
+        esNoHabil: info.esBancario,
+      });
+      if (elegida && elegida.valor > 0) return elegida.valor;
+    }
+  } catch { /* continúa por RPC */ }
+
   const { data, error } = await supabase.rpc('obtener_tasa', {
     p_origen: 'USD',
     p_destino: 'VES',
-    p_fecha: fecha,
+    p_fecha: fechaRef,
     p_fuente: 'BCV',
   });
   if (error) throw error;
@@ -340,16 +363,29 @@ export async function getTasaUsdDeFecha(fecha: string): Promise<number | null> {
   return Number.isFinite(tasa) && tasa > 0 ? tasa : null;
 }
 
-/** Tasas USD del BCV de varias fechas (fecha → tasa; la manual manda). Las que no estén registradas no vienen. */
+/** Tasas USD del BCV de varias fechas (fecha → tasa; la manual manda). */
 export async function getTasasUsdDeFechas(fechas: string[]): Promise<Map<string, number>> {
   const unicas = [...new Set(fechas.filter(Boolean))];
   const out = new Map<string, number>();
   if (!unicas.length) return out;
-  const { data, error } = await supabase.from('tasa_cambio').select('fecha, tasa, fuente')
-    .eq('moneda', 'USD').in('fecha', unicas);
+  const fechasConsulta = [...new Set(unicas.flatMap((f) => [f, infoDiaBancario(f).fechaEfectivaBcv]))];
+  const { data, error } = await supabase
+    .from('tasas_cambio')
+    .select('fecha, tasa, fuente, automatica')
+    .eq('moneda_origen', 'USD')
+    .eq('moneda_destino', 'VES')
+    .eq('fuente', 'BCV')
+    .in('fecha', fechasConsulta);
   if (error) throw error;
-  for (const r of (data ?? []) as Array<{ fecha: string; tasa: number; fuente: string | null }>) {
-    if (!out.has(r.fecha) || r.fuente === 'manual') out.set(r.fecha, Number(r.tasa));
+  const rows = (data ?? []) as Array<{ fecha: string; tasa: number | string; fuente: string; automatica?: boolean | null }>;
+  for (const f of unicas) {
+    const info = infoDiaBancario(f);
+    const elegida = elegirFilaTasaVigente(rows, {
+      hoy: f,
+      fechaValor: info.fechaEfectivaBcv,
+      esNoHabil: info.esBancario,
+    });
+    if (elegida && elegida.valor > 0) out.set(f, elegida.valor);
   }
   return out;
 }
