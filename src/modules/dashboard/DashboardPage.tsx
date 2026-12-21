@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode } from 'react';
+import { createPortal } from 'react-dom';
 import { useNavigate } from 'react-router';
 import { useQuery } from '@tanstack/react-query';
 import {
@@ -1514,7 +1515,7 @@ export function DashboardPage() {
   return (
     <div ref={rootRef} className={`dash-root${layout.density === 'compact' ? ' density-compact' : ''}`}>
       {/* ══════════════ VISTA PC · BENTO GRID 2D ══════════════ */}
-      <div className="dash-pc" style={{ display: 'flex', flexDirection: 'column', gap: layout.density === 'compact' ? '.65rem' : '1rem' }}>
+      <div className="dash-pc" style={{ display: 'flex', flexDirection: 'column', width: '100%', minWidth: 0, gap: layout.density === 'compact' ? '.65rem' : '1rem' }}>
         <header className="dash-head">
           <div>
             <div className="dash-eyebrow">
@@ -1986,7 +1987,12 @@ export function DashboardPage() {
       </div>
 
       {/* ══════════════ DRAWER / HOJA INFERIOR "AJUSTAR INICIO" ══════════════ */}
-      <div className={`dash-drawer-backdrop${catalogOpen ? ' open' : ''}`} onClick={() => setCatalogOpen(false)}>
+      {typeof document !== 'undefined' && createPortal(
+      <div
+        className={`dash-drawer-backdrop${catalogOpen ? ' open' : ''}`}
+        aria-hidden={!catalogOpen}
+        onClick={() => setCatalogOpen(false)}
+      >
         <div className="dash-drawer" onClick={(e) => e.stopPropagation()}>
           <div className="dash-sheet-grab" aria-hidden="true" />
           <div className="dash-drawer-head">
@@ -2145,7 +2151,9 @@ export function DashboardPage() {
             </button>
           </div>
         </div>
-      </div>
+      </div>,
+      document.body,
+      )}
 
       <Visor
         abierto={informe !== null}
