@@ -1,3 +1,4 @@
+import { Cargando } from '@/components/ui/Cargando'
 import { Fragment, useMemo, useState } from 'react'
 import { Button } from '@/components/ui/Button'
 import { Card } from '@/components/ui/Card'
@@ -156,7 +157,7 @@ export function OfertasComparativa({
       ) : null}
 
       {cargando ? (
-        <p className="text-ink/50 text-sm">Cargando ofertas…</p>
+        <Cargando compacto texto="Cargando ofertas…" />
       ) : !ofertas.length ? (
         <Vacio icono={<span className="text-2xl">◇</span>} titulo="Aún no hay ofertas registradas para esta orden." />
       ) : (

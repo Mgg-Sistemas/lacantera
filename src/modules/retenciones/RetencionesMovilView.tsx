@@ -1,3 +1,4 @@
+import { Cargando } from '@/components/ui/Cargando'
 /* ============================================================
    Golden Touch · Retenciones · Buzón Móvil de Facturas
    Vista de teléfono optimizada para cargar y gestionar facturas
@@ -244,7 +245,7 @@ export function RetencionesMovilView() {
     return (
       <div className="buzon-movil">
         {cabecera}
-        <div className="p-8 muted text-center">Cargando…</div>
+        <Cargando compacto texto="Cargando…" />
       </div>
     );
   }
@@ -450,7 +451,7 @@ export function RetencionesMovilView() {
               </div>
 
               {loading ? (
-                <div className="p-8 muted text-center">Cargando facturas…</div>
+                <Cargando compacto texto="Cargando facturas…" />
               ) : errorCarga ? null : facturasFiltradas.length === 0 ? (
                 <div
                   style={{

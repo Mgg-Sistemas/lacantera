@@ -1,3 +1,4 @@
+import { Cargando } from '@/components/ui/Cargando'
 import { useState } from 'react'
 import { FileUp, Paperclip, Trash2 } from 'lucide-react'
 import { Modal } from '@/components/ui/Modal'
@@ -83,7 +84,7 @@ export function ModalFacturaCompraDirecta({
       >
         <div className="space-y-4">
           {isPending ? (
-            <p className="text-ink/50 text-sm">Cargando documentos…</p>
+            <Cargando compacto texto="Cargando documentos…" />
           ) : lista.length > 0 ? (
             <div>
               <p className="text-ink/60 mb-2 text-xs font-medium uppercase tracking-wide">

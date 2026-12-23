@@ -1,3 +1,4 @@
+import { Cargando } from '@/components/ui/Cargando'
 import { useMemo, useState } from 'react'
 import { Button } from '@/components/ui/Button'
 import { Input } from '@/components/ui/Input'
@@ -109,7 +110,7 @@ export function Mover({
       }
     >
       <div className="space-y-4">
-        {existenciasQ.isPending ? <p className="text-ink/55 text-sm">Cargando…</p> : null}
+        {existenciasQ.isPending ? <Cargando compacto texto="Cargando…" /> : null}
         {!existenciasQ.isPending && conStock.length === 0 ? (
           <p className="text-ink/60 text-sm">No hay stock disponible de este producto en ningún almacén.</p>
         ) : null}

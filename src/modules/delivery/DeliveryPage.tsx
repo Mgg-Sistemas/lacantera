@@ -1,3 +1,4 @@
+import { Cargando } from '@/components/ui/Cargando'
 /* ============================================================
    La Cantera · Delivery y Carga Pesada · Centro de Control (PC)
    Seguimiento en vivo de órdenes con retiro confirmado y retiros
@@ -282,7 +283,7 @@ export function DeliveryPage({ canal: canalInicial = 'delivery' }: { canal?: Can
       {enHistorico && (
         <BarraRango hoy={hoy} desde={desde} hasta={hasta} setDesde={setDesde} setHasta={setHasta} cargando={cargandoHist} />
       )}
-      {enHistorico && cargandoHist && <p role="status">Cargando registros del período…</p>}
+      {enHistorico && cargandoHist && <Cargando compacto texto="Cargando registros del período…" />}
       {enHistorico && errorHist && (
         <div className="aviso warning" role="alert">
           {errorHist}
@@ -500,7 +501,7 @@ function TableroTab({
             </div>
 
             <div className="dlv-cola-lista">
-              {cargando ? <p className="muted" style={{ padding: '.5rem' }}>Cargando…</p> : !listaFiltrada.length ? (
+              {cargando ? <Cargando compacto texto="Cargando…" /> : !listaFiltrada.length ? (
                 <p className="muted" style={{ padding: '.5rem' }}>No hay pedidos con este filtro.</p>
               ) : listaFiltrada.map((p) => {
                 const retiro = esRetiroAlmacen(p);
@@ -718,7 +719,7 @@ function TableroTab({
             <div className="card-title" style={{ display: 'flex', alignItems: 'center', gap: '.6rem', flexWrap: 'wrap' }}>
               <span>📦 Pedidos</span>
             </div>
-            {cargando ? <p className="muted">Cargando…</p> : !lista.length ? (
+            {cargando ? <Cargando compacto texto="Cargando…" /> : !lista.length ? (
               <p className="muted" style={{ margin: '.4rem 0' }}>No hay pedidos {verCerrados ? '' : 'por tomar ni en curso '}por ahora.</p>
             ) : (
               <div className="table-wrap">
@@ -1229,7 +1230,7 @@ function RepartidoresTab({
         </label>
       </div>
       {errorUbic && <div className="aviso warning" role="alert">{errorUbic} Puedes reintentar con «Actualizar ubicaciones».</div>}
-      {cargando && <p className="muted">Cargando ubicaciones…</p>}
+      {cargando && <Cargando compacto texto="Cargando ubicaciones…" />}
       {!cargando && !visibles.length && (
         <div className="dlva-vacio">
           <h3>{filas.length ? 'Sin coincidencias' : 'Sin actividad de conductores'}</h3>

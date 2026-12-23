@@ -1,3 +1,4 @@
+import { Cargando } from '@/components/ui/Cargando'
 /* ============================================================
    Golden Touch · Retenciones · Vista unificada «Por hacer» (Etapa 1)
 
@@ -221,7 +222,7 @@ export function ColaPorHacerView({
           <span></span>
         </div>
 
-        {loading && <div className="lfv8-sis-vacio">Cargando facturas pendientes…</div>}
+        {loading && <Cargando compacto texto="Cargando facturas pendientes…" />}
 
         {!loading && !ordenadas.length && (
           <div className="lfv8-sis-vacio">

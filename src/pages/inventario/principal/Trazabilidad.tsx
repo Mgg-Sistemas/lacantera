@@ -279,7 +279,7 @@ export function Trazabilidad({
         <Card className="mt-4">
           <p className="text-ink/45 text-2xs font-mono tracking-[0.16em] uppercase">Dónde está el stock</p>
           {existenciasQ.isPending ? (
-            <p className="text-ink/55 mt-2 text-sm">Cargando desglose por almacén…</p>
+            <Cargando compacto texto="Cargando desglose por almacén…" />
           ) : existenciasQ.error ? (
             <p className="text-danger mt-2 text-sm">
               No se pudo cargar el desglose por almacén. Cerrá y volvé a abrir; si sigue, avisá a Sistemas.

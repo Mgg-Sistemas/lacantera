@@ -1,3 +1,4 @@
+import { Cargando } from '@/components/ui/Cargando'
 import { supabase } from '@/shared/lib/supabase';
 /* ============================================================
    La Cantera · Administración · Pestaña «Documentos y Permisos»
@@ -1099,7 +1100,7 @@ export function DocumentosTab({
       )}
 
       {cargando ? (
-        <div className="card"><p className="muted">Cargando permisología y documentos…</p></div>
+        <div className="card"><Cargando compacto texto="Cargando permisología y documentos…" /></div>
       ) : docs.length === 0 ? (
         <div className="card">
           <EmptyState

@@ -1,3 +1,4 @@
+import { Cargando } from '@/components/ui/Cargando'
 /* ============================================================
    La Cantera · Compras FIJAS (Plantillas Recurrentes de Compra)
    Tablero, editor visual e historial de ejecuciones.
@@ -183,7 +184,7 @@ export function ComprasFijasModal({
       >
         <div className="space-y-4 max-w-2xl">
           {filas === null ? (
-            <div className="py-8 text-center text-xs text-ink/50">Cargando historial...</div>
+            <Cargando compacto texto="Cargando historial..." />
           ) : !filas.length ? (
             <div className="p-6 text-center text-xs text-ink/55 bg-canvas/60 rounded-card border border-hairline">
               Esta plantilla todavía no ha generado compras en el sistema.
@@ -286,7 +287,7 @@ export function ComprasFijasModal({
         )}
 
         {lista === null ? (
-          <div className="py-12 text-center text-xs text-ink/50">Cargando plantillas de compra fija...</div>
+          <Cargando compacto texto="Cargando plantillas de compra fija..." />
         ) : !lista.length ? (
           <div className="p-8 text-center bg-canvas/50 rounded-card border border-hairline space-y-2">
             <p className="text-sm font-bold text-ink">No hay compras fijas configuradas</p>

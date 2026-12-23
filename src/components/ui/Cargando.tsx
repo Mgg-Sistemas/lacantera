@@ -3,9 +3,10 @@ import './carga-gt.css'
 
 const onda = 'bg-ink/5 rounded-full bg-[linear-gradient(90deg,transparent_25%,color-mix(in_srgb,currentColor_8%,transparent)_50%,transparent_75%)] bg-[length:220%_100%] text-ink motion-safe:animate-[comprasShimmer_1.35s_ease-in-out_infinite]'
 
-export function Cargando({ texto = 'Cargando…', vista = 'tabla' }: {
+export function Cargando({ texto = 'Cargando…', vista = 'tabla', compacto = false }: {
   texto?: string
   vista?: 'tabla' | 'kanban'
+  compacto?: boolean
 }) {
   return (
     <div role="status" className="my-3 min-w-0">
@@ -27,7 +28,7 @@ export function Cargando({ texto = 'Cargando…', vista = 'tabla' }: {
         </div>
       ) : (
         <div aria-hidden="true" className="border-hairline bg-surface divide-hairline divide-y rounded-xl border px-4">
-          {Array.from({ length: 5 }, (_, fila) => (
+          {Array.from({ length: compacto ? 2 : 5 }, (_, fila) => (
             <div key={fila} className="grid grid-cols-[1fr_2fr_1fr] items-center gap-4 py-3 sm:grid-cols-[1fr_2fr_1fr_1fr]">
               <div className={cn(onda, 'h-3.5 w-4/5')} />
               <div className={cn(onda, 'h-4 w-4/5')} />

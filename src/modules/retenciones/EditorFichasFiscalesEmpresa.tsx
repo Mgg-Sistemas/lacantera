@@ -1,3 +1,4 @@
+import { Cargando } from '@/components/ui/Cargando'
 /* ============================================================
    La Cantera · Retenciones · Gestión Centralizada de Empresas en Parámetros
    MINERIA INTERNACIONAL TS, C.A. (RIF: J-50209170-0)
@@ -178,7 +179,7 @@ export function EditorFichasFiscalesEmpresa({
     );
   }, [empresas, busqueda]);
 
-  if (empresas === null) return <p className="muted">Cargando empresas…</p>;
+  if (empresas === null) return <Cargando compacto texto="Cargando empresas…" />;
   if (disponible === false) {
     return (
       <p className="muted">

@@ -1,3 +1,4 @@
+import { Cargando } from '@/components/ui/Cargando'
 /* ============================================================
    Golden Touch · Libro fiscal · La pantalla
 
@@ -3407,7 +3408,7 @@ function SeccionLicencias({ puedeEditar }: { puedeEditar: boolean }) {
     if (await guardar([...tipos, { id: crypto.randomUUID(), nombre, activo: true }], 'Tipo de licencia agregado')) setNuevo('');
   }
 
-  if (!tipos && !error) return <p className="muted">Cargando…</p>;
+  if (!tipos && !error) return <Cargando compacto texto="Cargando…" />;
 
   return (
     <fieldset disabled={!puedeEditar || guardando} style={{ border: 0, padding: 0, margin: 0 }}>

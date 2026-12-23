@@ -1,3 +1,4 @@
+import { Cargando } from '@/components/ui/Cargando'
 import { ResumenBuzonEmpresa } from './ResumenBuzonEmpresa';
 import { listEmpresasReceptoras, type EmpresaReceptora } from './empresasReceptoras.repository';
 import { esEmpresaGt } from './empresaActual';
@@ -78,7 +79,7 @@ export function ReporteFacturasCargadas({
       <section className="lfv8-rep-constructor" style={{ minWidth: 0 }}>
         <h2>Resumen del Buzón por empresa</h2>
         {error && <p role="alert">{error} <button type="button" className="btn btn-ghost" onClick={() => void cargar()}>Reintentar</button></p>}
-        {!datos && !error && <p>Cargando resumen…</p>}
+        {!datos && !error && <Cargando compacto texto="Cargando resumen…" />}
         {empresa && datos && !error && <ResumenBuzonEmpresa empresa={empresa} facturas={filas} />}
         {!empresa && datos && !error && <p>Selecciona una empresa en la cabecera de Retenciones.</p>}
       </section>
@@ -98,7 +99,7 @@ export function ReporteFacturasCargadas({
         ))}
       </div>
       {error && <p role="alert">{error} <button type="button" className="btn btn-ghost" onClick={() => void cargar()}>Reintentar</button></p>}
-      {!datos && !error && <p role="status">Cargando facturas…</p>}
+      {!datos && !error && <Cargando compacto texto="Cargando facturas…" />}
       <p>{filas.length} documento(s) · {resumen}</p>
       <div className="table-wrap" style={{ overflowX: 'auto' }}>
         <table className="table">

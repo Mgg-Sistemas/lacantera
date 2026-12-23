@@ -1,3 +1,4 @@
+import { Cargando } from '@/components/ui/Cargando'
 import { useState } from 'react'
 import { Modal } from '@/components/ui/Modal'
 import { Button } from '@/components/ui/Button'
@@ -155,7 +156,7 @@ export function CategoriasModal({ onClose }: { onClose: () => void }) {
               {isPending ? (
                 <tr>
                   <td colSpan={3} className="text-ink/50 px-3 py-4 text-center">
-                    Cargando…
+                    <Cargando compacto />
                   </td>
                 </tr>
               ) : !filtrados.length ? (

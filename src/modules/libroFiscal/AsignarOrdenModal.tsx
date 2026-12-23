@@ -1,3 +1,4 @@
+import { Cargando } from '@/components/ui/Cargando'
 /* ============================================================
    La Cantera · Libro Fiscal · Asignar Retención a Orden de Compra
    MINERIA INTERNACIONAL TS, C.A. (RIF: J-50209170-0)
@@ -206,7 +207,7 @@ export function AsignarOrdenModal({
         {/* Lista de Órdenes Candidatas */}
         <div style={{ maxHeight: '280px', overflowY: 'auto', border: '1px solid var(--border)', borderRadius: '6px' }}>
           {cargando ? (
-            <p className="muted" style={{ padding: '1.5rem', textAlign: 'center' }}>Cargando órdenes disponibles…</p>
+            <Cargando compacto texto="Cargando órdenes disponibles…" />
           ) : ordenesFiltradas.length === 0 ? (
             <p className="muted" style={{ padding: '1.5rem', textAlign: 'center' }}>
               No se encontraron órdenes de compra {busqueda ? 'con ese código' : 'para este proveedor'}.

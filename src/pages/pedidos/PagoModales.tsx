@@ -1,3 +1,4 @@
+import { Cargando } from '@/components/ui/Cargando'
 import { useState } from 'react'
 import { Modal } from '@/components/ui/Modal'
 import { Button } from '@/components/ui/Button'
@@ -591,7 +592,7 @@ export function CreditoModal({
             {isPending ? (
               <tr>
                 <td colSpan={7} className="text-ink/50 px-3 py-3">
-                  Cargando…
+                  <Cargando compacto />
                 </td>
               </tr>
             ) : !abonos.length ? (

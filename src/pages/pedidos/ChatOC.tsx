@@ -1,3 +1,4 @@
+import { Cargando } from '@/components/ui/Cargando'
 import { useEffect, useRef, useState, type FormEvent } from 'react'
 import { useQueryClient } from '@tanstack/react-query'
 import { Button } from '@/components/ui/Button'
@@ -59,7 +60,7 @@ export function ChatOC({ orden, yo }: { orden: Orden; yo: string }) {
       </p>
       <div ref={caja} className="bg-surface/60 mt-2 max-h-[260px] space-y-2 overflow-y-auto rounded-[8px] p-2">
         {mensajes.isPending ? (
-          <p className="text-ink/50 text-sm">Cargando…</p>
+          <Cargando compacto texto="Cargando…" />
         ) : lista.length === 0 ? (
           <p className="text-ink/50 text-sm">Sin mensajes. Iniciá la conversación.</p>
         ) : (

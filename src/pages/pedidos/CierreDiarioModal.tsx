@@ -1,3 +1,4 @@
+import { Cargando } from '@/components/ui/Cargando'
 import { useMemo, useState } from 'react'
 import { Modal } from '@/components/ui/Modal'
 import { Button } from '@/components/ui/Button'
@@ -292,7 +293,7 @@ export function CierreDiarioModal({ onClose }: { onClose: () => void }) {
             💵 Detalle de órdenes pendientes por pagar{!cargando && r ? ` (${r.por_pagar_detalle.length})` : ''}
           </div>
           {cargando ? (
-            <p className="text-ink/55 text-sm">Cargando órdenes por pagar…</p>
+            <Cargando compacto texto="Cargando órdenes por pagar…" />
           ) : !r?.por_pagar_detalle.length ? (
             <p className="text-ink/55 text-sm italic">No quedaron órdenes pendientes por pagar en este período.</p>
           ) : (
@@ -344,7 +345,7 @@ export function CierreDiarioModal({ onClose }: { onClose: () => void }) {
             </div>
           </div>
           {cargando ? (
-            <p className="text-ink/55 text-sm">Cargando pagos…</p>
+            <Cargando compacto texto="Cargando pagos…" />
           ) : !r?.pagos.length ? (
             <p className="text-ink/55 text-sm italic">No se registraron pagos en este período.</p>
           ) : (
@@ -420,7 +421,7 @@ export function CierreDiarioModal({ onClose }: { onClose: () => void }) {
             </div>
           </div>
           {cargando ? (
-            <p className="text-ink/55 text-sm">Cargando analistas…</p>
+            <Cargando compacto texto="Cargando analistas…" />
           ) : !r?.analistas.length ? (
             <p className="text-ink/55 text-sm italic">Sin actividad de analistas registrada en este período.</p>
           ) : (

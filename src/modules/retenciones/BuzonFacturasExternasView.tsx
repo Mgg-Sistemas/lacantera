@@ -1,3 +1,4 @@
+import { Cargando } from '@/components/ui/Cargando'
 /* ============================================================
    Golden Touch · Retenciones · Buzón de Facturas Externas y Multi-Empresa
    Apartado para revisar las facturas que se cargan desde el teléfono
@@ -470,7 +471,7 @@ export function BuzonFacturasExternasView({ onRegistrar }: { onRegistrar?: (fac:
 
           {/* Tabla de Facturas */}
           {loading ? (
-            <div className="p-8 muted text-center">Cargando buzón...</div>
+            <Cargando compacto texto="Cargando buzón..." />
           ) : facturasFiltradas.length === 0 ? (
             <div style={{ textAlign: 'center', padding: '3rem 1rem', background: 'var(--surface-1)', borderRadius: 'var(--r-lg)', border: '1px dashed var(--border)' }}>
               <div style={{ fontSize: '2.5rem', marginBottom: '0.5rem' }}>📭</div>

@@ -1,3 +1,4 @@
+import { Cargando } from '@/components/ui/Cargando'
 import { useState } from 'react'
 import { useQuery } from '@tanstack/react-query'
 import { Button } from '@/components/ui/Button'
@@ -240,7 +241,7 @@ export function ReporteDinamicoPersonal({ personal, total, cargas, empresa, pued
         </Card>
         {error && <ErrorDeCarga error={error} />}
         {extra.error && <ErrorDeCarga error={extra.error} />}
-        {extra.isFetching ? <p>Cargando datos…</p> : columnas.length > 0 && (
+        {extra.isFetching ? <Cargando compacto texto="Cargando datos…" /> : columnas.length > 0 && (
           <Card className="overflow-x-auto">
             <h3 className="mb-2 font-semibold">Vista previa</h3>
             {filas.length ? <table className="w-full text-sm">

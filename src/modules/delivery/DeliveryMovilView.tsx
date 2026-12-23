@@ -1,3 +1,4 @@
+import { Cargando } from '@/components/ui/Cargando'
 /* ============================================================
    La Cantera · Delivery Móvil · Cabina operativa de conducción
    Mapa fullscreen con OpenStreetMap / Satelital, modo conducción
@@ -1133,7 +1134,7 @@ export function DeliveryMovilView({ canal = 'delivery' }: { canal?: CanalDeliver
                 {/* PESTAÑA 2: DISPONIBLES */}
                 {tab === 'por_tomar' && (
                   <>
-                    {loading && <p style={{ textAlign: 'center', color: '#94a3b8' }}>Cargando pedidos…</p>}
+                    {loading && <Cargando compacto texto="Cargando pedidos…" />}
 
                     {!loading && pedidosDisponibles.length === 0 && (
                       <div className="dlv-radar-empty">
@@ -1351,7 +1352,7 @@ export function DeliveryMovilView({ canal = 'delivery' }: { canal?: CanalDeliver
                     </div>
 
                     {cargandoHist ? (
-                      <p style={{ textAlign: 'center', color: '#94a3b8' }}>Cargando historial…</p>
+                      <Cargando compacto texto="Cargando historial…" />
                     ) : histFiltrado.length === 0 ? (
                       <div className="dlv-radar-empty">
                         <div className="dlv-radar-icon">📦</div>

@@ -1,3 +1,4 @@
+import { Cargando } from '@/components/ui/Cargando'
 import { useMemo, useState } from 'react'
 import { Button } from '@/components/ui/Button'
 import { Input } from '@/components/ui/Input'
@@ -181,7 +182,7 @@ export function HistoricoSalidas({
         }}
       />
 
-      {!mal && datos.isPending ? <p className="text-ink/50 text-sm">Cargando salidas…</p> : null}
+      {!mal && datos.isPending ? <Cargando compacto texto="Cargando salidas…" /> : null}
       {datos.error ? <p className="text-danger text-sm">{mensajeDe(datos.error, 'No se pudo leer')}</p> : null}
       {!mal && datos.isSuccess ? (
         <h2 className="text-ink/80 font-semibold">
@@ -373,7 +374,7 @@ export function HistoricoTraslados({
         }}
       />
 
-      {!mal && datos.isPending ? <p className="text-ink/50 text-sm">Cargando traslados…</p> : null}
+      {!mal && datos.isPending ? <Cargando compacto texto="Cargando traslados…" /> : null}
       {datos.error ? <p className="text-danger text-sm">{mensajeDe(datos.error, 'No se pudo leer')}</p> : null}
       {!mal && datos.isSuccess ? (
         <h2 className="text-ink/80 font-semibold">

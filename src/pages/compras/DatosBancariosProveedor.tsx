@@ -1,3 +1,4 @@
+import { Cargando } from '@/components/ui/Cargando'
 import { useState } from 'react'
 import { Button } from '@/components/ui/Button'
 import { Card } from '@/components/ui/Card'
@@ -41,7 +42,7 @@ export function DatosBancariosProveedor({ proveedorId }: { proveedorId: number }
   return (
     <Card>
       <h2 className="mb-3 font-semibold">Datos bancarios</h2>
-      {cuentas.isPending && <p>Cargando datos de pago…</p>}
+      {cuentas.isPending && <Cargando compacto texto="Cargando datos de pago…" />}
       {cuentas.isError && <p role="alert">No se pudieron cargar los datos de pago.</p>}
       {cuentas.data?.length === 0 && <p>Este proveedor aún no tiene datos de pago registrados.</p>}
       <ul className="space-y-1">

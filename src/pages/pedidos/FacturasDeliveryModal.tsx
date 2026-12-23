@@ -1,3 +1,4 @@
+import { Cargando } from '@/components/ui/Cargando'
 import { useEffect, useState } from 'react'
 import { Modal } from '@/components/ui/Modal'
 import { Button } from '@/components/ui/Button'
@@ -56,7 +57,7 @@ export function FacturasDeliveryModal({
       }
     >
       {isPending ? (
-        <p className="text-ink/55 text-sm">Cargando fotos…</p>
+        <Cargando compacto texto="Cargando fotos…" />
       ) : !tomas?.length ? (
         <p className="text-ink/55 text-sm">Delivery no ha cargado fotos de factura para esta orden.</p>
       ) : (
@@ -84,9 +85,7 @@ export function FacturasDeliveryModal({
                       <div className="text-ink/60 truncate px-2 py-1 text-[11px]">{f.filename}</div>
                     </button>
                   ) : (
-                    <div key={f.path} className="border-hairline text-ink/45 grid h-36 place-items-center rounded-[8px] border border-dashed text-xs">
-                      Cargando…
-                    </div>
+                    <Cargando compacto texto="Cargando…" />
                   )
                 })}
               </div>

@@ -1,3 +1,4 @@
+import { Cargando } from '@/components/ui/Cargando'
 /* ============================================================
    La Cantera · Retenciones · Estatus General Consolidado de Empresas
    MINERIA INTERNACIONAL TS, C.A. (RIF: J-50209170-0)
@@ -831,9 +832,7 @@ export function ReporteEstatusGeneralEmpresas({
       {/* ── Tabla Dinámica Consolidada ── */}
       <div className="card" style={{ padding: 0, overflow: 'hidden' }}>
         {cargando ? (
-          <div style={{ padding: '2rem', textAlign: 'center' }} className="muted">
-            Cargando estatus de empresas y retenciones…
-          </div>
+          <Cargando compacto texto="Cargando estatus de empresas y retenciones…" />
         ) : error ? (
           <div style={{ padding: '1.5rem', color: 'var(--danger)' }}>{error}</div>
         ) : filasFiltradas.length === 0 ? (

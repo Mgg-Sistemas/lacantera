@@ -1,3 +1,4 @@
+import { Cargando } from '@/components/ui/Cargando'
 /* ============================================================
    La Cantera · RRHH · Datos bancarios del trabajador (03/11/2026)
 
@@ -84,7 +85,7 @@ export function DatosBancariosPersona({ personalId, canWrite }: { personalId: nu
     return <small className="text-ink/60">Guarda primero la ficha; después se cargan aquí el pago móvil, la transferencia, Binance o TRC20.</small>;
   }
 
-  if (carga === 'pendiente') return <p>Cargando datos bancarios…</p>;
+  if (carga === 'pendiente') return <Cargando compacto texto="Cargando datos bancarios…" />;
   if (carga === 'error') return <Button variant="outline" onClick={() => void recargar()}>Error al cargar cuentas · Reintentar</Button>;
 
   const set = (cambio: Partial<CuentaPago>) => setForm((f) => (f ? { ...f, ...cambio } : f));

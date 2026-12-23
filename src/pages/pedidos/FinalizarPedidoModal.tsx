@@ -1,3 +1,4 @@
+import { Cargando } from '@/components/ui/Cargando'
 import { useState } from 'react'
 import { Modal } from '@/components/ui/Modal'
 import { Button } from '@/components/ui/Button'
@@ -357,7 +358,7 @@ export function RecepcionesDeOrdenModal({
       }
     >
       {q.isPending ? (
-        <p className="text-ink/50 text-sm">Cargando…</p>
+        <Cargando compacto texto="Cargando…" />
       ) : q.error ? (
         <p className="text-danger text-sm">{mensajeDe(q.error, 'No se pudieron leer las recepciones')}</p>
       ) : lista.length === 0 ? (

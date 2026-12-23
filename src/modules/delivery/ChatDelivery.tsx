@@ -1,3 +1,4 @@
+import { Cargando } from '@/components/ui/Cargando'
 /* ============================================================
    La Cantera · Delivery · Chat interno compartido con Compras
    La conversación de una orden vive en `compras_mensajes`: lo que escribe
@@ -122,7 +123,7 @@ export function ChatDeliveryPanel({ ordenId, ordenLabel }: { ordenId: number; or
     <div className="orden-chat">
       <div ref={cajaRef} className="orden-chat-mensajes">
         {cargando ? (
-          <p className="muted" style={{ padding: '1rem' }}>Cargando mensajes…</p>
+          <Cargando compacto texto="Cargando mensajes…" />
         ) : !mensajes.length ? (
           <p className="muted" style={{ padding: '1rem' }}>Sin mensajes todavía. Escribe para coordinar con Compras.</p>
         ) : (

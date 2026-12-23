@@ -1,3 +1,4 @@
+import { Cargando } from '@/components/ui/Cargando'
 /* ============================================================
    La Cantera · Compras · Diálogo del Reporte de Compras (Moldeable)
    Clonado y adaptado desde MGG (ExportarComprasModal.tsx)
@@ -950,7 +951,7 @@ export function ReporteComprasModal({ onClose, ordenes, onCierreDiario }: Props)
               />
 
               {cargando ? (
-                <div className="text-ink/55 py-2 text-xs">Cargando órdenes…</div>
+                <Cargando compacto texto="Cargando órdenes…" />
               ) : ordenesFiltradasBuscador.length === 0 ? (
                 <div className="text-ink/55 py-2 text-xs">No hay órdenes que coincidan con el rango o búsqueda.</div>
               ) : (
@@ -1208,7 +1209,7 @@ export function ReporteComprasModal({ onClose, ordenes, onCierreDiario }: Props)
                 </span>
               </div>
               {cargando ? (
-                <div className="text-ink/55 py-5 text-center text-xs">Cargando compras…</div>
+                <Cargando compacto texto="Cargando compras…" />
               ) : filas.length === 0 ? (
                 <div className="text-ink/55 py-5 text-center text-xs">
                   No hay compras para el período o los filtros seleccionados.
