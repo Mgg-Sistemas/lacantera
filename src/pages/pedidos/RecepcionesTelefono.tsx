@@ -1,3 +1,4 @@
+import { Cargando } from '@/components/ui/Cargando'
 import { useMemo, useState } from 'react'
 import { Button } from '@/components/ui/Button'
 import { Vacio } from '@/components/ui/Estado'
@@ -118,7 +119,7 @@ export function RecepcionesTelefono({
       ) : error ? (
         <p className="text-danger text-sm">{mensajeDe(error, 'No se pudieron leer las recepciones')}</p>
       ) : cargando ? (
-        <p className="text-ink/50 text-sm">Cargando…</p>
+        <Cargando />
       ) : filas.length === 0 ? (
         <Vacio icono={<span className="text-3xl">📦</span>} titulo="No hay órdenes por recibir" />
       ) : (

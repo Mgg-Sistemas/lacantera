@@ -1,3 +1,4 @@
+import { Cargando } from '@/components/ui/Cargando'
 import { Fragment, useEffect, useMemo, useRef, useState } from 'react'
 import { Link, useSearchParams } from 'react-router'
 import { PageHeader } from '@/components/PageHeader'
@@ -215,7 +216,7 @@ export function SolicitudesAlmacenPage({
           onAbierta={() => setRecepcionAbrir(null)}
         />
       ) : cargando ? (
-        <p className="text-ink/50 text-sm">Cargando…</p>
+        <Cargando />
       ) : pestana === 'pendientes' ? (
         pendientes.length === 0 ? (
           <Card>

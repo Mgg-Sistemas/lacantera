@@ -1,3 +1,4 @@
+import { Cargando } from '@/components/ui/Cargando'
 import { useState } from 'react'
 import { Link } from 'react-router'
 import { Button } from '@/components/ui/Button'
@@ -86,7 +87,7 @@ export function PorRetornar({
         />
       ) : null}
 
-      {lista.isPending ? <p className="text-ink/50 text-sm">Cargando…</p> : null}
+      {lista.isPending ? <Cargando /> : null}
       {lista.error ? <p className="text-danger text-sm">{mensajeDe(lista.error, 'No se pudo leer')}</p> : null}
       {lista.isSuccess && filas.length === 0 ? (
         <p className="text-ink/55 text-sm">No hay nada pendiente por retornar en este almacén.</p>

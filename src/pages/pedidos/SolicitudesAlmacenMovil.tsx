@@ -1,3 +1,4 @@
+import { Cargando } from '@/components/ui/Cargando'
 import { useEffect, useMemo, useState } from 'react'
 import { Link, useSearchParams } from 'react-router'
 import { AvisosFlotantes } from '@/components/AvisosFlotantes'
@@ -231,7 +232,7 @@ export function SolicitudesAlmacenMovil() {
           />
 
           {enRevision.isPending || revisadasQ.isPending ? (
-            <p className="text-ink/50 text-sm">Cargando…</p>
+            <Cargando />
           ) : lista.length === 0 ? (
             busca.trim() ? (
               <p className="text-ink/50 text-sm">Nada coincide con la búsqueda.</p>

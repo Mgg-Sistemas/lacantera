@@ -1,3 +1,4 @@
+import { Cargando } from '@/components/ui/Cargando'
 import { useMemo, useState } from 'react'
 import { Button } from '@/components/ui/Button'
 import { Card } from '@/components/ui/Card'
@@ -111,7 +112,7 @@ export function RecepcionesPorRecibir({
             <strong>Error:</strong> {mensajeDe(error, 'No se pudieron leer las recepciones')}
           </Card>
         ) : cargando ? (
-          <p className="text-ink/50 text-sm">Cargando…</p>
+          <Cargando />
         ) : filas.length === 0 ? (
           <Card>
             <Vacio
@@ -259,7 +260,7 @@ export function HistoricoRecepciones({
         </div>
       </div>
       {q.isPending ? (
-        <p className="text-ink/50 text-sm">Cargando…</p>
+        <Cargando />
       ) : q.error ? (
         <p className="text-danger text-sm">{mensajeDe(q.error, 'No se pudo leer el histórico')}</p>
       ) : lista.length === 0 ? (

@@ -1,0 +1,7 @@
+{
+  "origen": "Golden-Touch-1127-CA",
+  "commit": "45ee645c14cf855884200cbdadb9b7fb1676ec2a",
+  "archivo": "src/modules/pedidos/compras-listas.css",
+  "activo": "@keyframes comprasShimmer",
+  "sha256": "73640cab94b7aa5bd8e2be9b6091b2d24dd53a31f60d5bcdacdb0f0ccb522b16"
+}

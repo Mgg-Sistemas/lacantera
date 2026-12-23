@@ -1,3 +1,4 @@
+import { Cargando } from '@/components/ui/Cargando'
 import { useMemo, useState } from 'react'
 import { Button } from '@/components/ui/Button'
 import { Card } from '@/components/ui/Card'
@@ -209,7 +210,7 @@ export function OcPorLoteView({
           Órdenes de compra pendientes
         </div>
         {cargando ? (
-          <p className="text-ink/50 px-4 py-6 text-sm">Cargando…</p>
+          <Cargando />
         ) : !lista.length ? (
           <Vacio icono={<span className="text-3xl">🧾</span>} titulo="Sin compras pendientes por confirmar" />
         ) : (

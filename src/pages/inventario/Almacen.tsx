@@ -484,7 +484,7 @@ export function Almacen() {
       ) : null}
 
       {almacenesQ.isPending || (almacen && existenciasQ.isPending) ? (
-        <p className="text-ink/50 mt-3 text-sm">Cargando…</p>
+        <Cargando />
       ) : null}
 
       {soloVe ? (

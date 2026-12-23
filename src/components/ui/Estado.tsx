@@ -1,4 +1,4 @@
-import { AlertTriangle, Loader2 } from 'lucide-react'
+import { AlertTriangle } from 'lucide-react'
 import type { ReactNode } from 'react'
 import { cn } from '@/lib/cn'
 import { enCastellano } from '@/lib/castellano'
@@ -9,14 +9,7 @@ import { enCastellano } from '@/lib/castellano'
  * resuelven por separado en cada pantalla, siempre falta alguno.
  */
 
-export function Cargando({ texto = 'Cargando…' }: { texto?: string }) {
-  return (
-    <div className="text-ink/45 flex items-center justify-center gap-2 py-12 text-sm">
-      <Loader2 className="size-4 animate-spin" />
-      {texto}
-    </div>
-  )
-}
+export { Cargando } from './Cargando'
 
 export function ErrorDeCarga({ error, className }: { error: unknown; className?: string }) {
   /*

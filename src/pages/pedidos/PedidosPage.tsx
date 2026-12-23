@@ -619,7 +619,7 @@ function Pagina({ permisos, pedidos }: { permisos: PermisosPedidos; pedidos: Ret
           </div>
 
           {pedidos.isPending ? (
-            <Vacio icono={<span className="text-3xl">◔</span>} titulo="Cargando órdenes..." />
+            <Cargando texto="Cargando órdenes…" vista={viewMode === 'kanban' ? 'kanban' : 'tabla'} />
           ) : viewMode === 'kanban' ? (
               <KanbanBoard
               ordenes={filteredOrdenes}
