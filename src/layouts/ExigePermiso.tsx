@@ -1,12 +1,14 @@
 import { Link, Outlet, useLocation } from 'react-router'
 import { Lock } from 'lucide-react'
 import {
+  esRutaInversion,
   esRutaPropia,
   esRutaSoloAdmin,
   esRutaFueraDelMvp,
   moduloDeRuta,
   rutaPermitidaSoloTelefono,
 } from '@/config/navigation'
+import { puedeVerInversion } from '@/lib/inversionBalance'
 import { Card } from '@/components/ui/Card'
 import { Cargando } from '@/components/ui/Estado'
 import { EnConstruccion } from '@/components/EnConstruccion'
@@ -30,7 +32,7 @@ export function ExigePermiso() {
   const { pathname } = useLocation()
   const { nombre: sesionNombre, usuario: sesionUsuario } = useSesion()
   const { puede, resuelto, isPending } = useMisPermisos()
-  const { puede: tieneRol, isPending: rolesPendientes } = useMisRoles()
+  const { puede: tieneRol, roles: misRoles, isPending: rolesPendientes } = useMisRoles()
   const { puede: puedeAccion, isPending: accionesPendientes } = useMisAcciones()
   const { soloTelefono, isPending: telefonoPendiente } = useSoloTelefono()
   const { data: modulos } = useModulos()
@@ -141,6 +143,38 @@ export function ExigePermiso() {
     sesionUsuario === 'admin' ||
     sesionUsuario === 'admin_' ||
     (typeof sesionNombre === 'string' && sesionNombre.toLowerCase().includes('administrador'))
+
+  if (esRutaInversion(pathname)) {
+    if (rolesPendientes) return <Cargando />
+    if (
+      puedeVerInversion({
+        esAdmin,
+        roles: misRoles,
+        puedeTesoreria: puede('TESORERIA'),
+      })
+    ) {
+      return <Outlet />
+    }
+    return (
+      <Card className="mx-auto mt-10 max-w-lg text-center">
+        <div className="bg-ink/6 text-ink/45 mx-auto flex size-12 items-center justify-center rounded-full">
+          <Lock className="size-6" />
+        </div>
+        <h2 className="text-ink/90 mt-4 text-lg font-semibold">
+          Inversión y balance es restringido
+        </h2>
+        <p className="text-ink/55 mt-2 text-sm">
+          Solo para administración, tesorería y gerencia.
+        </p>
+        <Link
+          to="/app"
+          className="text-royal-600 hover:text-royal-700 dark:text-royal-300 mt-5 inline-block text-sm font-medium"
+        >
+          Volver al panel
+        </Link>
+      </Card>
+    )
+  }
 
   if (esAdmin) return <Outlet />
   if (rolesPendientes) return <Cargando />

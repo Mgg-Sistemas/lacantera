@@ -7182,6 +7182,12 @@ Si no debe nadie: **Sin saldos por cobrar**, con el texto **Todas las facturas e
 
 **Desde aquí no se cobra.** No hay filtros, ni acciones, ni descarga.
 
+### 21.4.1 Inversión y balance *(29/12/2026)*
+
+**Facturación › Inversión** *(solo para administración, tesorería y gerencia)*
+
+Consolida en un solo sitio **cuánto hay en caja hoy**, **cuánto se gastó en el período** (compras pagadas, nómina cerrada y gastos operativos transcritos, separados para no repetir), **cuánto dinero se ha invertido** (aportes detectados/marcados en Tesorería y transferencias externas entre empresas del dueño) y **cuánto quedó** (resultado operativo, posición neta y cruce frente a lo invertido). En **Desglose para cruzar** marca automáticamente posibles duplicados entre facturas de Gastos y órdenes de Compra para poder excluirlos con un clic, y permite descargar **CSV (Excel)** y **Reporte PDF** con opciones de qué secciones mostrar.
+
 ### 21.5 El libro de ventas
 
 El libro de ventas está en **Tesorería › Libro Mayor**, pestaña **Ventas**, y se cuenta en el 12.12. Dos cosas de él conciernen a quien factura:

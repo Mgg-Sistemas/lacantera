@@ -48,6 +48,8 @@ export interface NavChild {
    * sistema. Eso no es un permiso más, es una llave aparte.
    */
   soloAdmin?: boolean
+  /** Solo para ADMIN, TESORERIA y GERENCIA (reporte de Inversión y Balance). */
+  soloInversion?: boolean
 }
 
 /** Rutas cerradas a quien no sea ADMIN, pase lo que pase con los módulos. */
@@ -55,6 +57,13 @@ export const RUTAS_SOLO_ADMIN = ['/app/config/auditoria']
 
 export function esRutaSoloAdmin(ruta: string): boolean {
   return RUTAS_SOLO_ADMIN.some((prefijo) => ruta.startsWith(prefijo))
+}
+
+/** Rutas de inversión y balance financiero (solo ADMIN, TESORERIA y GERENCIA). */
+export const RUTAS_INVERSION = ['/app/facturacion/inversion']
+
+export function esRutaInversion(ruta: string): boolean {
+  return RUTAS_INVERSION.some((prefijo) => ruta.startsWith(prefijo))
 }
 
 export interface NavItem {
@@ -345,6 +354,8 @@ export const CLAVES_DE_BUSQUEDA: Record<string, string> = {
   '/app/facturacion/notas-credito': 'nota de credito ncr devolucion descuento correccion',
   '/app/facturacion/notas-debito': 'nota de debito ndb recargo diferencia de precio cambio ajuste seniat providencia',
   '/app/facturacion/por-cobrar': 'deuda deben clientes cartera vencida saldo cobranza',
+  '/app/facturacion/inversion':
+    'inversion balance cuanto hay cuanto quedo cuanto se gasto aportes capital empresas nomina cruce',
   '/app/tesoreria/libro-mayor/ventas': 'iva impuesto seniat fiscal debito libro mayor ventas',
   '/app/facturacion/notas-entrega': 'nota de despacho guia de despacho orden de entrega nota de entrega ne remision despachar material',
   '/app/ventas/clientes': 'rif comprador',
@@ -952,6 +963,7 @@ export const navigation: NavSection[] = [
           // Providencia SNAT/2026/00093 (23/11/2026): ajustes en más sobre una factura.
           { label: 'Notas de débito', to: '/app/facturacion/notas-debito' },
           { label: 'Cuentas por cobrar', to: '/app/facturacion/por-cobrar' },
+          { label: 'Inversión', to: '/app/facturacion/inversion', soloInversion: true },
         ],
       },
       {

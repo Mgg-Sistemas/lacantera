@@ -316,6 +316,9 @@ const RetencionesMovil = pagina(() =>
 const PorCobrar = pagina(() =>
   import('@/pages/facturacion/PorCobrar').then((m) => ({ default: m.PorCobrar })),
 )
+const Inversion = pagina(() =>
+  import('@/pages/facturacion/Inversion').then((m) => ({ default: m.Inversion })),
+)
 const TableroExplotacion = pagina(() =>
   import('@/pages/explotacion/Tablero').then((m) => ({ default: m.TableroExplotacion })),
 )
@@ -505,6 +508,7 @@ const paginas: Record<string, ReactNode> = {
   '/app/facturacion/notas-credito': <NotasCredito />,
   '/app/facturacion/notas-debito': <NotasDebito />,
   '/app/facturacion/por-cobrar': <PorCobrar />,
+  '/app/facturacion/inversion': <Inversion />,
   '/app/retenciones': <ModalesEnVentana><Retenciones /></ModalesEnVentana>,
   '/app/retenciones/telefono': <ModalesEnVentana><RetencionesMovil /></ModalesEnVentana>,
   '/app/compras/retenciones': <Navigate to="/app/retenciones" replace />,

@@ -11,6 +11,7 @@ import { useAlmacenes } from '@/lib/api/inventario'
 import { esAjeno } from '@/lib/deQuien'
 import { almacenesDeInventario, enlaceInventarioActivo, rutaDeAlmacen } from '@/pages/inventario/depositos'
 import { useMisRoles } from '@/lib/api/catalogo'
+import { puedeVerInversion } from '@/lib/inversionBalance'
 
 interface SidebarProps {
   collapsed: boolean
@@ -32,6 +33,7 @@ function menuVisible(
   puede: (m: string) => boolean,
   resuelto: boolean,
   esAdmin: boolean,
+  veInversion: boolean,
 ): NavSection[] {
   if (!resuelto) return navigation
 
@@ -49,7 +51,7 @@ function menuVisible(
               // `soloAdmin` va por encima del permiso de módulo: la auditoría no
               // se reparte por módulos, se tiene o no se tiene.
               (hijo.soloAdmin ? esAdmin : true) &&
-              (esAdmin || puede(moduloDeRuta(hijo.to))),
+              (hijo.soloInversion ? veInversion : esAdmin || puede(moduloDeRuta(hijo.to))),
           ),
         }))
         .filter((item) => {
@@ -99,7 +101,7 @@ export function Sidebar({ collapsed, mobileOpen, onCloseMobile, onNavegarA }: Si
   const { pathname } = useLocation()
   const { nombre, usuario, iniciales } = useSesion()
   const { puede, resuelto: permisosResueltos } = useMisPermisos()
-  const { puede: tieneRol } = useMisRoles()
+  const { puede: tieneRol, roles: misRoles } = useMisRoles()
   /*
     ASISTENCIA TAMBIÉN SE ENSEÑA CON LA CASILLA DE ESCANEAR.
     `ASISTENCIA.ESCANEAR` deja marcar y leer sin el nivel de módulo completo
@@ -121,10 +123,20 @@ export function Sidebar({ collapsed, mobileOpen, onCloseMobile, onNavegarA }: Si
   const { soloTelefono, resuelto: telefonoResuelto } = useSoloTelefono()
   const inventarioVisible = (permisosResueltos || esAdmin) && puedeVerModulo('INVENTARIO') && !soloTelefono
   const { data: almacenes } = useAlmacenes(true, false, inventarioVisible)
+  const veInversion = puedeVerInversion({
+    esAdmin,
+    roles: misRoles,
+    puedeTesoreria: puede('TESORERIA'),
+  })
   const secciones =
     telefonoResuelto && soloTelefono
       ? seccionesSoloTelefono(puedeAccion)
-      : menuVisible(puedeVerModulo, (permisosResueltos || esAdmin) && (accionesResueltas || esAdmin), esAdmin)
+      : menuVisible(
+          puedeVerModulo,
+          (permisosResueltos || esAdmin) && (accionesResueltas || esAdmin),
+          esAdmin,
+          veInversion,
+        )
           .map((seccion) => ({
             ...seccion,
             items: seccion.items.map((item) => {
