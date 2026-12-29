@@ -7,7 +7,7 @@ import { ErrorDeCarga } from '@/components/ui/Estado'
 import { Input } from '@/components/ui/Input'
 import { Modal } from '@/components/ui/Modal'
 import { SelectBuscable } from '@/components/ui/SelectBuscable'
-import { useEmpresa } from '@/lib/api/empresa'
+import { empresaDelPapel, useEmpresa } from '@/lib/api/empresa'
 import { esContainer, type Almacen, type Existencia } from '@/lib/api/inventario'
 import { detalleDeDueno, esAjeno } from '@/lib/deQuien'
 import type { ArchivoArmado } from '@/lib/ficha/armado'
@@ -83,15 +83,30 @@ export function ModalReporteAlmacen({
   const valor = renglones.reduce((s, r) => s + (r.valor ?? 0), 0)
   const unidadesTotal = renglones.reduce((s, r) => s + r.stock, 0)
 
+  const filtroAplicado =
+    [
+      texto.trim() ? `Búsqueda: «${texto.trim()}»` : null,
+      categoria ? `Categoría: ${etiquetaDeCategoria(categoria)}` : null,
+      incluirCero ? 'Incluye productos en stock 0' : null,
+    ]
+      .filter(Boolean)
+      .join(' · ') || null
+
   const verPdf = async () => {
     setArmando(true)
     setError(null)
     try {
+      const esIndep = esAjeno(almacen.propietario) || esContainer(almacen.tipo)
+      const custodia = esAjeno(almacen.propietario) ? detalleDeDueno(almacen.propietario) : 'La Cantera'
       setPdf(
         await armarReporteAlmacen({
           almacen: almacen.nombre,
+          codigoAlmacen: almacen.codigo,
+          propietario: custodia,
+          esIndependiente: esIndep,
+          filtro: filtroAplicado,
           renglones,
-          empresa: { razonSocial: empresa?.razon_social ?? '', rif: empresa?.rif ?? '' },
+          empresa: empresaDelPapel(empresa),
           emitidoPor: yo ?? '',
           momento: new Date(),
         }),

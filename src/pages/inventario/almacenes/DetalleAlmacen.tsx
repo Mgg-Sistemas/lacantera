@@ -17,10 +17,10 @@ import { useArticulos, useMisRoles } from '@/lib/api/catalogo'
 import type { Articulo } from '@/lib/api/catalogo'
 import { esContainer, usePropietarios } from '@/lib/api/inventario'
 import type { Almacen, Existencia } from '@/lib/api/inventario'
-import { useEmpresa } from '@/lib/api/empresa'
+import { empresaDelPapel, useEmpresa } from '@/lib/api/empresa'
 import { useMisAcciones, useMisPermisos } from '@/lib/api/usuarios'
 import { hoyEnCaracas } from '@/lib/api/tasas'
-import { esAjeno, LA_CASA } from '@/lib/deQuien'
+import { detalleDeDueno, esAjeno, LA_CASA } from '@/lib/deQuien'
 import type { ArchivoArmado } from '@/lib/ficha/armado'
 import { armarReporteAlmacen, hojaReporteAlmacen } from '@/lib/ficha/reporteAlmacen'
 import { dolares } from '@/lib/formato'
@@ -215,11 +215,17 @@ export function DetalleAlmacen({
     setArmando(true)
     setErrorPdf(null)
     try {
+      const esIndep = esAjeno(almacen.propietario) || esContainer(almacen.tipo)
+      const custodia = esAjeno(almacen.propietario) ? detalleDeDueno(almacen.propietario) : 'La Cantera'
       setPdf(
         await armarReporteAlmacen({
           almacen: almacen.nombre,
+          codigoAlmacen: almacen.codigo,
+          propietario: custodia,
+          esIndependiente: esIndep,
+          filtro: filtroDelActa,
           renglones,
-          empresa: { razonSocial: empresa?.razon_social ?? '', rif: empresa?.rif ?? '' },
+          empresa: empresaDelPapel(empresa),
           emitidoPor: yo ?? '',
           momento: new Date(),
         }),

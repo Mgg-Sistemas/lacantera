@@ -11,7 +11,7 @@ import { consumoPorProducto, useMovimientosDeAlmacen } from '@/lib/api/almacenes
 import type { ConsumoDeProducto } from '@/lib/api/almacenesValor'
 import { TIPOS_MOVIMIENTO } from '@/lib/api/inventario'
 import type { Almacen, Existencia } from '@/lib/api/inventario'
-import { useEmpresa } from '@/lib/api/empresa'
+import { empresaDelPapel, useEmpresa } from '@/lib/api/empresa'
 import { hoyEnCaracas } from '@/lib/api/tasas'
 import type { ArchivoArmado } from '@/lib/ficha/armado'
 import { armarConsumoAlmacen, hojaConsumoAlmacen } from '@/lib/ficha/reporteAlmacen'
@@ -133,7 +133,7 @@ export function ModalConsumoAlmacen({
           periodo: periodoLabel,
           renglones,
           conValor: veValor,
-          empresa: { razonSocial: empresa?.razon_social ?? '', rif: empresa?.rif ?? '' },
+          empresa: empresaDelPapel(empresa),
           emitidoPor: yo ?? '',
           momento: new Date(),
         }),

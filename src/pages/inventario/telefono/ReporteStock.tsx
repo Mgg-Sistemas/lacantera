@@ -5,7 +5,8 @@ import { Button } from '@/components/ui/Button'
 import { mensajeDe, toast } from '@/lib/avisosFlotantes'
 import { useReporteDeStock } from '@/lib/api/almacenTelefono'
 import { empresaDelPapel, useEmpresa } from '@/lib/api/empresa'
-import type { Almacen as Sitio, Existencia } from '@/lib/api/inventario'
+import { esContainer, type Almacen as Sitio, type Existencia } from '@/lib/api/inventario'
+import { detalleDeDueno, esAjeno } from '@/lib/deQuien'
 import type { ArchivoArmado } from '@/lib/ficha/armado'
 import { mensajeStock } from '@/lib/ficha/inventarioWhatsapp'
 import { armarReporteAlmacen, hojaReporteAlmacen } from '@/lib/ficha/reporteAlmacen'
@@ -72,6 +73,9 @@ export function ReporteStock({
       setPdf(
         await armarReporteAlmacen({
           almacen: almacen.nombre,
+          codigoAlmacen: almacen.codigo,
+          propietario: esAjeno(almacen.propietario) ? detalleDeDueno(almacen.propietario) : 'La Cantera',
+          esIndependiente: esAjeno(almacen.propietario) || esContainer(almacen.tipo),
           renglones,
           empresa: empresaDelPapel(empresaObj),
           emitidoPor: quien,

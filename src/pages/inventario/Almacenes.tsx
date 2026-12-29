@@ -36,7 +36,7 @@ import {
   usePropietarios,
 } from '@/lib/api/inventario'
 import type { Almacen, Existencia } from '@/lib/api/inventario'
-import { esAjeno } from '@/lib/deQuien'
+import { detalleDeDueno, esAjeno } from '@/lib/deQuien'
 import {
   FUERA_DE_VALORES,
   VALOR_VACIO,
@@ -47,7 +47,7 @@ import {
   valoresPorAlmacen,
 } from '@/lib/api/almacenesValor'
 import { useCategoriasDeInventario } from '@/lib/api/catalogo'
-import { useEmpresa } from '@/lib/api/empresa'
+import { empresaDelPapel, useEmpresa } from '@/lib/api/empresa'
 import { useEmpleados } from '@/lib/api/nomina'
 import { useMisAcciones, useMisPermisos } from '@/lib/api/usuarios'
 import type { ArchivoArmado } from '@/lib/ficha/armado'
@@ -343,9 +343,11 @@ export function Almacenes() {
           almacenes: incluidos.map((a) => ({
             nombre: a.nombre,
             codigo: a.codigo,
+            propietario: esAjeno(a.propietario) ? detalleDeDueno(a.propietario) : null,
             renglones: renglonesDeReporte(filasDe(a.id), etiquetaDeCategoria),
           })),
-          empresa: { razonSocial: empresa?.razon_social ?? '', rif: empresa?.rif ?? '' },
+          alcance: alcance === 'terceros' ? 'Terceros / Gobernación' : 'Inventario propio · La Cantera',
+          empresa: empresaDelPapel(empresa),
           emitidoPor: yo ?? '',
           momento: new Date(),
         }),
