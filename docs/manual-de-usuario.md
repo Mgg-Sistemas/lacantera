@@ -740,7 +740,7 @@ Son las tarjetas de arriba. Cada una lleva un rótulo, una cifra y una línea de
 
 | Rótulo | Qué mide | La línea de abajo | Se ve con |
 | --- | --- | --- | --- |
-| **Esperan aprobación** | Cuántas compras esperan la firma de la gerencia | **Sin compras detenidas**, o cuántos días lleva la más vieja | Compras |
+| **Esperan aprobación** | Cuántas compras esperan la firma de la gerencia | **Sin Compras por Autorizar**, o cuántos días lleva la más vieja | Compras |
 | **Por pagar a proveedores** | Lo que se le debe a los proveedores | **Sin pendientes**, o cuántos pagos están autorizados | Tesorería |
 | **Pagado sin recibir** | Dinero que ya salió por material que todavía no llegó | **Todo lo pagado llegó**, o cuántas órdenes vienen en camino | Tesorería |
 | **Valor del inventario** | Lo que vale el material que hay | **Sin artículos bajo el mínimo**, o cuántos están bajo el mínimo | Inventario |

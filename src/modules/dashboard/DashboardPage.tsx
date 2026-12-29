@@ -794,7 +794,7 @@ export function DashboardPage() {
       rightContent = porAprobar.length === 0 ? (
         <div className="dash-empty-calm">
           <span className="dash-empty-check">✓</span>
-          <div><strong>Sin compras detenidas</strong><div className="muted" style={{ fontSize: '.74rem' }}>No hay órdenes esperando firma del gerente.</div></div>
+          <div><strong>Sin Compras por Autorizar</strong><div className="muted" style={{ fontSize: '.74rem' }}>No hay órdenes esperando firma del gerente.</div></div>
         </div>
       ) : (
         <div className="dash-task-list">
