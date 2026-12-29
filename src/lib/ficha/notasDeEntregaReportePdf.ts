@@ -1512,11 +1512,27 @@ export async function armarReporteNotasDeEntrega(d: {
   }
 
   // ─────────────────────────────────────────────────────────────────────────
-  // 4. DESGLOSE POR MATERIAL
+  // 4. DESGLOSE POR MATERIAL Y FLETES
   // ─────────────────────────────────────────────────────────────────────────
-  if (d.materiales && d.materiales.length > 0) {
-    const totalMaterialBs = d.materiales.reduce((s, m) => s + m.subtotalBs, 0)
-    const totalMaterialUsd = d.materiales.reduce((s, m) => s + m.subtotalUsd, 0)
+  const materialesReporte = d.materiales ?? []
+  const notasConFleteDesglose = vigentes.filter((n) => Number(n.flete) > 0)
+  const totalFleteDesgloseBs = notasConFleteDesglose.reduce(
+    (s, n) => s + Number(n.flete) * Number(n.tasa),
+    0,
+  )
+  const totalFleteDesgloseUsd = notasConFleteDesglose.reduce(
+    (s, n) =>
+      s + (Number(n.tasa_usd) > 0 ? (Number(n.flete) * Number(n.tasa)) / Number(n.tasa_usd) : 0),
+    0,
+  )
+  const hayFletesDesglose =
+    notasConFleteDesglose.length > 0 && (totalFleteDesgloseBs > 0 || totalFleteDesgloseUsd > 0)
+
+  if (materialesReporte.length > 0 || hayFletesDesglose) {
+    const totalMaterialBs = materialesReporte.reduce((s, m) => s + m.subtotalBs, 0)
+    const totalMaterialUsd = materialesReporte.reduce((s, m) => s + m.subtotalUsd, 0)
+    const totalDesgloseBs = totalMaterialBs + (hayFletesDesglose ? totalFleteDesgloseBs : 0)
+    const totalDesgloseUsd = totalMaterialUsd + (hayFletesDesglose ? totalFleteDesgloseUsd : 0)
 
     if (y + 34 > ABAJO - 14) {
       doc.addPage()
@@ -1526,8 +1542,12 @@ export async function armarReporteNotasDeEntrega(d: {
     y = tituloSeccionEjecutiva(
       doc,
       y,
-      'Desglose por material despachado',
-      'Volumen y subtotales acumulados por artículo en las notas vigentes',
+      hayFletesDesglose
+        ? 'Desglose por material y fletes'
+        : 'Desglose por material despachado',
+      hayFletesDesglose
+        ? 'Volumen por artículo y servicios de flete acumulados en las notas vigentes'
+        : 'Volumen y subtotales acumulados por artículo en las notas vigentes',
       MARCA,
     )
 
@@ -1571,7 +1591,7 @@ export async function armarReporteNotasDeEntrega(d: {
       doc.line(IZQ, yFin, DER, yFin)
     }
 
-    const ordenados = [...d.materiales].sort(
+    const ordenados = [...materialesReporte].sort(
       (a, b) => b.subtotalUsd - a.subtotalUsd || b.cantidad - a.cantidad,
     )
     for (const [idx, m] of ordenados.entries()) {
@@ -1619,7 +1639,7 @@ export async function armarReporteNotasDeEntrega(d: {
         'right',
       )
 
-      if (m.subtotalUsd === 0 && totalMaterialUsd === 0) {
+      if (m.subtotalUsd === 0 && totalDesgloseUsd === 0) {
         doc.setFont('helvetica', 'normal').setFontSize(7.2).setTextColor(GRIS)
         doc.text('Sin cargo', COL_MAT.bs.x + COL_MAT.bs.w - 2.5, yB, { align: 'right' })
         doc.text('No facturable', COL_MAT.usd.x + COL_MAT.usd.w - 2.5, yB, { align: 'right' })
@@ -1649,7 +1669,7 @@ export async function armarReporteNotasDeEntrega(d: {
           'right',
         )
 
-        const pct = totalMaterialUsd > 0 ? (m.subtotalUsd / totalMaterialUsd) * 100 : 0
+        const pct = totalDesgloseUsd > 0 ? (m.subtotalUsd / totalDesgloseUsd) * 100 : 0
         doc.setFont('helvetica', 'normal').setFontSize(7.2).setTextColor(GRIS)
         doc.text(
           `${decimal2.format(pct)} %`,
@@ -1662,6 +1682,90 @@ export async function armarReporteNotasDeEntrega(d: {
       y += altoFila
     }
 
+    if (hayFletesDesglose) {
+      const altoFila = 7.2
+      if (y + altoFila > ABAJO - 16) {
+        cerrarTablaMat(y)
+        doc.addPage()
+        y = cabeceraContinuacion(doc, logo, d.empresa.razonSocial, d.momento)
+        yInicioMat = y
+        y = pintarCabeceraMaterial(y)
+      }
+
+      doc.setFillColor('#fff7ed')
+      doc.rect(IZQ, y, ANCHO_UTIL, altoFila, 'F')
+
+      doc.setDrawColor(HAIRLINE).setLineWidth(0.22)
+      for (const xDiv of COL_MAT.divisores) {
+        doc.line(xDiv, y, xDiv, y + altoFila)
+      }
+      doc.line(IZQ, y + altoFila, DER, y + altoFila)
+
+      const yB = y + 4.7
+      doc.setFont('helvetica', 'bold').setFontSize(7.8).setTextColor('#9a3412')
+      doc.text(
+        ajustar(doc, 'FLETES (servicio de transporte)', COL_MAT.articulo.w - 5),
+        COL_MAT.articulo.x + 2.5,
+        yB,
+      )
+
+      doc.setFont('helvetica', 'bold').setFontSize(6.6)
+      const uTxt = 'SERV'
+      const wPastilla = Math.max(doc.getTextWidth(uTxt) + 4, 8.5)
+      const xCentroU = COL_MAT.unidad.x + COL_MAT.unidad.w / 2
+      doc.setFillColor('#ffedd5')
+      doc.roundedRect(xCentroU - wPastilla / 2, yB - 3.1, wPastilla, 4.2, 0.8, 0.8, 'F')
+      doc.setTextColor('#9a3412')
+      doc.text(uTxt, xCentroU, yB - 0.1, { align: 'center' })
+
+      doc.setTextColor('#9a3412')
+      textoEnUnaLinea(
+        doc,
+        cantidadLegible(notasConFleteDesglose.length),
+        COL_MAT.cantidad.x + COL_MAT.cantidad.w - 2.5,
+        yB,
+        COL_MAT.cantidad.w - 4,
+        7.8,
+        'bold',
+        'right',
+      )
+
+      doc.setTextColor(TINTA)
+      textoEnUnaLinea(
+        doc,
+        bolivares(totalFleteDesgloseBs),
+        COL_MAT.bs.x + COL_MAT.bs.w - 2.5,
+        yB,
+        COL_MAT.bs.w - 4,
+        7.5,
+        'normal',
+        'right',
+      )
+
+      doc.setTextColor('#1c1917')
+      textoEnUnaLinea(
+        doc,
+        dolares(totalFleteDesgloseUsd),
+        COL_MAT.usd.x + COL_MAT.usd.w - 2.5,
+        yB,
+        COL_MAT.usd.w - 4,
+        7.8,
+        'bold',
+        'right',
+      )
+
+      const pctFlete = totalDesgloseUsd > 0 ? (totalFleteDesgloseUsd / totalDesgloseUsd) * 100 : 0
+      doc.setFont('helvetica', 'normal').setFontSize(7.2).setTextColor(GRIS)
+      doc.text(
+        `${decimal2.format(pctFlete)} %`,
+        COL_MAT.pct.x + COL_MAT.pct.w - 2.5,
+        yB,
+        { align: 'right' },
+      )
+
+      y += altoFila
+    }
+
     cerrarTablaMat(y)
 
     const altoPieMat = 7.8
@@ -1669,12 +1773,18 @@ export async function armarReporteNotasDeEntrega(d: {
     doc.setDrawColor(MARCA).setLineWidth(0.35)
     doc.rect(IZQ, y, ANCHO_UTIL, altoPieMat, 'FD')
     doc.setFont('helvetica', 'bold').setFontSize(8).setTextColor(MARCA)
-    doc.text(`TOTAL POR MATERIAL (${d.materiales.length} artículos)`, IZQ + 3.5, y + 5.1)
+    doc.text(
+      hayFletesDesglose
+        ? `TOTAL DESGLOSE (${materialesReporte.length} ${materialesReporte.length === 1 ? 'artículo' : 'artículos'} + fletes)`
+        : `TOTAL POR MATERIAL (${materialesReporte.length} ${materialesReporte.length === 1 ? 'artículo' : 'artículos'})`,
+      IZQ + 3.5,
+      y + 5.1,
+    )
     doc.setFont('helvetica', 'bold').setFontSize(8.4).setTextColor('#111111')
     doc.text(
-      totalMaterialUsd === 0 && volumenResumenTexto
+      totalDesgloseUsd === 0 && volumenResumenTexto
         ? `Volumen acumulado: ${volumenResumenTexto}`
-        : `${bolivares(totalMaterialBs)}   ·   ${dolares(totalMaterialUsd)}`,
+        : `${bolivares(totalDesgloseBs)}   ·   ${dolares(totalDesgloseUsd)}`,
       DER - 3.5,
       y + 5.1,
       { align: 'right' },
@@ -1683,7 +1793,9 @@ export async function armarReporteNotasDeEntrega(d: {
 
     doc.setFont('helvetica', 'italic').setFontSize(6.8).setTextColor(GRIS)
     const notaPieMaterial = doc.splitTextToSize(
-      'Suma el subtotal de cada renglón de las notas vigentes incluidas en el reporte, convertido con la tasa BCV de emisión de cada nota. Si una nota incluye flete o descuento, la suma de renglones puede diferir del total de la planilla.',
+      hayFletesDesglose
+        ? 'Suma el subtotal de cada renglón de material y los servicios de flete de las notas vigentes incluidas en el reporte, convertidos con la tasa BCV de emisión de cada nota. Puede haber diferencias de céntimos por redondeo o si alguna nota incluye descuento o IVA.'
+        : 'Suma el subtotal de cada renglón de las notas vigentes incluidas en el reporte, convertido con la tasa BCV de emisión de cada nota. Si una nota incluye descuento o IVA, la suma de renglones puede diferir del total de la planilla.',
       ANCHO_UTIL,
     ) as string[]
     doc.text(notaPieMaterial, IZQ, y + 1.5, { lineHeightFactor: 1.3 })
