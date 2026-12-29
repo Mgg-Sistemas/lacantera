@@ -7164,7 +7164,7 @@ Lo que le deben a la empresa: **Facturas emitidas con saldo pendiente. El saldo 
 
 Arriba, tres indicadores: **Por cobrar**, el total en dólares sin céntimos; **Documentos por cobrar**; y **Clientes con saldo**.
 
-Debajo, una tarjeta por cliente, **ordenadas de quien más debe a quien menos**. En la cabecera van el nombre, la identificación, cuántas facturas y notas, el total y el chip **Por cobrar**. Desde el 11/11/2026 no hay vencido, antigüedad ni mora.
+Debajo, una lista desplegable por cliente *(desde el 29/12/2026)*, **ordenada de quien más debe a quien menos**. Al abrir la pantalla solo se ve el resumen de cada cliente (nombre, identificación, cuántas facturas y notas, el total y el chip **Por cobrar**); al tocar la fila se despliega el detalle de sus documentos. Desde el 11/11/2026 no hay vencido, antigüedad ni mora.
 
 | Columna | Qué muestra |
 | --- | --- |

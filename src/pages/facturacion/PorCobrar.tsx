@@ -1,11 +1,12 @@
-import { useMemo } from 'react'
+import { useMemo, useState } from 'react'
 import { Link } from 'react-router'
-import { Building2, Coins, FileText } from 'lucide-react'
+import { Building2, ChevronDown, Coins, FileText } from 'lucide-react'
 import { PageHeader } from '@/components/PageHeader'
-import { Card, CardHeader } from '@/components/ui/Card'
+import { Card } from '@/components/ui/Card'
 import { Chip } from '@/components/ui/Chip'
 import { StatCard } from '@/components/StatCard'
 import { Cargando, ErrorDeCarga, Vacio } from '@/components/ui/Estado'
+import { cn } from '@/lib/cn'
 import { dinero, documento, dolares, dolaresRedondos, fecha } from '@/lib/formato'
 import {
   usePorCobrar,
@@ -64,6 +65,14 @@ export function PorCobrar() {
   const proveedores = usePorCobrarAProveedores()
   // Las notas marcadas pendientes y aún sin cobrar; lo demás se filtra abajo.
   const notas = useNotasEntrega({ cobro: 'PENDIENTE' })
+  const [abiertos, setAbiertos] = useState<Set<string>>(() => new Set())
+  const alternar = (clave: string) =>
+    setAbiertos((prev) => {
+      const next = new Set(prev)
+      if (next.has(clave)) next.delete(clave)
+      else next.add(clave)
+      return next
+    })
 
   /*
     LOS PROVEEDORES QUE DEBEN VAN APARTE Y EN SU MONEDA.
@@ -192,62 +201,82 @@ export function PorCobrar() {
             />
           </div>
 
-          <div className="mt-4 space-y-4">
-            {grupos.map((g) => (
-              <Card key={g.cliente} flush>
-                <CardHeader
-                  className="p-5 pb-0"
-                  title={g.cliente}
-                  subtitle={[
-                    documento(g.rif),
-                    g.facturas > 0 ? `${g.facturas} factura(s)` : null,
-                    g.notas > 0 ? `${g.notas} nota(s) de despacho` : null,
-                  ]
-                    .filter(Boolean)
-                    .join(' · ')}
-                  action={
-                    <div className="text-right">
+          <div className="mt-4 space-y-3">
+            {grupos.map((g) => {
+              const clave = `C:${g.cliente}`
+              const desplegado = abiertos.has(clave)
+              return (
+                <Card key={g.cliente} flush>
+                  <button
+                    type="button"
+                    aria-expanded={desplegado}
+                    onClick={() => alternar(clave)}
+                    className="hover:bg-ink/3 flex w-full cursor-pointer flex-wrap items-center justify-between gap-3 p-5 text-left transition-colors"
+                  >
+                    <div className="flex min-w-0 items-center gap-3">
+                      <ChevronDown
+                        className={cn(
+                          'text-ink/45 size-4 shrink-0 transition-transform duration-150',
+                          desplegado && 'rotate-180',
+                        )}
+                      />
+                      <div className="min-w-0">
+                        <p className="text-ink/90 truncate text-base font-semibold">{g.cliente}</p>
+                        <p className="text-ink/50 mt-0.5 text-xs">
+                          {[
+                            documento(g.rif),
+                            g.facturas > 0 ? `${g.facturas} factura(s)` : null,
+                            g.notas > 0 ? `${g.notas} nota(s) de despacho` : null,
+                          ]
+                            .filter(Boolean)
+                            .join(' · ')}
+                        </p>
+                      </div>
+                    </div>
+                    <div className="ml-auto text-right">
                       <p className="tabular text-ink/90 text-lg font-semibold">{dolares(g.usd)}</p>
                       <Chip tone="warning">Por cobrar</Chip>
                     </div>
-                  }
-                />
+                  </button>
 
-                <div className="overflow-x-auto p-5 pt-4">
-                  <table className="w-full min-w-[600px] text-sm">
-                    <thead>
-                      <tr className="text-ink/45 border-hairline border-b text-left text-xs">
-                        <th className="py-2 font-medium">Documento</th>
-                        <th className="py-2 font-medium">Emitida</th>
-                        <th className="py-2 text-right font-medium">Total</th>
-                        <th className="py-2 text-right font-medium">Saldo</th>
-                        <th className="py-2 text-right font-medium">Estado</th>
-                      </tr>
-                    </thead>
-                    <tbody>
-                      {g.renglones.map((r) => (
-                        <tr key={r.clave} className="border-hairline border-b last:border-0">
-                          <td className="tabular text-ink/85 py-2 font-medium">
-                            {r.numero}
-                            <span className="text-ink/40 block text-xs">{r.detalle}</span>
-                          </td>
-                          <td className="text-ink/60 py-2 text-xs">{fecha(r.emitida)}</td>
-                          <td className="tabular text-ink/70 py-2 text-right">
-                            {dinero(r.moneda, r.total)}
-                          </td>
-                          <td className="tabular text-ink/90 py-2 text-right font-medium">
-                            {dolares(r.saldoUsd)}
-                          </td>
-                          <td className="py-2 text-right">
-                            <Chip tone="warning">Por cobrar</Chip>
-                          </td>
-                        </tr>
-                      ))}
-                    </tbody>
-                  </table>
-                </div>
-              </Card>
-            ))}
+                  {desplegado ? (
+                    <div className="border-hairline overflow-x-auto border-t px-5 pt-3 pb-5">
+                      <table className="w-full min-w-[600px] text-sm">
+                        <thead>
+                          <tr className="text-ink/45 border-hairline border-b text-left text-xs">
+                            <th className="py-2 font-medium">Documento</th>
+                            <th className="py-2 font-medium">Emitida</th>
+                            <th className="py-2 text-right font-medium">Total</th>
+                            <th className="py-2 text-right font-medium">Saldo</th>
+                            <th className="py-2 text-right font-medium">Estado</th>
+                          </tr>
+                        </thead>
+                        <tbody>
+                          {g.renglones.map((r) => (
+                            <tr key={r.clave} className="border-hairline border-b last:border-0">
+                              <td className="tabular text-ink/85 py-2 font-medium">
+                                {r.numero}
+                                <span className="text-ink/40 block text-xs">{r.detalle}</span>
+                              </td>
+                              <td className="text-ink/60 py-2 text-xs">{fecha(r.emitida)}</td>
+                              <td className="tabular text-ink/70 py-2 text-right">
+                                {dinero(r.moneda, r.total)}
+                              </td>
+                              <td className="tabular text-ink/90 py-2 text-right font-medium">
+                                {dolares(r.saldoUsd)}
+                              </td>
+                              <td className="py-2 text-right">
+                                <Chip tone="warning">Por cobrar</Chip>
+                              </td>
+                            </tr>
+                          ))}
+                        </tbody>
+                      </table>
+                    </div>
+                  ) : null}
+                </Card>
+              )
+            })}
           </div>
 
           {deProveedores.length > 0 ? (
@@ -258,50 +287,74 @@ export function PorCobrar() {
                 por cobrarles en dinero. Cada saldo va en la moneda de su orden
                 {proveedoresOtraMoneda ? '; al total de arriba solo suman los que están en dólares' : ''}.
               </p>
-              <div className="space-y-4">
-                {deProveedores.map((g) => (
-                  <Card key={g.rif} flush>
-                    <CardHeader
-                      className="p-5 pb-0"
-                      title={g.proveedor}
-                      subtitle={`${documento(g.rif)} · ${g.saldos.length} saldo(s)`}
-                      action={<Chip tone="warning">Por cobrar</Chip>}
-                    />
-                    <div className="overflow-x-auto p-5 pt-4">
-                      <table className="w-full min-w-[600px] text-sm">
-                        <thead>
-                          <tr className="text-ink/45 border-hairline border-b text-left text-xs">
-                            <th className="py-2 font-medium">Saldo</th>
-                            <th className="py-2 font-medium">Compra</th>
-                            <th className="py-2 font-medium">Desde</th>
-                            <th className="py-2 text-right font-medium">Original</th>
-                            <th className="py-2 text-right font-medium">Pendiente</th>
-                            <th className="py-2 text-right font-medium">Estado</th>
-                          </tr>
-                        </thead>
-                        <tbody>
-                          {g.saldos.map((s) => (
-                            <tr key={s.saldo_id} className="border-hairline border-b last:border-0">
-                              <td className="tabular text-ink/85 py-2 font-medium">
-                                {s.numero}
-                                <span className="text-ink/40 block text-xs">{s.motivo}</span>
-                              </td>
-                              <td className="text-ink/60 py-2 text-xs">{s.orden ?? '—'}</td>
-                              <td className="text-ink/60 py-2 text-xs">{fecha(s.desde)}</td>
-                              <td className="tabular text-ink/70 py-2 text-right">{dinero(s.moneda, s.monto)}</td>
-                              <td className="tabular text-ink/90 py-2 text-right font-medium">
-                                {dinero(s.moneda, s.pendiente)}
-                              </td>
-                              <td className="py-2 text-right">
-                                <Chip tone="warning">Por cobrar</Chip>
-                              </td>
-                            </tr>
-                          ))}
-                        </tbody>
-                      </table>
-                    </div>
-                  </Card>
-                ))}
+              <div className="space-y-3">
+                {deProveedores.map((g) => {
+                  const clave = `P:${g.rif}`
+                  const desplegado = abiertos.has(clave)
+                  return (
+                    <Card key={g.rif} flush>
+                      <button
+                        type="button"
+                        aria-expanded={desplegado}
+                        onClick={() => alternar(clave)}
+                        className="hover:bg-ink/3 flex w-full cursor-pointer flex-wrap items-center justify-between gap-3 p-5 text-left transition-colors"
+                      >
+                        <div className="flex min-w-0 items-center gap-3">
+                          <ChevronDown
+                            className={cn(
+                              'text-ink/45 size-4 shrink-0 transition-transform duration-150',
+                              desplegado && 'rotate-180',
+                            )}
+                          />
+                          <div className="min-w-0">
+                            <p className="text-ink/90 truncate text-base font-semibold">{g.proveedor}</p>
+                            <p className="text-ink/50 mt-0.5 text-xs">
+                              {`${documento(g.rif)} · ${g.saldos.length} saldo(s)`}
+                            </p>
+                          </div>
+                        </div>
+                        <div className="ml-auto">
+                          <Chip tone="warning">Por cobrar</Chip>
+                        </div>
+                      </button>
+                      {desplegado ? (
+                        <div className="border-hairline overflow-x-auto border-t px-5 pt-3 pb-5">
+                          <table className="w-full min-w-[600px] text-sm">
+                            <thead>
+                              <tr className="text-ink/45 border-hairline border-b text-left text-xs">
+                                <th className="py-2 font-medium">Saldo</th>
+                                <th className="py-2 font-medium">Compra</th>
+                                <th className="py-2 font-medium">Desde</th>
+                                <th className="py-2 text-right font-medium">Original</th>
+                                <th className="py-2 text-right font-medium">Pendiente</th>
+                                <th className="py-2 text-right font-medium">Estado</th>
+                              </tr>
+                            </thead>
+                            <tbody>
+                              {g.saldos.map((s) => (
+                                <tr key={s.saldo_id} className="border-hairline border-b last:border-0">
+                                  <td className="tabular text-ink/85 py-2 font-medium">
+                                    {s.numero}
+                                    <span className="text-ink/40 block text-xs">{s.motivo}</span>
+                                  </td>
+                                  <td className="text-ink/60 py-2 text-xs">{s.orden ?? '—'}</td>
+                                  <td className="text-ink/60 py-2 text-xs">{fecha(s.desde)}</td>
+                                  <td className="tabular text-ink/70 py-2 text-right">{dinero(s.moneda, s.monto)}</td>
+                                  <td className="tabular text-ink/90 py-2 text-right font-medium">
+                                    {dinero(s.moneda, s.pendiente)}
+                                  </td>
+                                  <td className="py-2 text-right">
+                                    <Chip tone="warning">Por cobrar</Chip>
+                                  </td>
+                                </tr>
+                              ))}
+                            </tbody>
+                          </table>
+                        </div>
+                      ) : null}
+                    </Card>
+                  )
+                })}
               </div>
             </>
           ) : null}
