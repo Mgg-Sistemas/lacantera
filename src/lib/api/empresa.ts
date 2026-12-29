@@ -54,6 +54,41 @@ export interface Empresa {
   actualizado_en: string
 }
 
+export interface EmpresaGrupo {
+  id: number
+  razon_social: string
+  rif: string
+  domicilio_fiscal: string | null
+  predeterminada: boolean
+  activo: boolean
+}
+
+/**
+ * Empresas del mismo grupo empresarial (para cierres contables por compensación).
+ * Si la tabla aún no existe en la base (42P01 / PGRST205), devuelve lista vacía
+ * para que la pantalla use el respaldo local del navegador sin bloquear el cierre.
+ */
+export function useEmpresasGrupo(activo = true) {
+  return useQuery({
+    queryKey: ['empresas-grupo'],
+    enabled: activo,
+    staleTime: 60_000,
+    queryFn: async (): Promise<EmpresaGrupo[]> => {
+      const { data, error } = await supabase
+        .from('empresas_grupo')
+        .select('id, razon_social, rif, domicilio_fiscal, predeterminada, activo')
+        .eq('activo', true)
+        .order('predeterminada', { ascending: false })
+        .order('id', { ascending: true })
+      if (error) {
+        if (error.code === '42P01' || error.code === 'PGRST205') return []
+        return desenvolver<EmpresaGrupo[]>({ data: null, error })
+      }
+      return (data ?? []) as EmpresaGrupo[]
+    },
+  })
+}
+
 export function useEmpresa() {
   return useQuery({
     queryKey: ['empresa'],

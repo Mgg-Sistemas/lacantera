@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from 'react'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
-import { CheckCircle2, FileText, Plus, Sparkles, Trash2 } from 'lucide-react'
+import { CheckCircle2, FileText, Plus, Trash2 } from 'lucide-react'
 import { Modal } from '@/components/ui/Modal'
 import { Button } from '@/components/ui/Button'
 import { Input } from '@/components/ui/Input'
@@ -16,6 +16,7 @@ import {
   leerTodasNotasConvenio,
   type NotaEntrega,
 } from '@/lib/api/ventas'
+import { useEmpresasGrupo } from '@/lib/api/empresa'
 import type { EmpresaPapel } from '@/lib/ficha/papel'
 import type { ArchivoArmado } from '@/lib/ficha/armado'
 import type { MaterialDespachado } from '@/lib/ficha/notasDeEntregaReportePdf'
@@ -27,7 +28,6 @@ import {
   calcularTotalPartidas,
   construirMarcaCierre,
   estaCerradaPorCompensacion,
-  extraerDatosPresupuesto,
   resumirNotasParaCierre,
   type PartidaPresupuestoCierre,
 } from '@/lib/cierreCompensacion'
@@ -201,6 +201,12 @@ export function ModalCierreCompensacion({
     return soloConvenio && hayConvenioPantalla ? vigentes.filter(esNotaDeConvenio) : vigentes
   }, [grupoElegido, gruposConvenio, notas, soloConvenio, hayConvenioPantalla])
 
+  const empresasGrupoQ = useEmpresasGrupo(abierto)
+  const empresasGrupoLista = useMemo(() => empresasGrupoQ.data ?? [], [empresasGrupoQ.data])
+  const [empresaGrupoElegida, setEmpresaGrupoElegida] = useState<string>('')
+  const [empresaGrupoEditadaManual, setEmpresaGrupoEditadaManual] = useState(false)
+  const [empresaGrupoDeBase, setEmpresaGrupoDeBase] = useState(false)
+
   const empresaGuardada = useMemo(() => leerEmpresaGrupoLocal(), [])
   const primeraNota = notasElegidas[0]
   const [destinatario, setDestinatario] = useState(primeraNota?.cliente ?? '')
@@ -221,9 +227,22 @@ export function ModalCierreCompensacion({
   const [conceptoEditadoManual, setConceptoEditadoManual] = useState(false)
   const [concepto, setConcepto] = useState('')
 
-  const [mostrarPegado, setMostrarPegado] = useState(false)
-  const [textoPegado, setTextoPegado] = useState('')
-  const [avisoPegado, setAvisoPegado] = useState<string | null>(null)
+  // Precarga automática de la empresa del grupo desde Supabase si aún no se editó en esta sesión
+  useEffect(() => {
+    if (empresaGrupoEditadaManual || empresasGrupoLista.length === 0) return
+    const elegida =
+      (empresaGrupoElegida
+        ? empresasGrupoLista.find((x) => String(x.id) === empresaGrupoElegida)
+        : null) ??
+      empresasGrupoLista.find((x) => x.predeterminada) ??
+      empresasGrupoLista[0]
+    if (!elegida) return
+    if (!empresaGrupoElegida) setEmpresaGrupoElegida(String(elegida.id))
+    setEmpresaGrupo(elegida.razon_social)
+    setEmpresaGrupoRif(elegida.rif)
+    setEmpresaGrupoDomicilio(elegida.domicilio_fiscal ?? '')
+    setEmpresaGrupoDeBase(true)
+  }, [empresasGrupoLista, empresaGrupoElegida, empresaGrupoEditadaManual])
 
   // Al cambiar de destinatario, rellena nombre, RIF y restaura su borrador si existe
   useEffect(() => {
@@ -376,47 +395,6 @@ export function ModalCierreCompensacion({
     obraServicio,
     equivalenciaTextoAuto,
   ])
-
-  const aplicarPegadoRapido = () => {
-    setAvisoPegado(null)
-    if (!textoPegado.trim()) {
-      setAvisoPegado('Pega primero el texto del presupuesto o correo.')
-      return
-    }
-    const ext = extraerDatosPresupuesto(textoPegado)
-    const hallados: string[] = []
-    if (ext.referencia) {
-      setReferencia(ext.referencia)
-      hallados.push('código')
-    }
-    if (ext.fechaPresupuesto) {
-      setFechaPresupuesto(ext.fechaPresupuesto)
-      hallados.push('fecha')
-    }
-    if (ext.obraServicio) {
-      setObraServicio(ext.obraServicio)
-      hallados.push('obra')
-    }
-    if (ext.subtotal !== null) {
-      setSubtotalTexto(String(ext.subtotal).replace('.', ','))
-      hallados.push('sub-total')
-    }
-    if (ext.ivaPct !== null) {
-      setIvaPctTexto(String(ext.ivaPct).replace('.', ','))
-      hallados.push('IVA %')
-    }
-    if (ext.rif) {
-      setDestinatarioRif(ext.rif)
-      hallados.push('RIF')
-    }
-    if (hallados.length === 0) {
-      setAvisoPegado('No se detectaron campos automáticos en el texto pegado.')
-    } else {
-      setAvisoPegado(`Campos completados automáticamente: ${hallados.join(', ')}.`)
-      setMostrarPegado(false)
-      setTextoPegado('')
-    }
-  }
 
   const notasAbiertas = useMemo(
     () => notasElegidas.filter((n) => !estaCerradaPorCompensacion(n) && n.cliente_id != null),
@@ -678,7 +656,7 @@ export function ModalCierreCompensacion({
           <div className="border-hairline bg-ink/2 space-y-3 rounded-[8px] border p-3.5 text-sm">
             {gruposConvenio.length > 0 ? (
               <Select
-                label="Destinatario / Convenio (carga el historial completo sin tope de 200)"
+                label="Destinatario / Convenio"
                 value={grupoElegido}
                 onChange={(e) => setGrupoElegido(e.target.value)}
                 opciones={[
@@ -724,46 +702,32 @@ export function ModalCierreCompensacion({
             ) : null}
           </div>
 
-          {/* Pegado rápido de presupuesto */}
-          <div className="border-hairline rounded-[8px] border p-3">
-            <div className="flex flex-wrap items-center justify-between gap-2">
-              <span className="text-ink/75 flex items-center gap-1.5 text-xs font-medium">
-                <Sparkles className="text-royal-600 size-3.5" />
-                Llenado automático: recuerda la empresa del grupo, el borrador y redacta el acta en vivo.
-              </span>
-              <Button
-                variant="outline"
-                size="sm"
-                onClick={() => {
-                  setAvisoPegado(null)
-                  setMostrarPegado((v) => !v)
-                }}
-              >
-                {mostrarPegado ? 'Ocultar pegado' : 'Pegar texto del presupuesto'}
-              </Button>
-            </div>
-            {mostrarPegado ? (
-              <div className="mt-3 space-y-2">
-                <Textarea
-                  label="Pega aquí el texto del presupuesto o correo"
-                  sinNormalizar
-                  rows={3}
-                  value={textoPegado}
-                  onChange={(e) => setTextoPegado(e.target.value)}
-                  placeholder="Extrae automáticamente código, fecha, RIF, obra, sub-total e IVA %."
-                />
-                <div className="flex justify-end">
-                  <Button size="sm" onClick={aplicarPegadoRapido}>
-                    Completar campos
-                  </Button>
-                </div>
-              </div>
-            ) : null}
-            {avisoPegado ? <p className="text-success mt-2 text-xs font-medium">{avisoPegado}</p> : null}
-          </div>
-
           {/* Partes y datos del cierre */}
           <div className="grid gap-3.5 sm:grid-cols-2">
+            {empresasGrupoLista.length > 1 ? (
+              <div className="sm:col-span-2">
+                <Select
+                  label="Empresa del grupo guardada"
+                  value={empresaGrupoElegida}
+                  onChange={(e) => {
+                    const id = e.target.value
+                    setEmpresaGrupoElegida(id)
+                    setEmpresaGrupoEditadaManual(false)
+                    const elegida = empresasGrupoLista.find((x) => String(x.id) === id)
+                    if (elegida) {
+                      setEmpresaGrupo(elegida.razon_social)
+                      setEmpresaGrupoRif(elegida.rif)
+                      setEmpresaGrupoDomicilio(elegida.domicilio_fiscal ?? '')
+                      setEmpresaGrupoDeBase(true)
+                    }
+                  }}
+                  opciones={empresasGrupoLista.map((x) => ({
+                    valor: String(x.id),
+                    etiqueta: `${x.razon_social} (${x.rif})`,
+                  }))}
+                />
+              </div>
+            ) : null}
             <Input
               label="Contratista / Destinatario"
               value={destinatario}
@@ -779,13 +743,21 @@ export function ModalCierreCompensacion({
             <Input
               label="Empresa del grupo (mismo dueño)"
               value={empresaGrupo}
-              onChange={(e) => setEmpresaGrupo(e.target.value)}
+              onChange={(e) => {
+                setEmpresaGrupoEditadaManual(true)
+                setEmpresaGrupoDeBase(false)
+                setEmpresaGrupo(e.target.value)
+              }}
               placeholder="Empresa que compensa la deuda"
             />
             <Input
               label="RIF empresa del grupo"
               value={empresaGrupoRif}
-              onChange={(e) => setEmpresaGrupoRif(e.target.value)}
+              onChange={(e) => {
+                setEmpresaGrupoEditadaManual(true)
+                setEmpresaGrupoDeBase(false)
+                setEmpresaGrupoRif(e.target.value)
+              }}
               placeholder="Ej. J-00000000-0"
             />
             <div className="sm:col-span-2">
@@ -794,9 +766,22 @@ export function ModalCierreCompensacion({
                 sinNormalizar
                 rows={2}
                 value={empresaGrupoDomicilio}
-                onChange={(e) => setEmpresaGrupoDomicilio(e.target.value)}
+                onChange={(e) => {
+                  setEmpresaGrupoEditadaManual(true)
+                  setEmpresaGrupoDeBase(false)
+                  setEmpresaGrupoDomicilio(e.target.value)
+                }}
                 placeholder="Dirección fiscal según el comprobante RIF."
               />
+              {empresaGrupoDeBase ? (
+                <p className="text-ink/55 mt-1 text-xs">
+                  Datos cargados automáticamente desde el registro de empresas del grupo.
+                </p>
+              ) : empresasGrupoQ.error ? (
+                <p className="text-warning mt-1 text-xs">
+                  No se pudo consultar el registro de empresas del grupo: {enCastellano(empresasGrupoQ.error)}. Puedes escribir los datos manualmente.
+                </p>
+              ) : null}
             </div>
             <Input
               label="Código presupuesto / referencia"
