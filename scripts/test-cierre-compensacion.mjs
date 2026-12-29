@@ -19,6 +19,7 @@ import {
   datosDeCierre,
   estaCerradaPorCompensacion,
   extraerDatosPresupuesto,
+  filtrarNotasParaCierre,
   nombreArchivoCierre,
   resumirNotasParaCierre,
   validarSoportesPresupuesto,
@@ -264,5 +265,27 @@ assert.ok(rPdfSobreImg.error?.includes('imágenes'))
 const rGrandes = validarSoportesPresupuesto([], [pdfGrande, imgGrande])
 assert.equal(rGrandes.aceptados.length, 0)
 assert.ok(rGrandes.error)
+
+// 10. Filtro de corte por fecha y exclusión puntual de notas en el cierre
+const muestraNotas = [
+  { id: 1, numero: 'NE-1', fecha: '2026-12-27' },
+  { id: 2, numero: 'NE-2', fecha: '2026-12-28' },
+  { id: 3, numero: 'NE-3', fecha: '2026-12-29' },
+  { id: 4, numero: 'NE-4', fecha: '2026-12-29' },
+]
+const porFecha = filtrarNotasParaCierre(muestraNotas, { hastaFecha: '2026-12-28' })
+assert.equal(porFecha.incluidas.length, 2)
+assert.equal(porFecha.excluidas.length, 2)
+
+const porIds = filtrarNotasParaCierre(muestraNotas, { excluidasIds: new Set([3, 4]) })
+assert.deepEqual(porIds.incluidas.map((n) => n.id), [1, 2])
+assert.deepEqual(porIds.excluidas.map((n) => n.id), [3, 4])
+
+const combinado = filtrarNotasParaCierre(muestraNotas, {
+  hastaFecha: '2026-12-28',
+  excluidasIds: new Set([1]),
+})
+assert.deepEqual(combinado.incluidas.map((n) => n.id), [2])
+assert.equal(combinado.excluidas.length, 3)
 
 console.log('✓ Todas las pruebas de cierre por compensación pasaron limpias.')

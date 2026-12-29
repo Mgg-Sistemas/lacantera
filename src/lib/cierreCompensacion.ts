@@ -591,6 +591,35 @@ export function validarSoportesPresupuesto<T extends ArchivoSoporteMinimo>(
   }
 }
 
+/**
+ * Filtra las notas incluidas en el cierre según fecha de corte opcional y/o
+ * exclusiones puntuales elegidas por la persona (por ejemplo, cuando entran
+ * notas nuevas posteriores al convenio).
+ */
+export function filtrarNotasParaCierre<T extends { id?: number; fecha?: string | null }>(
+  notas: ReadonlyArray<T>,
+  opciones: {
+    excluidasIds?: ReadonlySet<number>
+    hastaFecha?: string | null
+  },
+): { incluidas: T[]; excluidas: T[] } {
+  const hasta = (opciones.hastaFecha ?? '').trim().slice(0, 10)
+  const hayHasta = REGEX_FECHA_YMD.test(hasta)
+  const idsExcl = opciones.excluidasIds
+  const incluidas: T[] = []
+  const excluidas: T[] = []
+
+  for (const n of notas) {
+    const porId = n.id != null && Boolean(idsExcl?.has(n.id))
+    const fechaNota = (n.fecha ?? '').slice(0, 10)
+    const porFecha = hayHasta && REGEX_FECHA_YMD.test(fechaNota) && fechaNota > hasta
+    if (porId || porFecha) excluidas.push(n)
+    else incluidas.push(n)
+  }
+
+  return { incluidas, excluidas }
+}
+
 /** Construye un nombre de archivo legible que refleja los filtros y opciones apagadas. */
 export function nombreArchivoCierre(o: OpcionesNombreArchivoCierre): string {
   const partes = ['acta-cierre-compensacion']

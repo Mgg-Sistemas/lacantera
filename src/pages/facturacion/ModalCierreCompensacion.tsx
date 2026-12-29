@@ -9,7 +9,7 @@ import { Select } from '@/components/ui/Select'
 import { Textarea } from '@/components/ui/Textarea'
 import { ErrorDeCarga } from '@/components/ui/Estado'
 import { enCastellano } from '@/lib/castellano'
-import { comoNumero, dinero } from '@/lib/formato'
+import { comoNumero, dinero, fecha } from '@/lib/formato'
 import { fechaCaracas } from '@/lib/cuentasPagadasDeNotas'
 import {
   editarNotaEntregaLote,
@@ -29,6 +29,7 @@ import {
   clasificarSoportePresupuesto,
   construirMarcaCierre,
   estaCerradaPorCompensacion,
+  filtrarNotasParaCierre,
   resumirNotasParaCierre,
   validarSoportesPresupuesto,
 } from '@/lib/cierreCompensacion'
@@ -52,6 +53,8 @@ interface BorradorCierreGuardado {
   incluirIva: boolean
   precioRefTexto: string
   unidadRef: string
+  hastaFechaNotas?: string
+  excluidasIds?: number[]
 }
 
 function leerEmpresaGrupoLocal(): EmpresaGrupoGuardada {
@@ -231,7 +234,12 @@ export function ModalCierreCompensacion({
     }
   }, [gruposConvenio, grupoInicializado, notas])
 
-  const notasElegidas = useMemo(() => {
+  const [hastaFechaNotas, setHastaFechaNotas] = useState('')
+  const [excluidasIds, setExcluidasIds] = useState<number[]>([])
+  const [mostrarListaNotas, setMostrarListaNotas] = useState(false)
+  const [buscaNotaLista, setBuscaNotaLista] = useState('')
+
+  const notasBase = useMemo(() => {
     if (grupoElegido && grupoElegido !== 'PANTALLA') {
       const g = gruposConvenio.find((x) => x.clave === grupoElegido)
       if (g) return g.notas
@@ -239,6 +247,35 @@ export function ModalCierreCompensacion({
     const vigentes = notas.filter((n) => n.estado !== 'ANULADA')
     return soloConvenio && hayConvenioPantalla ? vigentes.filter(esNotaDeConvenio) : vigentes
   }, [grupoElegido, gruposConvenio, notas, soloConvenio, hayConvenioPantalla])
+
+  const excluidasSet = useMemo(() => new Set(excluidasIds), [excluidasIds])
+
+  const { incluidas: notasElegidas, excluidas: notasExcluidas } = useMemo(
+    () =>
+      filtrarNotasParaCierre(notasBase, {
+        excluidasIds: excluidasSet,
+        hastaFecha: hastaFechaNotas,
+      }),
+    [notasBase, excluidasSet, hastaFechaNotas],
+  )
+
+  const notasBaseOrdenadas = useMemo(
+    () =>
+      [...notasBase].sort(
+        (a, b) =>
+          b.fecha.localeCompare(a.fecha) ||
+          b.numero.localeCompare(a.numero, 'es', { numeric: true }),
+      ),
+    [notasBase],
+  )
+
+  const notasListaFiltradas = useMemo(() => {
+    const q = buscaNotaLista.trim().toLowerCase()
+    if (!q) return notasBaseOrdenadas
+    return notasBaseOrdenadas.filter((n) =>
+      `${n.numero} ${n.nota_salida ?? ''} ${n.fecha}`.toLowerCase().includes(q),
+    )
+  }, [notasBaseOrdenadas, buscaNotaLista])
 
   const empresasGrupoQ = useEmpresasGrupo(abierto)
   const empresasGrupoLista = useMemo(() => empresasGrupoQ.data ?? [], [empresasGrupoQ.data])
@@ -301,6 +338,11 @@ export function ModalCierreCompensacion({
       setIncluirIva(borrador.incluirIva ?? true)
       setPrecioRefTexto(borrador.precioRefTexto ?? '')
       setUnidadRef(borrador.unidadRef || 'M3')
+      setHastaFechaNotas(borrador.hastaFechaNotas ?? '')
+      setExcluidasIds(Array.isArray(borrador.excluidasIds) ? borrador.excluidasIds : [])
+    } else {
+      setHastaFechaNotas('')
+      setExcluidasIds([])
     }
     setConfirmandoCierre(false)
   }, [grupoElegido, gruposConvenio])
@@ -336,6 +378,8 @@ export function ModalCierreCompensacion({
         incluirIva,
         precioRefTexto,
         unidadRef,
+        hastaFechaNotas,
+        excluidasIds,
       }
       localStorage.setItem(`${PREFIJO_BORRADOR}${grupoElegido}`, JSON.stringify(borrador))
     } catch {
@@ -352,6 +396,8 @@ export function ModalCierreCompensacion({
     incluirIva,
     precioRefTexto,
     unidadRef,
+    hastaFechaNotas,
+    excluidasIds,
   ])
 
   const hayConvenio = hayConvenioPantalla || gruposConvenio.length > 0
@@ -718,18 +764,129 @@ export function ModalCierreCompensacion({
             ) : null}
 
             <div className="flex flex-wrap items-center justify-between gap-2">
-              <p className="text-ink/85 font-medium">
-                {notasElegidas.length} nota{notasElegidas.length === 1 ? '' : 's'} vigente
-                {notasElegidas.length === 1 ? '' : 's'} en el alcance
-                {resumen.primeraNota && resumen.ultimaNota
-                  ? ` (${resumen.primeraNota} a ${resumen.ultimaNota})`
-                  : ''}
-              </p>
-              <p className="text-ink/60 text-xs">
-                {resumen.cerradas} cerrada{resumen.cerradas === 1 ? '' : 's'} · {notasAbiertas.length} por cerrar
-                {resumen.sinCliente > 0 ? ` · ${resumen.sinCliente} sin cliente` : ''}
-              </p>
+              <div>
+                <p className="text-ink/85 font-medium">
+                  {notasElegidas.length} nota{notasElegidas.length === 1 ? '' : 's'} vigente
+                  {notasElegidas.length === 1 ? '' : 's'} en el alcance
+                  {resumen.primeraNota && resumen.ultimaNota
+                    ? ` (${resumen.primeraNota} a ${resumen.ultimaNota})`
+                    : ''}
+                  {notasExcluidas.length > 0
+                    ? ` · ${notasExcluidas.length} excluida${notasExcluidas.length === 1 ? '' : 's'}`
+                    : ''}
+                </p>
+                <p className="text-ink/60 text-xs">
+                  {resumen.cerradas} cerrada{resumen.cerradas === 1 ? '' : 's'} · {notasAbiertas.length} por cerrar
+                  {resumen.sinCliente > 0 ? ` · ${resumen.sinCliente} sin cliente` : ''}
+                </p>
+              </div>
+              {notasBase.length > 0 ? (
+                <Button
+                  variant="outline"
+                  size="sm"
+                  onClick={() => setMostrarListaNotas((v) => !v)}
+                >
+                  {mostrarListaNotas ? 'Ocultar lista' : 'Ajustar notas'}
+                </Button>
+              ) : null}
             </div>
+
+            {mostrarListaNotas ? (
+              <div className="border-hairline bg-surface space-y-2.5 rounded-[8px] border p-3">
+                <div className="grid gap-2.5 sm:grid-cols-2">
+                  <Input
+                    label="Hasta fecha (opcional)"
+                    type="date"
+                    value={hastaFechaNotas}
+                    onChange={(e) => {
+                      setHastaFechaNotas(e.target.value)
+                      setConfirmandoCierre(false)
+                    }}
+                  />
+                  <Input
+                    label="Buscar nota o NS"
+                    value={buscaNotaLista}
+                    onChange={(e) => setBuscaNotaLista(e.target.value)}
+                    placeholder="Ej. NE-2026-0525"
+                  />
+                </div>
+                <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
+                  <span className="text-ink/55">
+                    Desmarca las notas que no entran en este convenio (las más recientes salen primero).
+                  </span>
+                  {notasExcluidas.length > 0 ? (
+                    <Button
+                      variant="ghost"
+                      size="sm"
+                      onClick={() => {
+                        setHastaFechaNotas('')
+                        setExcluidasIds([])
+                        setConfirmandoCierre(false)
+                      }}
+                    >
+                      Incluir todas ({notasBase.length})
+                    </Button>
+                  ) : null}
+                </div>
+                <div className="border-hairline max-h-56 overflow-y-auto rounded-[6px] border">
+                  {notasListaFiltradas.length === 0 ? (
+                    <p className="text-ink/45 py-4 text-center text-xs">
+                      Ninguna nota coincide con la búsqueda.
+                    </p>
+                  ) : (
+                    <table className="w-full text-xs">
+                      <tbody>
+                        {notasListaFiltradas.map((n) => {
+                          const fueraPorFecha =
+                            Boolean(hastaFechaNotas) && n.fecha.slice(0, 10) > hastaFechaNotas
+                          const marcada = !excluidasSet.has(n.id) && !fueraPorFecha
+                          return (
+                            <tr
+                              key={n.id}
+                              className="border-hairline hover:bg-ink/2 border-b last:border-0"
+                            >
+                              <td className="w-9 py-1.5 pl-2.5">
+                                <input
+                                  type="checkbox"
+                                  checked={marcada}
+                                  disabled={fueraPorFecha}
+                                  onChange={() => {
+                                    setExcluidasIds((prev) =>
+                                      prev.includes(n.id)
+                                        ? prev.filter((x) => x !== n.id)
+                                        : [...prev, n.id],
+                                    )
+                                    setConfirmandoCierre(false)
+                                  }}
+                                  aria-label={`Incluir ${n.numero}`}
+                                  className="accent-royal-600 size-4 cursor-pointer disabled:cursor-not-allowed"
+                                />
+                              </td>
+                              <td className="py-1.5 font-medium">{n.numero}</td>
+                              <td className="text-ink/60 py-1.5">{n.nota_salida ?? '—'}</td>
+                              <td className="text-ink/60 py-1.5 whitespace-nowrap">
+                                {fecha(n.fecha)}
+                              </td>
+                              <td className="py-1.5 pr-2.5 text-right whitespace-nowrap">
+                                {fueraPorFecha ? (
+                                  <span className="text-warning font-medium">Después del corte</span>
+                                ) : excluidasSet.has(n.id) ? (
+                                  <span className="text-warning font-medium">Excluida</span>
+                                ) : estaCerradaPorCompensacion(n) ? (
+                                  <span className="text-success font-medium">Cerrada</span>
+                                ) : (
+                                  <span className="text-ink/45">Incluida</span>
+                                )}
+                              </td>
+                            </tr>
+                          )
+                        })}
+                      </tbody>
+                    </table>
+                  )}
+                </div>
+              </div>
+            ) : null}
             {hayConvenio && grupoElegido === 'PANTALLA' ? (
               <Interruptor
                 encendido={soloConvenio}
@@ -1079,6 +1236,8 @@ export function ModalCierreCompensacion({
                       setObraServicio('')
                       setSubtotalTexto('')
                       setPrecioRefTexto('')
+                      setHastaFechaNotas('')
+                      setExcluidasIds([])
                       setConceptoEditadoManual(false)
                     }}
                   >
