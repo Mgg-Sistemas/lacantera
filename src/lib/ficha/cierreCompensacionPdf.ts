@@ -65,6 +65,8 @@ export interface DatosActaCierreCompensacion {
   emitidoPor: string
   momento: Date
   notas: NotaEntrega[]
+  notasExcluidas?: NotaEntrega[]
+  notaExcluidasTexto?: string
   materiales?: MaterialDespachado[]
   destinatario: string
   destinatarioRif?: string
@@ -990,6 +992,98 @@ export async function armarActaCierreCompensacion(
 
     doc.setDrawColor(ROTULO).setLineWidth(0.45)
     doc.line(IZQ, y, DER, y)
+    y += 5.5
+  }
+
+  // Notas excluidas del convenio (por ejemplo, imputadas a prepago hacia la cantera)
+  const excluidasVigentes = (d.notasExcluidas ?? []).filter((n) => n.estado !== 'ANULADA')
+  if (excluidasVigentes.length > 0) {
+    if (y + 28 > ABAJO - 14) {
+      doc.addPage()
+      y = cabeceraContinuacion(doc, logo, d.empresa.razonSocial, d.referencia, d.fechaCierre)
+    }
+    const detalleExcl =
+      d.notaExcluidasTexto?.trim() ||
+      `No se cierran en este convenio; quedan imputadas al prepago del destinatario hacia ${d.empresa.razonSocial}.`
+    y = tituloSeccion(
+      doc,
+      y,
+      `${numeroSeccion}. Notas excluidas del convenio (prepago / aparte)`,
+      `${excluidasVigentes.length} nota${excluidasVigentes.length === 1 ? '' : 's'} aparte · ${detalleExcl}`,
+      '#d97706',
+    )
+    numeroSeccion += 1
+
+    const COL_EX = {
+      idx: { x: IZQ, w: 10 },
+      nota: { x: IZQ + 10, w: 28 },
+      ns: { x: IZQ + 38, w: 28 },
+      fecha: { x: IZQ + 66, w: 22 },
+      trans: { x: IZQ + 88, w: 50 },
+      estado: { x: IZQ + 138, w: 40 },
+    }
+
+    doc.setFillColor('#b45309')
+    doc.rect(IZQ, y, ANCHO_UTIL, 6.6, 'F')
+    doc.setFont('helvetica', 'bold').setFontSize(6.6).setTextColor('#FFFFFF')
+    doc.text('#', COL_EX.idx.x + COL_EX.idx.w / 2, y + 4.5, { align: 'center' })
+    doc.text('NOTA DESPACHO', COL_EX.nota.x + 2, y + 4.5)
+    doc.text('NOTA SALIDA', COL_EX.ns.x + 2, y + 4.5)
+    doc.text('FECHA', COL_EX.fecha.x + COL_EX.fecha.w / 2, y + 4.5, { align: 'center' })
+    doc.text('VEHÍCULO / CHOFER', COL_EX.trans.x + 2, y + 4.5)
+    doc.text('TRATAMIENTO', COL_EX.estado.x + COL_EX.estado.w - 2, y + 4.5, { align: 'right' })
+    y += 6.6
+
+    const ordenadasEx = [...excluidasVigentes].sort((a, b) =>
+      a.numero.localeCompare(b.numero, 'es', { numeric: true }),
+    )
+    ordenadasEx.forEach((n, idx) => {
+      const trans = transporteTexto(n)
+      const altoFila = trans.chofer ? 8.2 : 6.1
+      if (y + altoFila > ABAJO - 14) {
+        doc.addPage()
+        y = cabeceraContinuacion(doc, logo, d.empresa.razonSocial, d.referencia, d.fechaCierre)
+      }
+      doc.setFillColor(idx % 2 === 1 ? '#fffbeb' : '#ffffff')
+      doc.rect(IZQ, y, ANCHO_UTIL, altoFila, 'F')
+      doc.setDrawColor('#fde68a').setLineWidth(0.2)
+      doc.line(IZQ, y + altoFila, DER, y + altoFila)
+
+      const yT = y + 4.1
+      doc.setFont('helvetica', 'normal').setFontSize(6.8).setTextColor(GRIS)
+      doc.text(String(idx + 1), COL_EX.idx.x + COL_EX.idx.w / 2, yT, { align: 'center' })
+
+      doc.setFont('helvetica', 'bold').setFontSize(7.1).setTextColor('#1c1917')
+      doc.text(ajustar(doc, n.numero, COL_EX.nota.w - 3), COL_EX.nota.x + 2, yT)
+
+      doc.setFont('helvetica', 'normal').setFontSize(7).setTextColor(TINTA)
+      doc.text(ajustar(doc, n.nota_salida ?? '—', COL_EX.ns.w - 3), COL_EX.ns.x + 2, yT)
+
+      doc.text(fechaCorta(n.fecha), COL_EX.fecha.x + COL_EX.fecha.w / 2, yT, { align: 'center' })
+
+      doc.setFont('helvetica', 'bold').setFontSize(6.9).setTextColor('#1c1917')
+      doc.text(ajustar(doc, trans.vehiculo, COL_EX.trans.w - 3), COL_EX.trans.x + 2, yT)
+      if (trans.chofer) {
+        doc.setFont('helvetica', 'normal').setFontSize(6.1).setTextColor(GRIS)
+        doc.text(ajustar(doc, trans.chofer, COL_EX.trans.w - 3), COL_EX.trans.x + 2, yT + 2.9)
+      }
+
+      doc.setFont('helvetica', 'bold').setFontSize(6.3).setTextColor('#92400e')
+      doc.text('Prepago / Aparte', COL_EX.estado.x + COL_EX.estado.w - 2, yT, { align: 'right' })
+
+      y += altoFila
+    })
+
+    doc.setDrawColor('#b45309').setLineWidth(0.45)
+    doc.line(IZQ, y, DER, y)
+    y += 3
+    doc.setFont('helvetica', 'italic').setFontSize(6.6).setTextColor('#92400e')
+    const notaPieEx = doc.splitTextToSize(
+      `Nota: ${detalleExcl} Estas notas NO fueron selladas ni descontadas en el presente cierre de convenio.`,
+      ANCHO_UTIL,
+    ) as string[]
+    doc.text(notaPieEx, IZQ, y + 1.5, { lineHeightFactor: 1.28 })
+    y += notaPieEx.length * 3 + 3
   }
 
   // ─────────────────────────────────────────────────────────────────────────

@@ -55,6 +55,7 @@ interface BorradorCierreGuardado {
   unidadRef: string
   hastaFechaNotas?: string
   excluidasIds?: number[]
+  notaExcluidasTexto?: string
 }
 
 function leerEmpresaGrupoLocal(): EmpresaGrupoGuardada {
@@ -155,18 +156,20 @@ function textoConceptoSugerido(d: {
   cantidadNotas: number
   obraServicio: string
   equivalenciaTexto?: string
+  excluidasResumen?: string
 }): string {
   const grupo = d.empresaGrupo.trim() || 'la empresa del mismo grupo'
   const dest = d.destinatario.trim() || 'el destinatario / contratista'
   const ref = d.referencia.trim() ? ` (referencia ${d.referencia.trim()})` : ''
   const obra = d.obraServicio.trim() ? ` correspondiente a «${d.obraServicio.trim()}»` : ''
   const equiv = d.equivalenciaTexto ? ` (${d.equivalenciaTexto})` : ''
+  const extraExcl = d.excluidasResumen ? ` ${d.excluidasResumen}` : ''
   return (
     `Por medio de la presente acta se deja constancia de que las ${d.cantidadNotas} notas de despacho ` +
     `emitidas como respaldo de salida / convenio por ${d.empresaNombre} a favor de ${dest} quedan ` +
     `administrativamente cerradas y saldadas mediante compensación triangular de cuentas, en virtud ` +
     `de la obra o servicio ejecutado por ${dest}${obra}${ref}${equiv} y de la obligación asumida por ${grupo} ` +
-    `(mismo grupo empresarial). En consecuencia, el saldo pendiente entre las partes queda en $ 0,00.`
+    `(mismo grupo empresarial). En consecuencia, el saldo pendiente entre las partes por este convenio queda en $ 0,00.${extraExcl}`
   )
 }
 
@@ -236,6 +239,7 @@ export function ModalCierreCompensacion({
 
   const [hastaFechaNotas, setHastaFechaNotas] = useState('')
   const [excluidasIds, setExcluidasIds] = useState<number[]>([])
+  const [notaExcluidasTexto, setNotaExcluidasTexto] = useState('')
   const [mostrarListaNotas, setMostrarListaNotas] = useState(false)
   const [buscaNotaLista, setBuscaNotaLista] = useState('')
 
@@ -340,9 +344,11 @@ export function ModalCierreCompensacion({
       setUnidadRef(borrador.unidadRef || 'M3')
       setHastaFechaNotas(borrador.hastaFechaNotas ?? '')
       setExcluidasIds(Array.isArray(borrador.excluidasIds) ? borrador.excluidasIds : [])
+      setNotaExcluidasTexto(borrador.notaExcluidasTexto ?? '')
     } else {
       setHastaFechaNotas('')
       setExcluidasIds([])
+      setNotaExcluidasTexto('')
     }
     setConfirmandoCierre(false)
   }, [grupoElegido, gruposConvenio])
@@ -380,6 +386,7 @@ export function ModalCierreCompensacion({
         unidadRef,
         hastaFechaNotas,
         excluidasIds,
+        notaExcluidasTexto,
       }
       localStorage.setItem(`${PREFIJO_BORRADOR}${grupoElegido}`, JSON.stringify(borrador))
     } catch {
@@ -398,6 +405,7 @@ export function ModalCierreCompensacion({
     unidadRef,
     hastaFechaNotas,
     excluidasIds,
+    notaExcluidasTexto,
   ])
 
   const hayConvenio = hayConvenioPantalla || gruposConvenio.length > 0
@@ -479,6 +487,21 @@ export function ModalCierreCompensacion({
     ? `equivalente referencial ${dinero(moneda, equivalencia.montoReferencia)} ÷ ${dinero(moneda, equivalencia.precioUnitario)}/${(unidadRef || 'M3').toUpperCase()} = ${equivalencia.volumenEquivalente.toLocaleString('es-VE', { minimumFractionDigits: 2, maximumFractionDigits: 2 })} ${(unidadRef || 'M3').toUpperCase()}`
     : ''
 
+  const textoTratamientoExcluidas =
+    notaExcluidasTexto.trim() ||
+    `Imputadas al prepago del destinatario hacia ${empresa.razonSocial} (no entran en el convenio).`
+
+  const excluidasResumenAuto = useMemo(() => {
+    if (notasExcluidas.length === 0) return ''
+    const nums = [...notasExcluidas]
+      .sort((a, b) => a.numero.localeCompare(b.numero, 'es', { numeric: true }))
+      .map((n) => n.numero)
+      .slice(0, 8)
+      .join(', ')
+    const mas = notasExcluidas.length > 8 ? ` y ${notasExcluidas.length - 8} más` : ''
+    return `Las ${notasExcluidas.length} nota${notasExcluidas.length === 1 ? '' : 's'} excluida${notasExcluidas.length === 1 ? '' : 's'} (${nums}${mas}) no entra${notasExcluidas.length === 1 ? '' : 'n'} en este convenio: ${textoTratamientoExcluidas}`
+  }, [notasExcluidas, textoTratamientoExcluidas])
+
   // Redacción automática en vivo mientras el usuario no la edite manualmente
   useEffect(() => {
     if (conceptoEditadoManual) return
@@ -491,6 +514,7 @@ export function ModalCierreCompensacion({
         cantidadNotas: notasElegidas.length,
         obraServicio,
         equivalenciaTexto: equivalenciaTextoAuto,
+        excluidasResumen: excluidasResumenAuto,
       }),
     )
   }, [
@@ -502,6 +526,7 @@ export function ModalCierreCompensacion({
     notasElegidas.length,
     obraServicio,
     equivalenciaTextoAuto,
+    excluidasResumenAuto,
   ])
 
   const notasAbiertas = useMemo(
@@ -525,6 +550,8 @@ export function ModalCierreCompensacion({
       emitidoPor,
       momento: new Date(),
       notas: notasParaPdf,
+      notasExcluidas,
+      notaExcluidasTexto: textoTratamientoExcluidas,
       materiales,
       destinatario: destinatario.trim() || 'Por indicar',
       destinatarioRif: destinatarioRif.trim(),
@@ -812,7 +839,7 @@ export function ModalCierreCompensacion({
                 </div>
                 <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
                   <span className="text-ink/55">
-                    Desmarca las notas que no entran en este convenio (las más recientes salen primero).
+                    Desmarca las notas que no entran en este convenio (ej. las imputadas a prepago; las más recientes salen primero).
                   </span>
                   {notasExcluidas.length > 0 ? (
                     <Button
@@ -885,6 +912,15 @@ export function ModalCierreCompensacion({
                     </table>
                   )}
                 </div>
+                {notasExcluidas.length > 0 ? (
+                  <Input
+                    label={`Tratamiento de las ${notasExcluidas.length} nota${notasExcluidas.length === 1 ? '' : 's'} excluida${notasExcluidas.length === 1 ? '' : 's'} (sale aparte en el PDF)`}
+                    sinNormalizar
+                    value={notaExcluidasTexto}
+                    onChange={(e) => setNotaExcluidasTexto(e.target.value)}
+                    placeholder={`Ej. Entran en el prepago del destinatario hacia ${empresa.razonSocial}.`}
+                  />
+                ) : null}
               </div>
             ) : null}
             {hayConvenio && grupoElegido === 'PANTALLA' ? (
@@ -1238,6 +1274,7 @@ export function ModalCierreCompensacion({
                       setPrecioRefTexto('')
                       setHastaFechaNotas('')
                       setExcluidasIds([])
+                      setNotaExcluidasTexto('')
                       setConceptoEditadoManual(false)
                     }}
                   >
