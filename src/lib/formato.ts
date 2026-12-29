@@ -358,15 +358,11 @@ export const esCedula = (valor: string | null | undefined) =>
   /^[VE]-[0-9]{6,8}$/.test((valor ?? '').trim())
 
 /**
- * El documento vestido para el ojo: `V-12345678` se lee `V-12.345.678`.
- *
- * Christopher: «la base no necesariamente debe guardar los puntos... pero la
- * pantalla deberá mostrarlo». Ocho o nueve cifras seguidas no se leen; con los
- * puntos se comparan de un vistazo contra el carnet que se tiene delante, que
- * es justo cuando se cazan los dígitos cambiados de sitio.
- *
- * El dígito verificador del RIF se queda aparte, detrás de su guion:
- * `J-29.820.894-5`.
+ * El documento vestido para el ojo:
+ * - Cédulas (`V-12345678`, `E-1234567`): llevan puntos de millar (`V-12.345.678`)
+ *   para compararlas de un vistazo contra el carnet.
+ * - RIF (`J-12345678-9`, `G-20000000-1`, `V-12345678-9`): NO lleva puntos de
+ *   separación (formato SENIAT); solo letra, guion, cifras y dígito verificador.
  *
  * Lo que no reconoce lo devuelve tal cual. Un documento viejo mal guardado se
  * enseña como está, y así se ve que está mal.
@@ -379,8 +375,17 @@ export function documento(valor: string | null | undefined): string {
   if (!m) return s
 
   const [, letra, cifras, verificador] = m
+  const tipo = letra.toUpperCase()
+
+  if (verificador || tipo === 'J' || tipo === 'G' || cifras.length === 9) {
+    if (!verificador && cifras.length === 9) {
+      return `${tipo}-${cifras.slice(0, 8)}-${cifras.slice(-1)}`
+    }
+    return `${tipo}-${cifras}${verificador ? `-${verificador}` : ''}`
+  }
+
   const conPuntos = cifras.replace(/\B(?=(\d{3})+(?!\d))/g, '.')
-  return `${letra.toUpperCase()}-${conPuntos}${verificador ? `-${verificador}` : ''}`
+  return `${tipo}-${conPuntos}`
 }
 
 // ---------------------------------------------------------------------------
