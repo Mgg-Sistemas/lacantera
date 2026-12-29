@@ -7186,7 +7186,7 @@ Si no debe nadie: **Sin saldos por cobrar**, con el texto **Todas las facturas e
 
 **Facturación › Inversión** *(solo para administración, tesorería y gerencia)*
 
-Consolida en un solo sitio **cuánto hay en caja hoy**, **cuánto se gastó en el período** (compras pagadas, nómina cerrada y gastos operativos transcritos, separados para no repetir), **cuánto dinero se ha invertido** (aportes detectados/marcados en Tesorería y transferencias externas entre empresas del dueño) y **cuánto quedó** (resultado operativo, posición neta y cruce frente a lo invertido). En **Desglose para cruzar** marca automáticamente posibles duplicados entre facturas de Gastos y órdenes de Compra para poder excluirlos con un clic, y permite descargar **CSV (Excel)** y **Reporte PDF** con opciones de qué secciones mostrar.
+Consolida en un solo sitio **cuánto hay en caja hoy**, **cuánto se gastó en el período** (compras pagadas, nómina cerrada y gastos operativos transcritos, separados para no repetir), **cuánto dinero se ha invertido** (aportes guardados permanentemente en `aportes_inversion` —ya sea clasificados desde una entrada de Tesorería con **Guardar fijo** o registrados como aportes/transferencias desde otras empresas del dueño, con anulación por motivo y sin borrado—) y **cuánto quedó** (resultado operativo, posición neta y cruce frente a lo invertido). En **Desglose para cruzar** marca automáticamente posibles duplicados entre facturas de Gastos y órdenes de Compra para poder excluirlos con un clic, y permite descargar **CSV (Excel)** y **Reporte PDF** con opciones de qué secciones mostrar.
 
 ### 21.5 El libro de ventas
 

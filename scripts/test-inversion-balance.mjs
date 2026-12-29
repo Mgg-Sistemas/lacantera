@@ -203,7 +203,32 @@ assert.equal(res.ventasCobradasUsd, 3000)
 assert.equal(res.resultadoCruceUsd, 1380) // 3000 - 1620
 assert.equal(res.saldoVsInversionUsd, -1320) // 1380 - 2700
 
-// 5. Nombre de archivo refleja todas las opciones apagadas
+// 5. Movimiento ya guardado en aportes_inversion NO se duplica con la caja
+const sinDuplicar = resumirBalanceInversion({
+  cuentas: [],
+  porCobrarFacturasUsd: 0,
+  porCobrarNotasUsd: 0,
+  porPagarPorMoneda: null,
+  libro: [
+    { id: 77, numero: 'I-77', fecha: '2026-12-10', cuenta: 'Banco USD', moneda: 'USD', tipo: 'INGRESO', signo: 1, monto: 1500, debe: 1500, haber: 0, monto_usd: 1500, concepto: 'Aporte grupo', referencia: null, contraparte: 'Empresa Grupo', categoria_nombre: null },
+  ],
+  docsInforme: [],
+  idsMovimientosAporte: new Set([77]),
+  idsMovimientosYaRegistrados: new Set([77]),
+  idsDocsExcluidos: new Set(),
+  aportesExternos: [
+    { id: 'db-1', fecha: '2026-12-10', origen: 'Empresa Grupo', concepto: 'Aporte grupo', moneda: 'USD', monto: 1500, montoUsd: 1500 },
+  ],
+  incluirCompras: true,
+  incluirNomina: true,
+  incluirGastos: true,
+})
+assert.equal(sinDuplicar.aportesEnCajaUsd, 0)
+assert.equal(sinDuplicar.entradasCajaUsd, 0)
+assert.equal(sinDuplicar.aportesExternosUsd, 1500)
+assert.equal(sinDuplicar.totalInvertidoUsd, 1500)
+
+// 6. Nombre de archivo refleja todas las opciones apagadas
 assert.equal(
   nombreArchivoInversion({
     desde: '2026-12-01',

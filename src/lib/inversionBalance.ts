@@ -269,6 +269,8 @@ export function resumirBalanceInversion(entrada: {
   libro: ReadonlyArray<MovimientoCajaMinimo>
   docsInforme: ReadonlyArray<DocInformeMinimo>
   idsMovimientosAporte: ReadonlySet<number>
+  /** Movimientos de Tesorería ya guardados en `aportes_inversion` (no se cuentan dos veces). */
+  idsMovimientosYaRegistrados?: ReadonlySet<number>
   idsDocsExcluidos: ReadonlySet<string>
   aportesExternos: ReadonlyArray<AporteExterno>
   incluirCompras: boolean
@@ -313,6 +315,7 @@ export function resumirBalanceInversion(entrada: {
       continue
     }
     if (m.tipo === 'APERTURA') continue
+    if (entrada.idsMovimientosYaRegistrados?.has(m.id)) continue
 
     const usd = Math.abs(Number(m.monto_usd ?? 0))
     const esAporte = m.signo > 0 && entrada.idsMovimientosAporte.has(m.id)

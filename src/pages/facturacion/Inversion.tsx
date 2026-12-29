@@ -4,13 +4,13 @@ import {
   AlertTriangle,
   ArrowDownLeft,
   ArrowUpRight,
+  Ban,
   Building2,
   Coins,
   Download,
   FileText,
   Landmark,
   Plus,
-  Trash2,
   Wallet,
 } from 'lucide-react'
 import { PageHeader } from '@/components/PageHeader'
@@ -38,6 +38,15 @@ import { leerLibroDeDinero, leerPendientePorMoneda } from '@/lib/api/tesoreriaRe
 import { usePorCobrar } from '@/lib/api/facturacion'
 import { useNotasEntrega } from '@/lib/api/ventas'
 import { traerInformeGastosYVentas, type DocumentoDelInforme } from '@/lib/api/gastos'
+import {
+  ETIQUETA_TIPO_APORTE,
+  OPCIONES_TIPO_APORTE,
+  useAnularAporteInversion,
+  useAportesInversion,
+  useRegistrarAporteInversion,
+  type AporteInversion,
+  type TipoAporteInversion,
+} from '@/lib/api/inversion'
 import type { ArchivoArmado } from '@/lib/ficha/armado'
 import {
   esMovimientoPosibleAporte,
@@ -175,16 +184,23 @@ export function Inversion() {
   // Exclusiones de documentos en el cruce (para evitar doble conteo)
   const [docsExcluidos, setDocsExcluidos] = useState<Set<string>>(() => new Set())
 
-  // Aportes / transferencias del dueño desde otras empresas (fuera de esta cuenta)
-  const [aportesExternos, setAportesExternos] = useState<AporteExterno[]>([])
+  // Aportes / transferencias del dueño guardados en Supabase (aportes_inversion)
+  const registrarAporte = useRegistrarAporteInversion()
+  const anularAporte = useAnularAporteInversion()
   const [apFecha, setApFecha] = useState(hoy)
   const [apOrigen, setApOrigen] = useState('')
+  const [apTipo, setApTipo] = useState<TipoAporteInversion>('TRANSFERENCIA_GRUPO')
   const [apConcepto, setApConcepto] = useState('')
   const [apReferencia, setApReferencia] = useState('')
   const [apMoneda, setApMoneda] = useState('USD')
   const [apMonto, setApMonto] = useState('')
   const [apTasa, setApTasa] = useState('')
+  const [apObservacion, setApObservacion] = useState('')
   const [apError, setApError] = useState<string | null>(null)
+  const [apAviso, setApAviso] = useState<string | null>(null)
+  const [anulandoAporte, setAnulandoAporte] = useState<AporteInversion | null>(null)
+  const [motivoAnulacion, setMotivoAnulacion] = useState('')
+  const [errorAnulacion, setErrorAnulacion] = useState<string | null>(null)
 
   const [buscaCruce, setBuscaCruce] = useState('')
   const [filtroOrigen, setFiltroOrigen] = useState('TODOS')
@@ -223,17 +239,48 @@ export function Inversion() {
     enabled: rangoValido,
   })
 
+  const aportesQ = useAportesInversion(rango.desde, rango.hasta, rangoValido)
+
+  const aportesVigentes = useMemo(
+    () => (aportesQ.data ?? []).filter((a) => a.anulado_en === null),
+    [aportesQ.data],
+  )
+
+  const idsMovimientosYaRegistrados = useMemo(() => {
+    const s = new Set<number>()
+    for (const a of aportesVigentes) {
+      if (a.tesoreria_movimiento_id != null) s.add(a.tesoreria_movimiento_id)
+    }
+    return s
+  }, [aportesVigentes])
+
+  const aportesExternos = useMemo<AporteExterno[]>(
+    () =>
+      aportesVigentes.map((a) => ({
+        id: String(a.id),
+        fecha: a.fecha,
+        origen: a.origen,
+        concepto: a.concepto,
+        referencia: a.referencia || a.numero,
+        moneda: a.moneda,
+        monto: Number(a.monto),
+        montoUsd: Number(a.monto_usd),
+      })),
+    [aportesVigentes],
+  )
+
   const idsMovimientosAporte = useMemo(() => {
     const s = new Set<number>()
     for (const m of libroQ.data ?? []) {
       if (m.signo <= 0 || m.tipo === 'TRANSFERENCIA' || m.tipo === 'APERTURA') continue
+      if (idsMovimientosYaRegistrados.has(m.id)) continue
       const sugerido = esMovimientoPosibleAporte(m)
       if ((sugerido && !aportesQuitados.has(m.id)) || aportesActivados.has(m.id)) {
         s.add(m.id)
       }
     }
     return s
-  }, [libroQ.data, aportesActivados, aportesQuitados])
+  }, [libroQ.data, aportesActivados, aportesQuitados, idsMovimientosYaRegistrados])
 
   const porCobrarFacturasUsd = useMemo(
     () => (porCobrarFact.data ?? []).reduce((s, f) => s + Number(f.saldo_usd ?? 0), 0),
@@ -257,6 +304,7 @@ export function Inversion() {
         libro: libroQ.data ?? [],
         docsInforme: informeQ.data?.docs ?? [],
         idsMovimientosAporte,
+        idsMovimientosYaRegistrados,
         idsDocsExcluidos: docsExcluidos,
         aportesExternos,
         incluirCompras,
@@ -271,6 +319,7 @@ export function Inversion() {
       libroQ.data,
       informeQ.data?.docs,
       idsMovimientosAporte,
+      idsMovimientosYaRegistrados,
       docsExcluidos,
       aportesExternos,
       incluirCompras,
@@ -338,40 +387,94 @@ export function Inversion() {
     })
   }
 
-  const agregarAporteExterno = () => {
+  const agregarAporteExterno = async () => {
     setApError(null)
+    setApAviso(null)
     const monto = aNum(apMonto)
     if (!apFecha || !apOrigen.trim() || !apConcepto.trim() || monto <= 0) {
       setApError('Complete fecha, empresa/origen, concepto y un monto mayor a cero.')
       return
     }
-    let montoUsd = monto
-    if (apMoneda !== 'USD') {
-      const tasa = aNum(apTasa)
-      if (tasa <= 0) {
-        setApError('Indique la tasa de cambio en Bs por USD para convertir este aporte.')
-        return
-      }
-      montoUsd = apMoneda === 'VES' ? monto / tasa : monto * tasa
+    const tasa = apMoneda !== 'USD' && apTasa.trim() ? aNum(apTasa) : null
+    if (tasa !== null && tasa <= 0) {
+      setApError('La tasa indicada debe ser mayor a cero (o déjala vacía para usar la tasa BCV del día).')
+      return
     }
-    setAportesExternos((prev) => [
-      {
-        id: `${Date.now()}-${prev.length}`,
+    try {
+      const numero = await registrarAporte.mutateAsync({
         fecha: apFecha,
         origen: apOrigen.trim(),
+        tipo: apTipo,
         concepto: apConcepto.trim(),
-        referencia: apReferencia.trim() || undefined,
+        referencia: apReferencia.trim() || null,
         moneda: apMoneda,
         monto,
-        montoUsd: Math.round((montoUsd + Number.EPSILON) * 100) / 100,
-      },
-      ...prev,
-    ])
-    setApOrigen('')
-    setApConcepto('')
-    setApReferencia('')
-    setApMonto('')
-    setApTasa('')
+        tasa_usd: tasa,
+        entro_a_caja: false,
+        observacion: apObservacion.trim() || null,
+      })
+      setApAviso(`Aporte guardado en la base: ${numero}.`)
+      setApOrigen('')
+      setApConcepto('')
+      setApReferencia('')
+      setApMonto('')
+      setApTasa('')
+      setApObservacion('')
+    } catch (e) {
+      setApError(enCastellano(e))
+    }
+  }
+
+  const guardarMovimientoComoAporte = async (m: (typeof movimientosEntradaCaja)[number]) => {
+    setApError(null)
+    setApAviso(null)
+    const monto = Math.abs(Number(m.monto ?? 0))
+    if (monto <= 0) {
+      setApError('El movimiento no tiene un monto válido.')
+      return
+    }
+    const tasa =
+      m.moneda === 'VES'
+        ? Number(m.tasa_usd) || null
+        : m.moneda === 'USD'
+          ? 1
+          : null
+    try {
+      const numero = await registrarAporte.mutateAsync({
+        fecha: m.fecha.slice(0, 10),
+        origen: m.contraparte || m.cuenta || 'Aporte en caja',
+        tipo: 'TRANSFERENCIA_GRUPO',
+        concepto: m.concepto,
+        referencia: m.referencia || m.numero,
+        moneda: m.moneda,
+        monto,
+        tasa_usd: tasa,
+        entro_a_caja: true,
+        cuenta_tesoreria_id: m.cuenta_id,
+        tesoreria_movimiento_id: m.id,
+        observacion: `Clasificado desde Tesorería (${m.numero})`,
+      })
+      setApAviso(`Movimiento ${m.numero} guardado permanentemente como ${numero}.`)
+    } catch (e) {
+      setApError(enCastellano(e))
+    }
+  }
+
+  const confirmarAnularAporte = async () => {
+    if (!anulandoAporte) return
+    setErrorAnulacion(null)
+    if (motivoAnulacion.trim().length < 4) {
+      setErrorAnulacion('Escribe un motivo de al menos 4 caracteres.')
+      return
+    }
+    try {
+      await anularAporte.mutateAsync({ id: anulandoAporte.id, motivo: motivoAnulacion.trim() })
+      setApAviso(`Aporte ${anulandoAporte.numero} anulado.`)
+      setAnulandoAporte(null)
+      setMotivoAnulacion('')
+    } catch (e) {
+      setErrorAnulacion(enCastellano(e))
+    }
   }
 
   const generarPdf = async () => {
@@ -439,9 +542,10 @@ export function Inversion() {
     pendiente.isPending ||
     libroQ.isPending ||
     informeQ.isPending ||
+    aportesQ.isPending ||
     porCobrarFact.isPending ||
     notasPend.isPending
-  const errorBase = cuentas.error || pendiente.error || libroQ.error || informeQ.error
+  const errorBase = cuentas.error || pendiente.error || libroQ.error || informeQ.error || aportesQ.error
 
   return (
     <>
@@ -681,27 +785,30 @@ export function Inversion() {
                         <th className="py-2 font-medium">Cuenta / Concepto</th>
                         <th className="py-2 text-right font-medium">Monto</th>
                         <th className="py-2 text-right font-medium">USD</th>
+                        <th className="py-2 pl-2 text-right font-medium">Guardar</th>
                       </tr>
                     </thead>
                     <tbody>
                       {movimientosEntradaCaja.length === 0 ? (
                         <tr>
-                          <td colSpan={5} className="text-ink/45 py-6 text-center text-sm">
+                          <td colSpan={6} className="text-ink/45 py-6 text-center text-sm">
                             Sin entradas registradas en Tesorería en este período.
                           </td>
                         </tr>
                       ) : (
                         movimientosEntradaCaja.map((m) => {
                           const sugerido = esMovimientoPosibleAporte(m)
-                          const marcado = idsMovimientosAporte.has(m.id)
+                          const yaGuardado = idsMovimientosYaRegistrados.has(m.id)
+                          const marcado = yaGuardado || idsMovimientosAporte.has(m.id)
                           return (
                             <tr key={m.id} className="border-hairline border-b last:border-0">
                               <td className="py-2 pr-2">
                                 <input
                                   type="checkbox"
                                   checked={marcado}
+                                  disabled={yaGuardado}
                                   onChange={() => alternarAporteCaja(m.id, sugerido)}
-                                  className="accent-royal-600 size-4 cursor-pointer"
+                                  className="accent-royal-600 size-4 cursor-pointer disabled:cursor-not-allowed"
                                   aria-label={`Marcar movimiento ${m.numero} como aporte`}
                                 />
                               </td>
@@ -709,7 +816,11 @@ export function Inversion() {
                               <td className="py-2">
                                 <p className="text-ink/85 font-medium">
                                   {m.concepto}
-                                  {sugerido ? <Chip tone="warning" className="ml-2">Sugerido</Chip> : null}
+                                  {yaGuardado ? (
+                                    <Chip tone="success" className="ml-2">Guardado</Chip>
+                                  ) : sugerido ? (
+                                    <Chip tone="warning" className="ml-2">Sugerido</Chip>
+                                  ) : null}
                                 </p>
                                 <p className="text-ink/45 text-xs">
                                   {[m.cuenta, m.contraparte, m.referencia || m.numero].filter(Boolean).join(' · ')}
@@ -718,6 +829,20 @@ export function Inversion() {
                               <td className="tabular text-ink/75 py-2 text-right">{dinero(m.moneda, m.monto)}</td>
                               <td className="tabular text-ink/90 py-2 text-right font-medium">
                                 {dolares(m.monto_usd ?? 0)}
+                              </td>
+                              <td className="py-2 pl-2 text-right">
+                                {yaGuardado ? (
+                                  <span className="text-success text-xs font-medium">En base</span>
+                                ) : (
+                                  <Button
+                                    size="sm"
+                                    variant="outline"
+                                    disabled={registrarAporte.isPending}
+                                    onClick={() => void guardarMovimientoComoAporte(m)}
+                                  >
+                                    Guardar fijo
+                                  </Button>
+                                )}
                               </td>
                             </tr>
                           )
@@ -730,13 +855,19 @@ export function Inversion() {
 
               <Card className="p-5">
                 <h2 className="text-ink/90 text-base font-semibold">
-                  Transferencias o pagos desde otras empresas del dueño
+                  Aportes y transferencias entre empresas del dueño
                 </h2>
                 <p className="text-ink/55 mt-0.5 text-xs">
-                  Para incluir dinero que el dueño envió o pagó desde cuentas de sus otras empresas. <strong>Nota:</strong> mientras no se cree la tabla permanente en Supabase, estos registros son solo de esta sesión para armar el cruce y el PDF.
+                  Se guardan de forma permanente en la base de datos (sin borrado: solo anulación con motivo). Si dejas la tasa vacía en Bs o EUR, el sistema usa la tasa BCV del día.
                 </p>
                 <div className="mt-4 grid gap-3 sm:grid-cols-3">
                   <Input label="Fecha" type="date" value={apFecha} onChange={(e) => setApFecha(e.target.value)} />
+                  <Select
+                    label="Tipo"
+                    value={apTipo}
+                    onChange={(e) => setApTipo(e.target.value as TipoAporteInversion)}
+                    opciones={OPCIONES_TIPO_APORTE}
+                  />
                   <Input
                     label="Empresa / origen"
                     value={apOrigen}
@@ -776,49 +907,85 @@ export function Inversion() {
                   />
                   {apMoneda !== 'USD' ? (
                     <Input
-                      label={apMoneda === 'VES' ? 'Tasa BCV (Bs/USD)' : 'Factor USD'}
+                      label={apMoneda === 'VES' ? 'Tasa Bs/USD (opcional)' : 'Factor USD (opcional)'}
                       type="number"
                       value={apTasa}
                       onChange={(e) => setApTasa(e.target.value)}
-                      placeholder="Ej. 950,00"
+                      placeholder="Vacío = BCV del día"
                     />
                   ) : null}
+                  <Input
+                    label="Observación (opcional)"
+                    sinNormalizar
+                    value={apObservacion}
+                    onChange={(e) => setApObservacion(e.target.value)}
+                    placeholder="Detalle adicional"
+                  />
                   <div className="flex items-end">
-                    <Button icon={<Plus />} onClick={agregarAporteExterno}>
-                      Añadir al cruce
+                    <Button
+                      icon={<Plus />}
+                      disabled={registrarAporte.isPending}
+                      onClick={() => void agregarAporteExterno()}
+                    >
+                      {registrarAporte.isPending ? 'Guardando…' : 'Guardar aporte'}
                     </Button>
                   </div>
                 </div>
                 {apError ? <p className="text-danger mt-2 text-xs font-medium">{apError}</p> : null}
+                {apAviso ? <p className="text-success mt-2 text-xs font-medium">{apAviso}</p> : null}
 
-                {aportesExternos.length > 0 ? (
+                {(aportesQ.data ?? []).length > 0 ? (
                   <div className="border-hairline mt-4 divide-y rounded-[8px] border">
-                    {aportesExternos.map((a) => (
-                      <div key={a.id} className="flex flex-wrap items-center justify-between gap-2 px-3.5 py-2.5 text-sm">
-                        <div>
-                          <p className="text-ink/85 font-medium">
-                            {a.origen} · {a.concepto}
-                          </p>
-                          <p className="text-ink/45 text-xs">
-                            {fecha(a.fecha)}{a.referencia ? ` · Ref. ${a.referencia}` : ''}
-                          </p>
+                    {(aportesQ.data ?? []).map((a) => {
+                      const anulado = a.anulado_en !== null
+                      return (
+                        <div
+                          key={a.id}
+                          className={cn(
+                            'flex flex-wrap items-center justify-between gap-2 px-3.5 py-2.5 text-sm',
+                            anulado && 'opacity-55',
+                          )}
+                        >
+                          <div>
+                            <p className={cn('text-ink/85 font-medium', anulado && 'line-through')}>
+                              {a.numero} · {a.origen} · {a.concepto}
+                            </p>
+                            <p className="text-ink/45 text-xs">
+                              {fecha(a.fecha)} · {ETIQUETA_TIPO_APORTE[a.tipo]}
+                              {a.referencia ? ` · Ref. ${a.referencia}` : ''}
+                              {a.entro_a_caja ? ' · En caja' : ' · Externo'}
+                              {anulado && a.motivo_anulacion ? ` · Anulado: ${a.motivo_anulacion}` : ''}
+                            </p>
+                          </div>
+                          <div className="flex items-center gap-3">
+                            {anulado ? <Chip tone="danger">Anulado</Chip> : null}
+                            <span className={cn('tabular font-medium', anulado && 'line-through')}>
+                              {dinero(a.moneda, a.monto)}
+                              {a.moneda !== 'USD' ? ` (≈ ${dolares(a.monto_usd)})` : ''}
+                            </span>
+                            {!anulado ? (
+                              <Button
+                                variant="ghost"
+                                size="sm"
+                                icon={<Ban />}
+                                aria-label={`Anular aporte ${a.numero}`}
+                                onClick={() => {
+                                  setErrorAnulacion(null)
+                                  setMotivoAnulacion('')
+                                  setAnulandoAporte(a)
+                                }}
+                              />
+                            ) : null}
+                          </div>
                         </div>
-                        <div className="flex items-center gap-3">
-                          <span className="tabular font-medium">
-                            {dinero(a.moneda, a.monto)}{a.moneda !== 'USD' ? ` (≈ ${dolares(a.montoUsd)})` : ''}
-                          </span>
-                          <Button
-                            variant="ghost"
-                            size="sm"
-                            icon={<Trash2 />}
-                            aria-label="Quitar aporte"
-                            onClick={() => setAportesExternos((prev) => prev.filter((x) => x.id !== a.id))}
-                          />
-                        </div>
-                      </div>
-                    ))}
+                      )
+                    })}
                   </div>
-                ) : null}
+                ) : (
+                  <p className="text-ink/45 mt-4 text-xs">
+                    No hay aportes ni inversiones guardados en este período.
+                  </p>
+                )}
               </Card>
             </div>
           ) : null}
@@ -954,6 +1121,44 @@ export function Inversion() {
             <Interruptor encendido={conCrucePdf} onCambio={setConCrucePdf} etiqueta="Incluir hoja de cruce detallada" />
           </div>
           {fallaPdf ? <ErrorDeCarga error={new Error(fallaPdf)} className="mt-3" /> : null}
+        </Modal>
+      ) : null}
+
+      {anulandoAporte ? (
+        <Modal
+          abierto
+          onCerrar={() => {
+            if (!anularAporte.isPending) setAnulandoAporte(null)
+          }}
+          titulo={`Anular ${anulandoAporte.numero}`}
+          descripcion="El registro no se borra: queda visible tachado con el motivo y deja de sumar en el balance."
+          acciones={
+            <>
+              <Button
+                variant="ghost"
+                disabled={anularAporte.isPending}
+                onClick={() => setAnulandoAporte(null)}
+              >
+                Cancelar
+              </Button>
+              <Button
+                variant="danger"
+                disabled={anularAporte.isPending}
+                onClick={() => void confirmarAnularAporte()}
+              >
+                {anularAporte.isPending ? 'Anulando…' : 'Confirmar anulación'}
+              </Button>
+            </>
+          }
+        >
+          <Input
+            label="Motivo de la anulación"
+            sinNormalizar
+            value={motivoAnulacion}
+            onChange={(e) => setMotivoAnulacion(e.target.value)}
+            placeholder="Ej. Cargado por error o duplicado"
+          />
+          {errorAnulacion ? <p className="text-danger mt-2 text-xs font-medium">{errorAnulacion}</p> : null}
         </Modal>
       ) : null}
 
