@@ -791,7 +791,7 @@ export async function leerTodasNotasConvenio(): Promise<NotaEntrega[]> {
       .from('v_notas_entrega')
       .select('*')
       .neq('estado', 'ANULADA')
-      .or('facturable.eq.false,and(nota_salida.not.is.null,total_usd.eq.0)')
+      .or('facturable.eq.false,and(nota_salida.not.is.null,total_usd.is.null),and(nota_salida.not.is.null,total_usd.eq.0)')
       .order('fecha', { ascending: false })
       .order('id', { ascending: false })
       .range(desde, desde + TANDA - 1)

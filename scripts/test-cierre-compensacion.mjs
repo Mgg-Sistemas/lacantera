@@ -288,4 +288,10 @@ const combinado = filtrarNotasParaCierre(muestraNotas, {
 assert.deepEqual(combinado.incluidas.map((n) => n.id), [2])
 assert.equal(combinado.excluidas.length, 3)
 
+const porNumeros = filtrarNotasParaCierre(muestraNotas, {
+  excluidasNumeros: new Set(['NE-3', 'NE-4']),
+})
+assert.deepEqual(porNumeros.incluidas.map((n) => n.id), [1, 2])
+assert.deepEqual(porNumeros.excluidas.map((n) => n.id), [3, 4])
+
 console.log('✓ Todas las pruebas de cierre por compensación pasaron limpias.')

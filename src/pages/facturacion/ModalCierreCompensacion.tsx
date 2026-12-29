@@ -139,7 +139,7 @@ interface ResultadoLote {
 
 function esNotaDeConvenio(n: NotaEntrega): boolean {
   if (n.estado === 'ANULADA') return false
-  return !n.facturable || (Boolean(n.nota_salida) && Number(n.total_usd) === 0)
+  return !n.facturable || (Boolean(n.nota_salida) && (n.total_usd == null || Number(n.total_usd) === 0))
 }
 
 function numeroDeTexto(valor: string): number {
@@ -362,7 +362,18 @@ export function ModalCierreCompensacion({
       )
       setUnidadRef(configBase.unidad_ref || 'M3')
       setHastaFechaNotas(configBase.hasta_fecha_notas ?? '')
-      setExcluidasIds([])
+      const numsExcl = new Set(
+        (configBase.excluidas_numeros ?? [])
+          .map((x) => x.trim().toUpperCase())
+          .filter(Boolean),
+      )
+      setExcluidasIds(
+        numsExcl.size > 0
+          ? g.notas
+              .filter((n) => numsExcl.has(n.numero.trim().toUpperCase()))
+              .map((n) => n.id)
+          : [],
+      )
       setNotaExcluidasTexto(configBase.nota_excluidas_texto ?? '')
       setConfigDeBase(true)
       setConfigAplicadaClave(firmaAplicacion)

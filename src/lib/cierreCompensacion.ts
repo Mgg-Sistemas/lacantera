@@ -596,24 +596,28 @@ export function validarSoportesPresupuesto<T extends ArchivoSoporteMinimo>(
  * exclusiones puntuales elegidas por la persona (por ejemplo, cuando entran
  * notas nuevas posteriores al convenio).
  */
-export function filtrarNotasParaCierre<T extends { id?: number; fecha?: string | null }>(
+export function filtrarNotasParaCierre<T extends { id?: number; numero?: string | null; fecha?: string | null }>(
   notas: ReadonlyArray<T>,
   opciones: {
     excluidasIds?: ReadonlySet<number>
+    excluidasNumeros?: ReadonlySet<string>
     hastaFecha?: string | null
   },
 ): { incluidas: T[]; excluidas: T[] } {
   const hasta = (opciones.hastaFecha ?? '').trim().slice(0, 10)
   const hayHasta = REGEX_FECHA_YMD.test(hasta)
   const idsExcl = opciones.excluidasIds
+  const numsExcl = opciones.excluidasNumeros
   const incluidas: T[] = []
   const excluidas: T[] = []
 
   for (const n of notas) {
     const porId = n.id != null && Boolean(idsExcl?.has(n.id))
+    const numNorm = (n.numero ?? '').trim().toUpperCase()
+    const porNumero = Boolean(numNorm && numsExcl?.has(numNorm))
     const fechaNota = (n.fecha ?? '').slice(0, 10)
     const porFecha = hayHasta && REGEX_FECHA_YMD.test(fechaNota) && fechaNota > hasta
-    if (porId || porFecha) excluidas.push(n)
+    if (porId || porNumero || porFecha) excluidas.push(n)
     else incluidas.push(n)
   }
 

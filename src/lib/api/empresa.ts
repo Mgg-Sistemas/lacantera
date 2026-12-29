@@ -102,6 +102,7 @@ export interface ConvenioCierreConfig {
   precio_ref_unidad: number | string | null
   unidad_ref: string | null
   hasta_fecha_notas: string | null
+  excluidas_numeros: string[] | null
   nota_excluidas_texto: string | null
   activo: boolean
 }
@@ -120,7 +121,7 @@ export function useConveniosCierreConfig(activo = true) {
       const { data, error } = await supabase
         .from('convenios_cierre_config')
         .select(
-          'id, cliente_id, referencia, fecha_presupuesto, obra_servicio, moneda, subtotal, iva_pct, incluir_iva, precio_ref_unidad, unidad_ref, hasta_fecha_notas, nota_excluidas_texto, activo',
+          'id, cliente_id, referencia, fecha_presupuesto, obra_servicio, moneda, subtotal, iva_pct, incluir_iva, precio_ref_unidad, unidad_ref, hasta_fecha_notas, excluidas_numeros, nota_excluidas_texto, activo',
         )
         .eq('activo', true)
       if (error) {
