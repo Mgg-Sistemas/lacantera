@@ -359,6 +359,107 @@ export function calcularTotalPartidas(
   return redondear2(total)
 }
 
+export interface DatosPresupuestoExtraidos {
+  referencia: string | null
+  fechaPresupuesto: string | null
+  obraServicio: string | null
+  subtotal: number | null
+  ivaPct: number | null
+  rif: string | null
+}
+
+function parsearMontoFlexible(bruto: string): number | null {
+  let s = bruto.replace(/[^0-9.,]/g, '')
+  if (!s) return null
+  const ultimo = Math.max(s.lastIndexOf('.'), s.lastIndexOf(','))
+  if (ultimo !== -1) {
+    const decimales = s.slice(ultimo + 1)
+    if (decimales.length <= 2) {
+      s = `${s.slice(0, ultimo).replace(/[.,]/g, '')}.${decimales}`
+    } else {
+      s = s.replace(/[.,]/g, '')
+    }
+  }
+  const n = Number(s)
+  return Number.isFinite(n) && n > 0 ? redondear2(n) : null
+}
+
+/**
+ * Extrae datos comunes (código, fecha, obra, RIF, sub-total e IVA %) desde un
+ * texto copiado y pegado de un presupuesto o correo. No requiere dependencias.
+ */
+export function extraerDatosPresupuesto(texto: string): DatosPresupuestoExtraidos {
+  const limpio = (texto ?? '').replace(/\r/g, '\n')
+
+  const refMatch =
+    /(?:COD\.?\s*PRES(?:UPUESTO)?|C[ÓO]DIGO(?:\s*PRESUPUESTO)?|PRESUPUESTO\s*(?:N[°º.]?)?|REF(?:ERENCIA)?\.?)\s*[:#]?\s*([A-Z0-9][A-Z0-9/_-]{3,})/i.exec(
+      limpio,
+    )
+  const referencia = refMatch?.[1]?.trim() || null
+
+  const fechaMatch = /\b(\d{1,2})\/(\d{1,2})\/(\d{4})\b/.exec(limpio)
+  let fechaPresupuesto: string | null = null
+  if (fechaMatch) {
+    const dia = Number(fechaMatch[1])
+    const mes = Number(fechaMatch[2])
+    const anio = Number(fechaMatch[3])
+    if (dia >= 1 && dia <= 31 && mes >= 1 && mes <= 12 && anio >= 2000 && anio <= 2100) {
+      fechaPresupuesto = `${anio}-${String(mes).padStart(2, '0')}-${String(dia).padStart(2, '0')}`
+    }
+  }
+
+  const obraMatch =
+    /OBRA\s*:\s*([^\n]+(?:\n(?!\s*(?:SUB[- ]?TOTAL|IVA|TOTAL|[A-ZÁÉÍÓÚÑ\s]{3,}:))[^\n]+){0,2})/i.exec(
+      limpio,
+    )
+  const obraServicio = obraMatch?.[1]?.replace(/\s+/g, ' ').trim() || null
+
+  const subMatch = /SUB[- ]?TOTAL(?:\s*[$USDVESBS]+)?\s*[: ]*\s*([0-9][0-9.,]*)/i.exec(limpio)
+  const subtotal = subMatch?.[1] ? parsearMontoFlexible(subMatch[1]) : null
+
+  const ivaMatch = /IVA\s*([0-9]{1,2}(?:[.,][0-9]{1,2})?)\s*%/i.exec(limpio)
+  const ivaPct = ivaMatch?.[1] ? parsearMontoFlexible(ivaMatch[1]) : null
+
+  const rifMatch = /\b([VEJG])-?([0-9]{2}\.?[0-9]{3}\.?[0-9]{3}|[0-9]{8})-?([0-9])\b/i.exec(limpio)
+  const rif = rifMatch
+    ? `${rifMatch[1].toUpperCase()}-${rifMatch[2].replace(/\./g, '')}-${rifMatch[3]}`
+    : null
+
+  return { referencia, fechaPresupuesto, obraServicio, subtotal, ivaPct, rif }
+}
+
+export interface GrupoConvenioCliente<T extends NotaParaCierreMinima = NotaParaCierreMinima> {
+  clave: string
+  clienteId: number | null
+  nombre: string
+  rif: string | null
+  notas: T[]
+}
+
+/** Agrupa notas vigentes de convenio por destinatario, ordenadas por mayor volumen. */
+export function agruparNotasConvenioPorCliente<
+  T extends NotaParaCierreMinima & { cliente?: string | null; cliente_rif?: string | null },
+>(notas: ReadonlyArray<T>): GrupoConvenioCliente<T>[] {
+  const mapa = new Map<string, GrupoConvenioCliente<T>>()
+  for (const n of notas) {
+    if (n.estado === 'ANULADA') continue
+    const clave = n.cliente_id != null ? `ID:${n.cliente_id}` : 'SIN_CLIENTE'
+    const actual = mapa.get(clave) ?? {
+      clave,
+      clienteId: n.cliente_id ?? null,
+      nombre: n.cliente?.trim() || 'Sin cliente asignado',
+      rif: n.cliente_rif ?? null,
+      notas: [],
+    }
+    if (!actual.rif && n.cliente_rif) actual.rif = n.cliente_rif
+    actual.notas.push(n)
+    mapa.set(clave, actual)
+  }
+  return [...mapa.values()].sort(
+    (a, b) => b.notas.length - a.notas.length || a.nombre.localeCompare(b.nombre, 'es'),
+  )
+}
+
 /** Construye un nombre de archivo legible que refleja los filtros y opciones apagadas. */
 export function nombreArchivoCierre(o: OpcionesNombreArchivoCierre): string {
   const partes = ['acta-cierre-compensacion']

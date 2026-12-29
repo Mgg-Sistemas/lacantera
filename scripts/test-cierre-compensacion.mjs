@@ -6,6 +6,7 @@
 */
 import assert from 'node:assert/strict'
 import {
+  agruparNotasConvenioPorCliente,
   agregarMarcaCierre,
   calcularEquivalenciaPorUnidad,
   calcularResumenFinancieroCierre,
@@ -13,6 +14,7 @@ import {
   construirMarcaCierre,
   datosDeCierre,
   estaCerradaPorCompensacion,
+  extraerDatosPresupuesto,
   nombreArchivoCierre,
   resumirNotasParaCierre,
 } from '../src/lib/cierreCompensacion.ts'
@@ -147,7 +149,31 @@ assert.equal(
   null,
 )
 
-// 6. Nombre dinámico del PDF reflejando opciones apagadas
+// 6. Extracción rápida desde texto pegado de presupuesto
+const ext = extraerDatosPresupuesto(
+  'PRESUPUESTO\nCOD. PRES: DEMO-P-2026-123\nFECHA: 5/9/2026\nRIF: J-12.345.678-9\nOBRA: Servicio de mantenimiento vial tramo norte.\nSUB-TOTAL $ 14.500,50\nIVA 16% 2.320,08\nTOTAL $ 16.820,58',
+)
+assert.equal(ext.referencia, 'DEMO-P-2026-123')
+assert.equal(ext.fechaPresupuesto, '2026-09-05')
+assert.equal(ext.rif, 'J-12345678-9')
+assert.equal(ext.obraServicio, 'Servicio de mantenimiento vial tramo norte.')
+assert.equal(ext.subtotal, 14500.5)
+assert.equal(ext.ivaPct, 16)
+
+// 7. Agrupación de notas de convenio por destinatario
+const grupos = agruparNotasConvenioPorCliente([
+  { numero: 'NE-1', cliente_id: 2, cliente: 'PROVEEDOR B', cliente_rif: 'J-22222222-2', estado: 'PENDIENTE' },
+  { numero: 'NE-2', cliente_id: 1, cliente: 'PROVEEDOR A', cliente_rif: 'J-11111111-1', estado: 'PENDIENTE' },
+  { numero: 'NE-3', cliente_id: 1, cliente: 'PROVEEDOR A', cliente_rif: 'J-11111111-1', estado: 'PENDIENTE' },
+  { numero: 'NE-4', cliente_id: null, cliente: null, cliente_rif: null, estado: 'PENDIENTE' },
+  { numero: 'NE-5', cliente_id: 1, cliente: 'PROVEEDOR A', cliente_rif: null, estado: 'ANULADA' },
+])
+assert.equal(grupos.length, 3)
+assert.equal(grupos[0].nombre, 'PROVEEDOR A')
+assert.equal(grupos[0].notas.length, 2)
+assert.equal(grupos[2].clave, 'SIN_CLIENTE')
+
+// 8. Nombre dinámico del PDF reflejando opciones apagadas
 assert.equal(
   nombreArchivoCierre({
     destinatario: 'Contratista Demo, C.A.',

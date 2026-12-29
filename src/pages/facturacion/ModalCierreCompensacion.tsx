@@ -1,6 +1,6 @@
-import { useMemo, useState } from 'react'
-import { useQueryClient } from '@tanstack/react-query'
-import { CheckCircle2, FileText, Plus, Trash2 } from 'lucide-react'
+import { useEffect, useMemo, useState } from 'react'
+import { useQuery, useQueryClient } from '@tanstack/react-query'
+import { CheckCircle2, FileText, Plus, Sparkles, Trash2 } from 'lucide-react'
 import { Modal } from '@/components/ui/Modal'
 import { Button } from '@/components/ui/Button'
 import { Input } from '@/components/ui/Input'
@@ -11,20 +11,72 @@ import { ErrorDeCarga } from '@/components/ui/Estado'
 import { enCastellano } from '@/lib/castellano'
 import { comoNumero, dinero } from '@/lib/formato'
 import { fechaCaracas } from '@/lib/cuentasPagadasDeNotas'
-import { editarNotaEntregaLote, type NotaEntrega } from '@/lib/api/ventas'
+import {
+  editarNotaEntregaLote,
+  leerTodasNotasConvenio,
+  type NotaEntrega,
+} from '@/lib/api/ventas'
 import type { EmpresaPapel } from '@/lib/ficha/papel'
 import type { ArchivoArmado } from '@/lib/ficha/armado'
 import type { MaterialDespachado } from '@/lib/ficha/notasDeEntregaReportePdf'
 import {
+  agruparNotasConvenioPorCliente,
   agregarMarcaCierre,
   calcularEquivalenciaPorUnidad,
   calcularResumenFinancieroCierre,
   calcularTotalPartidas,
   construirMarcaCierre,
   estaCerradaPorCompensacion,
+  extraerDatosPresupuesto,
   resumirNotasParaCierre,
   type PartidaPresupuestoCierre,
 } from '@/lib/cierreCompensacion'
+
+const CLAVE_EMPRESA_GRUPO = 'lacantera:cierre-empresa-grupo'
+const PREFIJO_BORRADOR = 'lacantera:cierre-borrador:'
+
+interface EmpresaGrupoGuardada {
+  nombre: string
+  rif: string
+  domicilio: string
+}
+
+interface BorradorCierreGuardado {
+  referencia: string
+  fechaPresupuesto: string
+  obraServicio: string
+  moneda: string
+  subtotalTexto: string
+  ivaPctTexto: string
+  incluirIva: boolean
+  precioRefTexto: string
+  unidadRef: string
+}
+
+function leerEmpresaGrupoLocal(): EmpresaGrupoGuardada {
+  try {
+    const raw = localStorage.getItem(CLAVE_EMPRESA_GRUPO)
+    if (!raw) return { nombre: '', rif: '', domicilio: '' }
+    const d = JSON.parse(raw) as Partial<EmpresaGrupoGuardada>
+    return {
+      nombre: typeof d.nombre === 'string' ? d.nombre : '',
+      rif: typeof d.rif === 'string' ? d.rif : '',
+      domicilio: typeof d.domicilio === 'string' ? d.domicilio : '',
+    }
+  } catch {
+    return { nombre: '', rif: '', domicilio: '' }
+  }
+}
+
+function leerBorradorLocal(claveGrupo: string): BorradorCierreGuardado | null {
+  try {
+    const raw = localStorage.getItem(`${PREFIJO_BORRADOR}${claveGrupo}`)
+    if (!raw) return null
+    return JSON.parse(raw) as BorradorCierreGuardado
+  } catch {
+    return null
+  }
+}
 
 interface FilaPartidaEditable {
   id: number
@@ -60,16 +112,18 @@ function textoConceptoSugerido(d: {
   referencia: string
   cantidadNotas: number
   obraServicio: string
+  equivalenciaTexto?: string
 }): string {
   const grupo = d.empresaGrupo.trim() || 'la empresa del mismo grupo'
   const dest = d.destinatario.trim() || 'el destinatario / contratista'
   const ref = d.referencia.trim() ? ` (referencia ${d.referencia.trim()})` : ''
   const obra = d.obraServicio.trim() ? ` correspondiente a «${d.obraServicio.trim()}»` : ''
+  const equiv = d.equivalenciaTexto ? ` (${d.equivalenciaTexto})` : ''
   return (
     `Por medio de la presente acta se deja constancia de que las ${d.cantidadNotas} notas de despacho ` +
     `emitidas como respaldo de salida / convenio por ${d.empresaNombre} a favor de ${dest} quedan ` +
     `administrativamente cerradas y saldadas mediante compensación triangular de cuentas, en virtud ` +
-    `de la obra o servicio ejecutado por ${dest}${obra}${ref} y de la obligación asumida por ${grupo} ` +
+    `de la obra o servicio ejecutado por ${dest}${obra}${ref}${equiv} y de la obligación asumida por ${grupo} ` +
     `(mismo grupo empresarial). En consecuencia, el saldo pendiente entre las partes queda en $ 0,00.`
   )
 }
@@ -98,20 +152,62 @@ export function ModalCierreCompensacion({
   const qc = useQueryClient()
   const hoyCaracas = fechaCaracas(new Date().toISOString()) ?? new Date().toISOString().slice(0, 10)
 
-  const hayConvenio = useMemo(() => notas.some(esNotaDeConvenio), [notas])
-  const [soloConvenio, setSoloConvenio] = useState(hayConvenio)
+  const hayConvenioPantalla = useMemo(() => notas.some(esNotaDeConvenio), [notas])
+  const [soloConvenio, setSoloConvenio] = useState(true)
+
+  // Carga completa desde la base sin el tope de 200 filas de la pantalla principal
+  const todasConvenioQ = useQuery({
+    queryKey: ['ventas', 'notas-convenio-todas'],
+    queryFn: leerTodasNotasConvenio,
+    enabled: abierto,
+    staleTime: 60_000,
+  })
+
+  const gruposConvenio = useMemo(
+    () => agruparNotasConvenioPorCliente(todasConvenioQ.data ?? []),
+    [todasConvenioQ.data],
+  )
+
+  const [grupoElegido, setGrupoElegido] = useState<string>('')
+  const [grupoInicializado, setGrupoInicializado] = useState(false)
+
+  // Selecciona automáticamente el cliente si viene filtrado en pantalla; si no, el de más notas
+  useEffect(() => {
+    if (grupoInicializado || gruposConvenio.length === 0) return
+    const conveniosPantalla = notas.filter(esNotaDeConvenio)
+    const idsUnicos = new Set(conveniosPantalla.map((n) => n.cliente_id).filter((x) => x != null))
+    if (idsUnicos.size === 1) {
+      const unicoId = [...idsUnicos][0]
+      const match = gruposConvenio.find((g) => g.clienteId === unicoId)
+      if (match) {
+        setGrupoElegido(match.clave)
+        setGrupoInicializado(true)
+        return
+      }
+    }
+    const primeroConCliente = gruposConvenio.find((g) => g.clienteId !== null) ?? gruposConvenio[0]
+    if (primeroConCliente) {
+      setGrupoElegido(primeroConCliente.clave)
+      setGrupoInicializado(true)
+    }
+  }, [gruposConvenio, grupoInicializado, notas])
 
   const notasElegidas = useMemo(() => {
+    if (grupoElegido && grupoElegido !== 'PANTALLA') {
+      const g = gruposConvenio.find((x) => x.clave === grupoElegido)
+      if (g) return g.notas
+    }
     const vigentes = notas.filter((n) => n.estado !== 'ANULADA')
-    return soloConvenio ? vigentes.filter(esNotaDeConvenio) : vigentes
-  }, [notas, soloConvenio])
+    return soloConvenio && hayConvenioPantalla ? vigentes.filter(esNotaDeConvenio) : vigentes
+  }, [grupoElegido, gruposConvenio, notas, soloConvenio, hayConvenioPantalla])
 
+  const empresaGuardada = useMemo(() => leerEmpresaGrupoLocal(), [])
   const primeraNota = notasElegidas[0]
   const [destinatario, setDestinatario] = useState(primeraNota?.cliente ?? '')
   const [destinatarioRif, setDestinatarioRif] = useState(primeraNota?.cliente_rif ?? '')
-  const [empresaGrupo, setEmpresaGrupo] = useState('')
-  const [empresaGrupoRif, setEmpresaGrupoRif] = useState('')
-  const [empresaGrupoDomicilio, setEmpresaGrupoDomicilio] = useState('')
+  const [empresaGrupo, setEmpresaGrupo] = useState(empresaGuardada.nombre)
+  const [empresaGrupoRif, setEmpresaGrupoRif] = useState(empresaGuardada.rif)
+  const [empresaGrupoDomicilio, setEmpresaGrupoDomicilio] = useState(empresaGuardada.domicilio)
   const [referencia, setReferencia] = useState('')
   const [fechaPresupuesto, setFechaPresupuesto] = useState('')
   const [obraServicio, setObraServicio] = useState('')
@@ -122,16 +218,85 @@ export function ModalCierreCompensacion({
   const [precioRefTexto, setPrecioRefTexto] = useState('')
   const [unidadRef, setUnidadRef] = useState('M3')
   const [fechaCierre, setFechaCierre] = useState(hoyCaracas)
-  const [concepto, setConcepto] = useState(() =>
-    textoConceptoSugerido({
-      empresaNombre: empresa.razonSocial,
-      empresaGrupo: '',
-      destinatario: primeraNota?.cliente ?? '',
-      referencia: '',
-      cantidadNotas: notasElegidas.length,
-      obraServicio: '',
-    }),
-  )
+  const [conceptoEditadoManual, setConceptoEditadoManual] = useState(false)
+  const [concepto, setConcepto] = useState('')
+
+  const [mostrarPegado, setMostrarPegado] = useState(false)
+  const [textoPegado, setTextoPegado] = useState('')
+  const [avisoPegado, setAvisoPegado] = useState<string | null>(null)
+
+  // Al cambiar de destinatario, rellena nombre, RIF y restaura su borrador si existe
+  useEffect(() => {
+    if (!grupoElegido || grupoElegido === 'PANTALLA') return
+    const g = gruposConvenio.find((x) => x.clave === grupoElegido)
+    if (!g) return
+    setDestinatario(g.clienteId !== null ? g.nombre : '')
+    setDestinatarioRif(g.rif ?? '')
+    const borrador = leerBorradorLocal(grupoElegido)
+    if (borrador) {
+      setReferencia(borrador.referencia ?? '')
+      setFechaPresupuesto(borrador.fechaPresupuesto ?? '')
+      setObraServicio(borrador.obraServicio ?? '')
+      setMoneda(borrador.moneda || 'USD')
+      setSubtotalTexto(borrador.subtotalTexto ?? '')
+      setIvaPctTexto(borrador.ivaPctTexto || '16')
+      setIncluirIva(borrador.incluirIva ?? true)
+      setPrecioRefTexto(borrador.precioRefTexto ?? '')
+      setUnidadRef(borrador.unidadRef || 'M3')
+    }
+    setConfirmandoCierre(false)
+  }, [grupoElegido, gruposConvenio])
+
+  // Recordar automáticamente los datos de la empresa del grupo en este navegador
+  useEffect(() => {
+    if (!empresaGrupo.trim() && !empresaGrupoRif.trim() && !empresaGrupoDomicilio.trim()) return
+    try {
+      localStorage.setItem(
+        CLAVE_EMPRESA_GRUPO,
+        JSON.stringify({
+          nombre: empresaGrupo,
+          rif: empresaGrupoRif,
+          domicilio: empresaGrupoDomicilio,
+        }),
+      )
+    } catch {
+      // Sin almacenamiento disponible; no bloquea el cierre.
+    }
+  }, [empresaGrupo, empresaGrupoRif, empresaGrupoDomicilio])
+
+  // Auto-guardar borrador por destinatario para reimprimir sin reescribir
+  useEffect(() => {
+    if (!grupoElegido || grupoElegido === 'PANTALLA') return
+    try {
+      const borrador: BorradorCierreGuardado = {
+        referencia,
+        fechaPresupuesto,
+        obraServicio,
+        moneda,
+        subtotalTexto,
+        ivaPctTexto,
+        incluirIva,
+        precioRefTexto,
+        unidadRef,
+      }
+      localStorage.setItem(`${PREFIJO_BORRADOR}${grupoElegido}`, JSON.stringify(borrador))
+    } catch {
+      // Ignora cuotas de almacenamiento.
+    }
+  }, [
+    grupoElegido,
+    referencia,
+    fechaPresupuesto,
+    obraServicio,
+    moneda,
+    subtotalTexto,
+    ivaPctTexto,
+    incluirIva,
+    precioRefTexto,
+    unidadRef,
+  ])
+
+  const hayConvenio = hayConvenioPantalla || gruposConvenio.length > 0
 
   const [partidas, setPartidas] = useState<FilaPartidaEditable[]>([])
   const [siguientePartidaId, setSiguientePartidaId] = useState(1)
@@ -182,6 +347,76 @@ export function ModalCierreCompensacion({
       }),
     [resumenFin.subtotal, precioRefNumerico],
   )
+
+  const equivalenciaTextoAuto = equivalencia
+    ? `equivalente referencial ${dinero(moneda, equivalencia.montoReferencia)} ÷ ${dinero(moneda, equivalencia.precioUnitario)}/${(unidadRef || 'M3').toUpperCase()} = ${equivalencia.volumenEquivalente.toLocaleString('es-VE', { minimumFractionDigits: 2, maximumFractionDigits: 2 })} ${(unidadRef || 'M3').toUpperCase()}`
+    : ''
+
+  // Redacción automática en vivo mientras el usuario no la edite manualmente
+  useEffect(() => {
+    if (conceptoEditadoManual) return
+    setConcepto(
+      textoConceptoSugerido({
+        empresaNombre: empresa.razonSocial,
+        empresaGrupo,
+        destinatario,
+        referencia,
+        cantidadNotas: notasElegidas.length,
+        obraServicio,
+        equivalenciaTexto: equivalenciaTextoAuto,
+      }),
+    )
+  }, [
+    conceptoEditadoManual,
+    empresa.razonSocial,
+    empresaGrupo,
+    destinatario,
+    referencia,
+    notasElegidas.length,
+    obraServicio,
+    equivalenciaTextoAuto,
+  ])
+
+  const aplicarPegadoRapido = () => {
+    setAvisoPegado(null)
+    if (!textoPegado.trim()) {
+      setAvisoPegado('Pega primero el texto del presupuesto o correo.')
+      return
+    }
+    const ext = extraerDatosPresupuesto(textoPegado)
+    const hallados: string[] = []
+    if (ext.referencia) {
+      setReferencia(ext.referencia)
+      hallados.push('código')
+    }
+    if (ext.fechaPresupuesto) {
+      setFechaPresupuesto(ext.fechaPresupuesto)
+      hallados.push('fecha')
+    }
+    if (ext.obraServicio) {
+      setObraServicio(ext.obraServicio)
+      hallados.push('obra')
+    }
+    if (ext.subtotal !== null) {
+      setSubtotalTexto(String(ext.subtotal).replace('.', ','))
+      hallados.push('sub-total')
+    }
+    if (ext.ivaPct !== null) {
+      setIvaPctTexto(String(ext.ivaPct).replace('.', ','))
+      hallados.push('IVA %')
+    }
+    if (ext.rif) {
+      setDestinatarioRif(ext.rif)
+      hallados.push('RIF')
+    }
+    if (hallados.length === 0) {
+      setAvisoPegado('No se detectaron campos automáticos en el texto pegado.')
+    } else {
+      setAvisoPegado(`Campos completados automáticamente: ${hallados.join(', ')}.`)
+      setMostrarPegado(false)
+      setTextoPegado('')
+    }
+  }
 
   const notasAbiertas = useMemo(
     () => notasElegidas.filter((n) => !estaCerradaPorCompensacion(n) && n.cliente_id != null),
@@ -439,8 +674,25 @@ export function ModalCierreCompensacion({
         </div>
       ) : (
         <div className="space-y-5">
-          {/* Resumen de notas filtradas */}
-          <div className="border-hairline bg-ink/2 rounded-[8px] border p-3.5 text-sm">
+          {/* Selector automático de destinatario sin tope de 200 */}
+          <div className="border-hairline bg-ink/2 space-y-3 rounded-[8px] border p-3.5 text-sm">
+            {gruposConvenio.length > 0 ? (
+              <Select
+                label="Destinatario / Convenio (carga el historial completo sin tope de 200)"
+                value={grupoElegido}
+                onChange={(e) => setGrupoElegido(e.target.value)}
+                opciones={[
+                  ...gruposConvenio.map((g) => ({
+                    valor: g.clave,
+                    etiqueta: `${g.nombre} (${g.notas.length} nota${g.notas.length === 1 ? '' : 's'})`,
+                  })),
+                  { valor: 'PANTALLA', etiqueta: `Solo las notas filtradas en pantalla (${notas.length})` },
+                ]}
+              />
+            ) : todasConvenioQ.isPending ? (
+              <p className="text-ink/60 text-xs">Cargando historial completo de notas de convenio…</p>
+            ) : null}
+
             <div className="flex flex-wrap items-center justify-between gap-2">
               <p className="text-ink/85 font-medium">
                 {notasElegidas.length} nota{notasElegidas.length === 1 ? '' : 's'} vigente
@@ -454,24 +706,60 @@ export function ModalCierreCompensacion({
                 {resumen.sinCliente > 0 ? ` · ${resumen.sinCliente} sin cliente` : ''}
               </p>
             </div>
-            {hayConvenio ? (
-              <div className="mt-3">
-                <Interruptor
-                  encendido={soloConvenio}
-                  onCambio={(v) => {
-                    setSoloConvenio(v)
-                    setConfirmandoCierre(false)
-                  }}
-                  etiqueta="Solo notas de convenio / respaldo (no facturables)"
-                  detalle="Deja fuera notas comerciales facturables para no mezclarlas con el cierre del convenio."
-                />
-              </div>
+            {hayConvenio && grupoElegido === 'PANTALLA' ? (
+              <Interruptor
+                encendido={soloConvenio}
+                onCambio={(v) => {
+                  setSoloConvenio(v)
+                  setConfirmandoCierre(false)
+                }}
+                etiqueta="Solo notas de convenio / respaldo (no facturables)"
+                detalle="Deja fuera notas comerciales facturables para no mezclarlas con el cierre del convenio."
+              />
             ) : null}
             {!esAdmin ? (
-              <p className="text-warning mt-2.5 text-xs font-medium">
+              <p className="text-warning text-xs font-medium">
                 Tu usuario puede generar el acta PDF, pero solo un administrador (ADMIN) puede marcar las notas como cerradas en la base.
               </p>
             ) : null}
+          </div>
+
+          {/* Pegado rápido de presupuesto */}
+          <div className="border-hairline rounded-[8px] border p-3">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <span className="text-ink/75 flex items-center gap-1.5 text-xs font-medium">
+                <Sparkles className="text-royal-600 size-3.5" />
+                Llenado automático: recuerda la empresa del grupo, el borrador y redacta el acta en vivo.
+              </span>
+              <Button
+                variant="outline"
+                size="sm"
+                onClick={() => {
+                  setAvisoPegado(null)
+                  setMostrarPegado((v) => !v)
+                }}
+              >
+                {mostrarPegado ? 'Ocultar pegado' : 'Pegar texto del presupuesto'}
+              </Button>
+            </div>
+            {mostrarPegado ? (
+              <div className="mt-3 space-y-2">
+                <Textarea
+                  label="Pega aquí el texto del presupuesto o correo"
+                  sinNormalizar
+                  rows={3}
+                  value={textoPegado}
+                  onChange={(e) => setTextoPegado(e.target.value)}
+                  placeholder="Extrae automáticamente código, fecha, RIF, obra, sub-total e IVA %."
+                />
+                <div className="flex justify-end">
+                  <Button size="sm" onClick={aplicarPegadoRapido}>
+                    Completar campos
+                  </Button>
+                </div>
+              </div>
+            ) : null}
+            {avisoPegado ? <p className="text-success mt-2 text-xs font-medium">{avisoPegado}</p> : null}
           </div>
 
           {/* Partes y datos del cierre */}
@@ -696,27 +984,49 @@ export function ModalCierreCompensacion({
               sinNormalizar
               rows={4}
               value={concepto}
-              onChange={(e) => setConcepto(e.target.value)}
+              onChange={(e) => {
+                setConceptoEditadoManual(true)
+                setConcepto(e.target.value)
+              }}
             />
-            <div className="flex justify-end">
-              <Button
-                variant="ghost"
-                size="sm"
-                onClick={() =>
-                  setConcepto(
-                    textoConceptoSugerido({
-                      empresaNombre: empresa.razonSocial,
-                      empresaGrupo,
-                      destinatario,
-                      referencia,
-                      cantidadNotas: notasElegidas.length,
-                      obraServicio,
-                    }),
-                  )
-                }
-              >
-                Actualizar texto con los datos de arriba
-              </Button>
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <span className="text-ink/45 text-xs">
+                {conceptoEditadoManual
+                  ? 'Texto editado manualmente.'
+                  : 'Se actualiza automáticamente al cambiar cualquier dato.'}
+              </span>
+              <div className="flex gap-2">
+                {grupoElegido && grupoElegido !== 'PANTALLA' ? (
+                  <Button
+                    variant="ghost"
+                    size="sm"
+                    onClick={() => {
+                      try {
+                        localStorage.removeItem(`${PREFIJO_BORRADOR}${grupoElegido}`)
+                      } catch {
+                        // Sin acceso al almacenamiento.
+                      }
+                      setReferencia('')
+                      setFechaPresupuesto('')
+                      setObraServicio('')
+                      setSubtotalTexto('')
+                      setPrecioRefTexto('')
+                      setConceptoEditadoManual(false)
+                    }}
+                  >
+                    Limpiar borrador
+                  </Button>
+                ) : null}
+                {conceptoEditadoManual ? (
+                  <Button
+                    variant="ghost"
+                    size="sm"
+                    onClick={() => setConceptoEditadoManual(false)}
+                  >
+                    Restaurar texto automático
+                  </Button>
+                ) : null}
+              </div>
             </div>
           </div>
 

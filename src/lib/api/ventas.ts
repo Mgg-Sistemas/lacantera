@@ -779,6 +779,29 @@ export async function leerNotasConFlete(filtros: FiltrosDeNotas = {}): Promise<N
 }
 
 /**
+ * Todas las notas de despacho vigentes de convenio / respaldo de salida
+ * (sin el tope de 200 filas de la lista general), para que el cierre por
+ * compensación encuentre siempre el historial completo de cada destinatario.
+ */
+export async function leerTodasNotasConvenio(): Promise<NotaEntrega[]> {
+  const TANDA = 1000
+  const todo: NotaEntrega[] = []
+  for (let desde = 0; ; desde += TANDA) {
+    const q = supabase
+      .from('v_notas_entrega')
+      .select('*')
+      .neq('estado', 'ANULADA')
+      .or('facturable.eq.false,and(nota_salida.not.is.null,total_usd.eq.0)')
+      .order('fecha', { ascending: false })
+      .order('id', { ascending: false })
+      .range(desde, desde + TANDA - 1)
+    const tanda = desenvolver<NotaEntrega[]>(await q)
+    todo.push(...tanda)
+    if (tanda.length < TANDA) return todo
+  }
+}
+
+/**
  * Todas las notas de despacho vigentes que tuvieron cuenta por cobrar y cuya
  * cancelación ya fue confirmada (sin el tope de 200 filas de la lista general),
  * para el informe ejecutivo de cuentas por cobrar pagadas.
