@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
 import { useNavigate, useSearchParams } from 'react-router'
 import { useMonedasUsables, useTasaVigente } from '@/lib/api/tasas'
-import { Check, CheckCircle2, Combine, FileText, MessageCircle, Pencil, Printer, Truck, X } from 'lucide-react'
+import { BarChart3, Check, CheckCircle2, Combine, FileText, MessageCircle, Pencil, Printer, Settings, Truck, X } from 'lucide-react'
 import { CatalogoTransporte } from '@/components/CatalogoTransporte'
 import { ElegirArchivosDeCarga, FotosDeCarga } from '@/components/FotosDeCarga'
 import { subirFotosDeCarga } from '@/lib/api/fotosDeCarga'
@@ -24,6 +24,7 @@ import { Button } from '@/components/ui/Button'
 import { Chip } from '@/components/ui/Chip'
 import { Input } from '@/components/ui/Input'
 import { Interruptor } from '@/components/ui/Interruptor'
+import { MenuDesplegable } from '@/components/ui/MenuDesplegable'
 import { CampoDocumento } from '@/components/CampoDocumento'
 import { Modal } from '@/components/ui/Modal'
 import { Select } from '@/components/ui/Select'
@@ -827,62 +828,71 @@ export function NotasDeEntrega() {
         description="Notas de despacho (orden de entrega / guía de despacho): el documento con el que sale el camión. El despacho se solicita con chofer, cédula y placa; al aprobarse se emite la nota y el material se descuenta del patio."
         actions={
           <>
-            <Button variant="outline" icon={<Truck />} onClick={() => setCatalogo(true)}>
-              Choferes / Vehículos
-            </Button>
-            <Button
-              variant="outline"
-              icon={<MessageCircle />}
-              disabled={!data || data.length === 0 || armandoWhatsapp}
-              onClick={() => void verReporteWhatsapp()}
-            >
-              {armandoWhatsapp ? 'Armando…' : 'Reporte WhatsApp'}
-            </Button>
-            <Button
-              variant="outline"
-              icon={<FileText />}
-              disabled={!data || data.length === 0 || armandoReporte}
-              onClick={() => {
-                setFallaReporte(null)
-                setPidiendoReporte(true)
-              }}
-            >
-              {armandoReporte ? 'Armando…' : 'Reporte Bs/$'}
-            </Button>
-            <Button
-              variant="outline"
-              icon={<Truck />}
-              disabled={armandoFletes}
-              onClick={() => void verReporteFletes()}
-            >
-              {armandoFletes ? 'Armando…' : 'Fletes'}
-            </Button>
-            <Button
-              variant="outline"
-              icon={<Check />}
-              onClick={() => setPidiendoCuentasPagadas(true)}
-            >
-              Cuentas pagadas
-            </Button>
-            <Button
-              variant="outline"
-              icon={<CheckCircle2 />}
-              disabled={!data || data.length === 0}
-              onClick={() => {
-                setAvisoCierre(null)
-                setPidiendoCierre(true)
-              }}
-            >
-              Cierre convenio
-            </Button>
-            <Button
-              variant="outline"
-              icon={<Printer />}
-              disabled={!data || data.length === 0 || armandoLote}
-              onClick={() => void imprimirLote()}
-            >
-              {armandoLote ? 'Armando…' : 'Imprimir notas'}
-            </Button>
+            <MenuDesplegable
+              etiqueta={
+                armandoWhatsapp || armandoReporte || armandoFletes || armandoLote
+                  ? 'Armando…'
+                  : 'Reportes'
+              }
+              icono={<BarChart3 />}
+              alineacion="izquierda"
+              opciones={[
+                {
+                  etiqueta: armandoWhatsapp ? 'Armando WhatsApp…' : 'Reporte WhatsApp',
+                  icono: <MessageCircle />,
+                  disabled: !data || data.length === 0 || armandoWhatsapp,
+                  onClick: () => void verReporteWhatsapp(),
+                },
+                {
+                  etiqueta: armandoReporte ? 'Armando Bs/$…' : 'Reporte Bs/$',
+                  icono: <FileText />,
+                  disabled: !data || data.length === 0 || armandoReporte,
+                  onClick: () => {
+                    setFallaReporte(null)
+                    setPidiendoReporte(true)
+                  },
+                },
+                {
+                  etiqueta: armandoFletes ? 'Armando Fletes…' : 'Fletes',
+                  icono: <Truck />,
+                  disabled: armandoFletes,
+                  onClick: () => void verReporteFletes(),
+                },
+                {
+                  etiqueta: 'Cuentas pagadas',
+                  icono: <Check />,
+                  onClick: () => setPidiendoCuentasPagadas(true),
+                },
+                {
+                  etiqueta: armandoLote ? 'Armando impresión…' : 'Imprimir notas',
+                  icono: <Printer />,
+                  separador: true,
+                  disabled: !data || data.length === 0 || armandoLote,
+                  onClick: () => void imprimirLote(),
+                },
+              ]}
+            />
+            <MenuDesplegable
+              etiqueta="Gestión"
+              icono={<Settings />}
+              alineacion="derecha"
+              opciones={[
+                {
+                  etiqueta: 'Choferes / Vehículos',
+                  icono: <Truck />,
+                  onClick: () => setCatalogo(true),
+                },
+                {
+                  etiqueta: 'Cierre convenio',
+                  icono: <CheckCircle2 />,
+                  disabled: !data || data.length === 0,
+                  onClick: () => {
+                    setAvisoCierre(null)
+                    setPidiendoCierre(true)
+                  },
+                },
+              ]}
+            />
             {puedeDespachar ? (
               <Button icon={<Truck />} onClick={() => setNuevo(true)}>
                 Pedir despacho
