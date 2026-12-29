@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react'
+import { lazy, Suspense, useEffect, useRef, useState } from 'react'
 import { useNavigate, useSearchParams } from 'react-router'
 import { useMonedasUsables, useTasaVigente } from '@/lib/api/tasas'
 import { BarChart3, Check, CheckCircle2, Combine, FileText, MessageCircle, Pencil, Printer, Settings, Truck, X } from 'lucide-react'
@@ -38,10 +38,7 @@ import { useMiPerfil } from '@/lib/api/usuarios'
 import { useAlmacenes, useExistencias } from '@/lib/api/inventario'
 import { useGuias, useTickets } from '@/lib/api/despachos'
 import { useVehiculos } from '@/lib/api/vehiculos'
-import { armarNotaDeEntrega, armarNotasDeEntrega } from '@/lib/ficha/notaDeEntregaPapel'
-import { armarReporteCuentasPagadas } from '@/lib/ficha/notasCobradasPdf'
-import { armarReporteFletes } from '@/lib/ficha/notasFletesPdf'
-import { armarReporteNotasDeEntrega, type MaterialDespachado } from '@/lib/ficha/notasDeEntregaReportePdf'
+import type { MaterialDespachado } from '@/lib/ficha/notasDeEntregaReportePdf'
 import { agruparCuentasPagadasPorCliente, fechaCaracas, filtrarNotasCobradas } from '@/lib/cuentasPagadasDeNotas'
 import type { PdfArmado } from '@/lib/ficha/reciboPdf'
 import {
@@ -74,16 +71,30 @@ import {
   leerOrdenDeLaNota,
   type SolicitudDeSalida,
 } from '@/lib/api/salidas'
-import { ModalNotaDeEntrega } from '@/pages/salidas/ModalNotaDeEntrega'
-import { ModalReporteSalida } from '@/pages/salidas/ModalReporteSalida'
 import { ListaDeCamiones, ModalCamiones } from './CamionesDeLaNota'
-import { ModalEditarNotaEntrega } from './ModalEditarNotaEntrega'
-import { ModalCierreCompensacion } from './ModalCierreCompensacion'
 import { datosDeCierre } from '@/lib/cierreCompensacion'
-import { ModalEditarSolicitudDespacho } from './ModalEditarSolicitudDespacho'
-import { ModalReporteDespacho } from './ModalReporteDespacho'
-import { ModalReporteVentasWhatsapp } from './ModalReporteVentasWhatsapp'
-import { textoDelReporteVentasWhatsapp } from '@/lib/ficha/reporteVentasWhatsapp'
+
+const ModalNotaDeEntrega = lazy(() =>
+  import('@/pages/salidas/ModalNotaDeEntrega').then((m) => ({ default: m.ModalNotaDeEntrega })),
+)
+const ModalReporteSalida = lazy(() =>
+  import('@/pages/salidas/ModalReporteSalida').then((m) => ({ default: m.ModalReporteSalida })),
+)
+const ModalEditarNotaEntrega = lazy(() =>
+  import('./ModalEditarNotaEntrega').then((m) => ({ default: m.ModalEditarNotaEntrega })),
+)
+const ModalCierreCompensacion = lazy(() =>
+  import('./ModalCierreCompensacion').then((m) => ({ default: m.ModalCierreCompensacion })),
+)
+const ModalEditarSolicitudDespacho = lazy(() =>
+  import('./ModalEditarSolicitudDespacho').then((m) => ({ default: m.ModalEditarSolicitudDespacho })),
+)
+const ModalReporteDespacho = lazy(() =>
+  import('./ModalReporteDespacho').then((m) => ({ default: m.ModalReporteDespacho })),
+)
+const ModalReporteVentasWhatsapp = lazy(() =>
+  import('./ModalReporteVentasWhatsapp').then((m) => ({ default: m.ModalReporteVentasWhatsapp })),
+)
 /*
   Los renglones, el IVA y sus totales se quedaron en Ventas: son los mismos que
   arma una cotización, y partirlos en dos copias sería tener dos formas de sumar
@@ -604,6 +615,7 @@ export function NotasDeEntrega() {
   // El papel se arma en un solo sitio: también lo imprime Salidas, cuando una
   // nota de salida dejó su nota de despacho de respaldo.
   const imprimir = async (n: NotaEntrega) => {
+    const { armarNotaDeEntrega } = await import('@/lib/ficha/notaDeEntregaPapel')
     setPdf(
       await armarNotaDeEntrega({
         nota: n,
@@ -645,6 +657,7 @@ export function NotasDeEntrega() {
         renglonesPorNota.set(r.nota_id, lista)
       }
       const clientePorId = new Map((clientes ?? []).map((c) => [c.id, c]))
+      const { armarNotasDeEntrega } = await import('@/lib/ficha/notaDeEntregaPapel')
 
       setPdf(
         await armarNotasDeEntrega({
@@ -739,6 +752,7 @@ export function NotasDeEntrega() {
     setArmandoReporte(true)
     try {
       const resumen = await resumenParaReporte(notasParaElReporte)
+      const { armarReporteNotasDeEntrega } = await import('@/lib/ficha/notasDeEntregaReportePdf')
       setReporte(
         await armarReporteNotasDeEntrega({
           empresa: empresaDelPapel(empresa),
@@ -787,6 +801,7 @@ export function NotasDeEntrega() {
       ]
         .filter(Boolean)
         .join(' · ')
+      const { armarReporteFletes } = await import('@/lib/ficha/notasFletesPdf')
       setReporte(
         await armarReporteFletes({
           empresa: empresaDelPapel(empresa),
@@ -806,6 +821,7 @@ export function NotasDeEntrega() {
     setArmandoWhatsapp(true)
     try {
       const { alcance, materiales } = await resumenParaReporte()
+      const { textoDelReporteVentasWhatsapp } = await import('@/lib/ficha/reporteVentasWhatsapp')
       setReporteWhatsapp(
         textoDelReporteVentasWhatsapp({
           empresa: { razonSocial: empresa?.razon_social ?? '', rif: empresa?.rif ?? '' },
@@ -2496,39 +2512,62 @@ export function NotasDeEntrega() {
       ) : null}
 
       {editando ? (
-        <ModalEditarNotaEntrega
-          abierto
-          onCerrar={() => {
-            setEditando(null)
-            // El detalle abierto es una copia vieja: se cierra para no
-            // enseñar lo que ya se corrigió.
-            setDetalle(null)
-          }}
-          nota={editando}
-          renglones={renglonesDetalle.data ?? []}
-          clientes={clientes ?? []}
-          precios={precios ?? []}
-          monedas={monedas.data ?? []}
-          opcionesDePatio={opcionesDePatio}
-          existenciasDePatio={(id) => porPatio[id]}
-        />
+        <Suspense
+          fallback={
+            <div className="fixed inset-x-4 top-20 z-50 mx-auto max-w-sm">
+              <Cargando compacto texto="Abriendo editor…" />
+            </div>
+          }
+        >
+          <ModalEditarNotaEntrega
+            abierto
+            onCerrar={() => {
+              setEditando(null)
+              // El detalle abierto es una copia vieja: se cierra para no
+              // enseñar lo que ya se corrigió.
+              setDetalle(null)
+            }}
+            nota={editando}
+            renglones={renglonesDetalle.data ?? []}
+            clientes={clientes ?? []}
+            precios={precios ?? []}
+            monedas={monedas.data ?? []}
+            opcionesDePatio={opcionesDePatio}
+            existenciasDePatio={(id) => porPatio[id]}
+          />
+        </Suspense>
       ) : null}
 
       {editandoSolicitud ? (
-        <ModalEditarSolicitudDespacho
-          abierto
-          onCerrar={() => setEditandoSolicitud(null)}
-          solicitud={editandoSolicitud}
-          clientes={clientes ?? []}
-          precios={precios ?? []}
-          monedas={monedas.data ?? []}
-          opcionesDePatio={opcionesDePatio}
-          existenciasDePatio={(id) => (existencias ? (porPatio[id] ?? {}) : undefined)}
-        />
+        <Suspense
+          fallback={
+            <div className="fixed inset-x-4 top-20 z-50 mx-auto max-w-sm">
+              <Cargando compacto texto="Abriendo solicitud…" />
+            </div>
+          }
+        >
+          <ModalEditarSolicitudDespacho
+            abierto
+            onCerrar={() => setEditandoSolicitud(null)}
+            solicitud={editandoSolicitud}
+            clientes={clientes ?? []}
+            precios={precios ?? []}
+            monedas={monedas.data ?? []}
+            opcionesDePatio={opcionesDePatio}
+            existenciasDePatio={(id) => (existencias ? (porPatio[id] ?? {}) : undefined)}
+          />
+        </Suspense>
       ) : null}
 
       {completando ? (
-        <ModalNotaDeEntrega
+        <Suspense
+          fallback={
+            <div className="fixed inset-x-4 top-20 z-50 mx-auto max-w-sm">
+              <Cargando compacto texto="Abriendo ventana…" />
+            </div>
+          }
+        >
+          <ModalNotaDeEntrega
           modo="completar"
           titulo={`Completar ${completando.numero}`}
           destino={null}
@@ -2566,6 +2605,7 @@ export function NotasDeEntrega() {
               .catch(() => {})
           }
         />
+        </Suspense>
       ) : null}
 
       <Visor
@@ -2657,21 +2697,29 @@ export function NotasDeEntrega() {
       />
 
       {pidiendoCierre ? (
-        <ModalCierreCompensacion
-          abierto
-          onCerrar={() => setPidiendoCierre(false)}
-          notas={data ?? []}
-          empresa={empresaDelPapel(empresa)}
-          emitidoPor={yo?.nombre ?? ''}
-          monedas={monedas.data ?? []}
-          cargarMateriales={async (notasDelActa) => (await resumenParaReporte(notasDelActa)).materiales}
-          esAdmin={puedeEditar}
-          onListoPdf={(archivo, aviso) => {
-            setPidiendoCierre(false)
-            setReporteCierre(archivo)
-            if (aviso) setAvisoCierre(aviso)
-          }}
-        />
+        <Suspense
+          fallback={
+            <div className="fixed inset-x-4 top-20 z-50 mx-auto max-w-sm">
+              <Cargando compacto texto="Abriendo cierre…" />
+            </div>
+          }
+        >
+          <ModalCierreCompensacion
+            abierto
+            onCerrar={() => setPidiendoCierre(false)}
+            notas={data ?? []}
+            empresa={empresaDelPapel(empresa)}
+            emitidoPor={yo?.nombre ?? ''}
+            monedas={monedas.data ?? []}
+            cargarMateriales={async (notasDelActa) => (await resumenParaReporte(notasDelActa)).materiales}
+            esAdmin={puedeEditar}
+            onListoPdf={(archivo, aviso) => {
+              setPidiendoCierre(false)
+              setReporteCierre(archivo)
+              if (aviso) setAvisoCierre(aviso)
+            }}
+          />
+        </Suspense>
       ) : null}
 
       <Visor
@@ -2683,35 +2731,59 @@ export function NotasDeEntrega() {
       />
 
       {reporteWhatsapp ? (
-        <ModalReporteVentasWhatsapp
-          texto={reporteWhatsapp}
-          onCerrar={() => setReporteWhatsapp(null)}
-        />
+        <Suspense
+          fallback={
+            <div className="fixed inset-x-4 top-20 z-50 mx-auto max-w-sm">
+              <Cargando compacto texto="Abriendo reporte…" />
+            </div>
+          }
+        >
+          <ModalReporteVentasWhatsapp
+            texto={reporteWhatsapp}
+            onCerrar={() => setReporteWhatsapp(null)}
+          />
+        </Suspense>
       ) : null}
 
       {verReporteDespacho ? (
-        <ModalReporteDespacho
-          notaId={verReporteDespacho.notaId}
-          solicitudNumero={verReporteDespacho.solicitudNumero}
-          razonSocial={empresa?.razon_social ?? ''}
-          pedidoPor={verReporteDespacho.pedidoPor}
-          aprobadoPor={verReporteDespacho.aprobadoPor}
-          onCerrar={() => setVerReporteDespacho(null)}
-        />
+        <Suspense
+          fallback={
+            <div className="fixed inset-x-4 top-20 z-50 mx-auto max-w-sm">
+              <Cargando compacto texto="Abriendo reporte…" />
+            </div>
+          }
+        >
+          <ModalReporteDespacho
+            notaId={verReporteDespacho.notaId}
+            solicitudNumero={verReporteDespacho.solicitudNumero}
+            razonSocial={empresa?.razon_social ?? ''}
+            pedidoPor={verReporteDespacho.pedidoPor}
+            aprobadoPor={verReporteDespacho.aprobadoPor}
+            onCerrar={() => setVerReporteDespacho(null)}
+          />
+        </Suspense>
       ) : null}
 
       {verReporteSalida ? (
-        <ModalReporteSalida
-          s={verReporteSalida.s}
-          numeroNota={verReporteSalida.numeroNota}
-          razonSocial={empresa?.razon_social ?? ''}
-          destino={verReporteSalida.destino}
-          camiones={verReporteSalida.camiones}
-          pedidoPor={nombreDe(verReporteSalida.s.pedida_por)}
-          aprobadoPor={nombreDe(verReporteSalida.s.aprobada_por)}
-          entregadoPor={nombreDe(verReporteSalida.s.entregada_por)}
-          onCerrar={() => setVerReporteSalida(null)}
-        />
+        <Suspense
+          fallback={
+            <div className="fixed inset-x-4 top-20 z-50 mx-auto max-w-sm">
+              <Cargando compacto texto="Abriendo reporte…" />
+            </div>
+          }
+        >
+          <ModalReporteSalida
+            s={verReporteSalida.s}
+            numeroNota={verReporteSalida.numeroNota}
+            razonSocial={empresa?.razon_social ?? ''}
+            destino={verReporteSalida.destino}
+            camiones={verReporteSalida.camiones}
+            pedidoPor={nombreDe(verReporteSalida.s.pedida_por)}
+            aprobadoPor={nombreDe(verReporteSalida.s.aprobada_por)}
+            entregadoPor={nombreDe(verReporteSalida.s.entregada_por)}
+            onCerrar={() => setVerReporteSalida(null)}
+          />
+        </Suspense>
       ) : null}
     </>
   )
@@ -2775,6 +2847,7 @@ function ModalReporteCuentasPagadas({
       if (rangoPago.hasta) nombre += `-hasta-${rangoPago.hasta}`
       if (!conLogo) nombre += '-sin-logo'
 
+      const { armarReporteCuentasPagadas } = await import('@/lib/ficha/notasCobradasPdf')
       onListo(
         await armarReporteCuentasPagadas({
           notas: notasElegidas,

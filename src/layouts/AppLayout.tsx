@@ -79,7 +79,15 @@ export function AppLayout() {
   const [mobileOpen, setMobileOpen] = useState(false)
 
   // La ruta actual, para reiniciar la entrada del contenido en cada pantalla.
-  const { pathname } = useLocation()
+  const { pathname, search } = useLocation()
+  const [rutaPendiente, setRutaPendiente] = useState<string | null>(null)
+  const rutaActual = `${pathname}${search}`
+
+  useEffect(() => {
+    setRutaPendiente(null)
+  }, [pathname, search])
+
+  const navegando = rutaPendiente !== null && rutaPendiente !== rutaActual
 
   // Contraer es una decisión de escritorio. En un teléfono el menú es un cajón
   // que tapa la pantalla: mostrarlo en modo icono deja al usuario adivinando
@@ -123,10 +131,21 @@ export function AppLayout() {
 
   return (
     <div className="bg-canvas min-h-svh">
+      {navegando ? (
+        <div
+          aria-hidden="true"
+          className="bg-royal-600/20 fixed inset-x-0 top-0 z-[60] h-[3px] overflow-hidden"
+        >
+          <div className="via-royal-500 to-royal-600 h-full w-full bg-[linear-gradient(90deg,transparent_0%,currentColor_50%,transparent_100%)] text-royal-600 bg-[length:220%_100%] motion-safe:animate-[comprasShimmer_1.1s_ease-in-out_infinite]" />
+        </div>
+      ) : null}
       <Sidebar
         collapsed={contraido}
         mobileOpen={mobileOpen}
         onCloseMobile={() => setMobileOpen(false)}
+        onNavegarA={(ruta) => {
+          if (ruta !== rutaActual) setRutaPendiente(ruta)
+        }}
       />
 
       <div

@@ -17,6 +17,7 @@ interface SidebarProps {
   /** Estado del cajón en móvil. En escritorio siempre es false. */
   mobileOpen: boolean
   onCloseMobile: () => void
+  onNavegarA?: (ruta: string) => void
 }
 
 /**
@@ -94,7 +95,7 @@ function seccionesSoloTelefono(puedeAccion: (accion: string) => boolean): NavSec
   ]
 }
 
-export function Sidebar({ collapsed, mobileOpen, onCloseMobile }: SidebarProps) {
+export function Sidebar({ collapsed, mobileOpen, onCloseMobile, onNavegarA }: SidebarProps) {
   const { pathname } = useLocation()
   const { nombre, usuario, iniciales } = useSesion()
   const { puede, resuelto: permisosResueltos } = useMisPermisos()
@@ -192,7 +193,13 @@ export function Sidebar({ collapsed, mobileOpen, onCloseMobile }: SidebarProps) 
             collapsed ? 'justify-center px-3' : 'justify-between pr-3 pl-5',
           )}
         >
-          <NavLink to="/app" onClick={onCloseMobile}>
+          <NavLink
+            to="/app"
+            onClick={() => {
+              onNavegarA?.('/app')
+              onCloseMobile()
+            }}
+          >
             <Logo markOnly={collapsed} />
           </NavLink>
 
@@ -230,7 +237,10 @@ export function Sidebar({ collapsed, mobileOpen, onCloseMobile }: SidebarProps) 
                     onToggle={() =>
                       setOpenGroup((current) => (current === item.label ? null : item.label))
                     }
-                    onNavigate={onCloseMobile}
+                    onNavigate={(ruta) => {
+                      if (ruta) onNavegarA?.(ruta)
+                      onCloseMobile()
+                    }}
                   />
                 ))}
               </ul>
@@ -268,7 +278,7 @@ interface SidebarItemProps {
   collapsed: boolean
   open: boolean
   onToggle: () => void
-  onNavigate: () => void
+  onNavigate: (ruta?: string) => void
 }
 
 /*
@@ -341,7 +351,7 @@ function SidebarItem({ item, collapsed, open, onToggle, onNavigate }: SidebarIte
         <NavLink
           to={item.to}
           end
-          onClick={onNavigate}
+          onClick={() => onNavigate(item.to)}
           title={collapsed ? item.label : undefined}
           className={({ isActive }) =>
             cn(
@@ -384,7 +394,7 @@ function SidebarItem({ item, collapsed, open, onToggle, onNavigate }: SidebarIte
       <li>
         <NavLink
           to={destino}
-          onClick={onNavigate}
+          onClick={() => onNavigate(destino)}
           title={item.label}
           className={cn(
             baseRow,
@@ -446,7 +456,7 @@ function SidebarItem({ item, collapsed, open, onToggle, onNavigate }: SidebarIte
             <li key={child.to}>
               <NavLink
                 to={child.to}
-                onClick={onNavigate}
+                onClick={() => onNavigate(child.to)}
                 className={cn(
                   'block truncate rounded-md px-3 py-2 text-sm transition-colors',
                   hijoActivo === child.to

@@ -15,7 +15,6 @@ import { editarNotaEntregaLote, type NotaEntrega } from '@/lib/api/ventas'
 import type { EmpresaPapel } from '@/lib/ficha/papel'
 import type { ArchivoArmado } from '@/lib/ficha/armado'
 import type { MaterialDespachado } from '@/lib/ficha/notasDeEntregaReportePdf'
-import { armarActaCierreCompensacion } from '@/lib/ficha/cierreCompensacionPdf'
 import {
   agregarMarcaCierre,
   calcularEquivalenciaPorUnidad,
@@ -199,6 +198,7 @@ export function ModalCierreCompensacion({
 
   const construirPdf = async (notasParaPdf: NotaEntrega[]): Promise<ArchivoArmado> => {
     const materiales = conMateriales ? await cargarMateriales(notasParaPdf) : []
+    const { armarActaCierreCompensacion } = await import('@/lib/ficha/cierreCompensacionPdf')
     return armarActaCierreCompensacion({
       empresa,
       emitidoPor,
