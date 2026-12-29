@@ -15,8 +15,11 @@ import {
 import { dinero, dolares } from '@/lib/formato'
 import {
   nombreArchivoInversion,
+  type CategoriaProyeccion,
   type FilaCruceInversion,
+  type ProyeccionInversion,
   type ResumenBalanceInversion,
+  type ResumenOperacionInversion,
 } from '@/lib/inversionBalance'
 
 /*
@@ -125,17 +128,37 @@ function tituloSeccion(
   return y + 7
 }
 
+const ETIQUETA_CAT_PROY: Record<CategoriaProyeccion, string> = {
+  TECNICO: 'Técnico',
+  AMBIENTAL_LEGAL: 'Ambiental / Legal',
+  FLOTA_CAMION: 'Camión / Flota',
+  OTRO: 'Otro',
+}
+
+const decimal2 = new Intl.NumberFormat('es-VE', {
+  minimumFractionDigits: 2,
+  maximumFractionDigits: 2,
+})
+
+const cantTexto = (v: number): string =>
+  Number.isInteger(v) ? v.toLocaleString('es-VE') : decimal2.format(v)
+
 export interface OpcionesPdfInversion {
   empresa: EmpresaPapel
   emitidoPor: string
   momento: Date
   desde: string
   hasta: string
+  tituloReunion?: string
   resumen: ResumenBalanceInversion
+  operacion?: ResumenOperacionInversion | null
+  proyeccion?: ProyeccionInversion | null
   conLogo: boolean
   conSaldos: boolean
   conAportes: boolean
   conCruce: boolean
+  conOperacion?: boolean
+  conProyeccion?: boolean
   incluirCompras: boolean
   incluirNomina: boolean
   incluirGastos: boolean
@@ -181,6 +204,9 @@ export async function armarReporteInversionBalance(
   yIzq = Math.max(yIzq + 6, logo ? y + LADO_LOGO : y + 17)
 
   const filasCaja = [
+    ...(d.tituloReunion?.trim()
+      ? [{ etiqueta: 'INFORME', valor: d.tituloReunion.trim() }]
+      : []),
     { etiqueta: 'PERÍODO', valor: `${fechaCorta(d.desde)} – ${fechaCorta(d.hasta)}` },
     { etiqueta: 'EMITIDO', valor: fechaLarga(d.momento) },
     { etiqueta: 'EMITIDO POR', valor: d.emitidoPor || 'Sistema' },
@@ -402,6 +428,189 @@ export async function armarReporteInversionBalance(
     y += 4.5
   }
 
+  // Sección Operación, Producción, Inventario y Flota / Camiones (informativo)
+  if (d.conOperacion !== false && d.operacion) {
+    const op = d.operacion
+    if (y + 44 > ABAJO - 14) {
+      doc.addPage()
+      y = cabeceraContinuacion(doc, logo, d.empresa.razonSocial, d.desde, d.hasta)
+    }
+    y = tituloSeccion(
+      doc,
+      y,
+      `${seccion}. Patrimonio, producción, despachos y camiones`,
+      'Indicadores operativos reales del período (combustible y taller son informativos: no se suman otra vez a Compras)',
+      ROTULO,
+    )
+    seccion += 1
+
+    const volTexto = op.volumenesDespachados
+      .map((v) => `${cantTexto(v.cantidad)} ${v.unidad}`)
+      .join(' · ') || 'Sin renglones'
+
+    const filasOp = [
+      { etiqueta: 'Inventario propio de la cantera (foto actual)', valor: dolares(op.inventarioPropioUsd), dest: false },
+      { etiqueta: 'Inventario de terceros / custodia (foto actual)', valor: dolares(op.inventarioTercerosUsd), dest: false },
+      { etiqueta: 'Producción en turnos vigentes', valor: `${cantTexto(op.toneladasProducidas)} TON (${op.turnosProduccion} turnos)`, dest: false },
+      { etiqueta: 'Horas operativas / paro / rendimiento', valor: `${cantTexto(op.horasOperativas)} h · ${cantTexto(op.horasParo)} h paro · ${decimal2.format(op.rendimientoTonHora)} TON/h`, dest: false },
+      { etiqueta: 'Notas despachadas (facturables / respaldo)', valor: `${op.notasDespachadas} (${op.notasFacturables} / ${op.notasRespaldo})`, dest: false },
+      { etiqueta: 'Volumen despachado acumulado', valor: volTexto, dest: false },
+      { etiqueta: 'Combustible consumido total (informativo)', valor: `${cantTexto(op.litrosCombustibleTotal)} L · ${dolares(op.costoCombustibleUsd)}`, dest: false },
+      { etiqueta: 'Camiones: combustible + mantenimiento (informativo)', valor: `${cantTexto(op.litrosCamiones)} L · ${dolares(op.costoFlotaCamionesUsd)}`, dest: true },
+    ]
+
+    filasOp.forEach((f, idx) => {
+      const h = f.dest ? 7.2 : 6.1
+      doc.setFillColor(f.dest ? '#faf8f6' : idx % 2 === 1 ? FILA_ALTERNA : '#ffffff')
+      doc.setDrawColor(f.dest ? ROTULO : HAIRLINE).setLineWidth(f.dest ? 0.3 : 0.22)
+      doc.rect(IZQ, y, ANCHO_UTIL, h, 'FD')
+      doc.setFont('helvetica', f.dest ? 'bold' : 'normal').setFontSize(f.dest ? 7.5 : 7.2)
+      doc.setTextColor(f.dest ? ROTULO : TINTA)
+      doc.text(f.etiqueta, IZQ + 3, y + (f.dest ? 4.8 : 4.1))
+      doc.setFont('helvetica', 'bold').setTextColor('#1c1917')
+      textoEnUnaLinea(doc, f.valor, DER - 3, y + (f.dest ? 4.8 : 4.1), 88, f.dest ? 7.4 : 7.1, 'bold', 'right', 5.4)
+      y += h
+    })
+
+    if (op.detalleFlota.length > 0) {
+      y += 2.5
+      const topFlota = op.detalleFlota.slice(0, 10)
+      if (y + 12 + topFlota.length * 5.6 > ABAJO - 14) {
+        doc.addPage()
+        y = cabeceraContinuacion(doc, logo, d.empresa.razonSocial, d.desde, d.hasta)
+      }
+      doc.setFillColor(ROTULO)
+      doc.rect(IZQ, y, ANCHO_UTIL, 6.2, 'F')
+      doc.setFont('helvetica', 'bold').setFontSize(6.3).setTextColor('#FFFFFF')
+      doc.text('EQUIPO / CAMIÓN', IZQ + 2.5, y + 4.1)
+      doc.text('TIPO', IZQ + 78, y + 4.1)
+      doc.text('LITROS', DER - 56, y + 4.1, { align: 'right' })
+      doc.text('COMBUSTIBLE', DER - 29, y + 4.1, { align: 'right' })
+      doc.text('TALLER', DER - 2.5, y + 4.1, { align: 'right' })
+      y += 6.2
+      topFlota.forEach((fl, idx) => {
+        doc.setFillColor(idx % 2 === 1 ? FILA_ALTERNA : '#ffffff')
+        doc.rect(IZQ, y, ANCHO_UTIL, 5.6, 'F')
+        doc.setDrawColor(HAIRLINE).setLineWidth(0.18)
+        doc.line(IZQ, y + 5.6, DER, y + 5.6)
+        doc.setFont('helvetica', fl.esCamion ? 'bold' : 'normal').setFontSize(6.5).setTextColor('#1c1917')
+        doc.text(ajustar(doc, fl.destino, 72), IZQ + 2.5, y + 3.8)
+        doc.setFont('helvetica', 'normal').setTextColor(GRIS)
+        doc.text(ajustar(doc, fl.tipo, 28), IZQ + 78, y + 3.8)
+        doc.setTextColor(TINTA)
+        doc.text(cantTexto(fl.litros), DER - 56, y + 3.8, { align: 'right' })
+        doc.text(dolares(fl.combustibleUsd), DER - 29, y + 3.8, { align: 'right' })
+        doc.text(dolares(fl.mantenimientosUsd), DER - 2.5, y + 3.8, { align: 'right' })
+        y += 5.6
+      })
+    }
+
+    y += 2.5
+    doc.setFont('helvetica', 'italic').setFontSize(6.3).setTextColor(GRIS)
+    doc.text(
+      'Nota: el combustible consumido y los mantenimientos se muestran con fines operativos; no se suman de nuevo al gasto total de Compras/Gastos.',
+      IZQ,
+      y + 1.5,
+    )
+    y += 6
+  }
+
+  // Sección Proyección a 3, 6 y 12 meses
+  if (d.conProyeccion !== false && d.proyeccion) {
+    const pr = d.proyeccion
+    if (y + 42 > ABAJO - 14) {
+      doc.addPage()
+      y = cabeceraContinuacion(doc, logo, d.empresa.razonSocial, d.desde, d.hasta)
+    }
+    y = tituloSeccion(
+      doc,
+      y,
+      `${seccion}. Proyección financiera (3, 6 y 12 meses)`,
+      `Ritmo mensual calculado sobre ${pr.diasPeriodo} día(s) (${decimal2.format(pr.mesesPeriodo)} meses)${pr.partidasActivas.length > 0 ? ' más partidas proyectadas por gerencia' : ''}`,
+      '#d97706',
+    )
+    seccion += 1
+
+    const cobertura =
+      pr.mesesCoberturaCaja === null ? 'Sin egresos base' : `${decimal2.format(pr.mesesCoberturaCaja)} meses`
+    doc.setFillColor('#faf8f6').setDrawColor('#d6d3d1').setLineWidth(0.28)
+    doc.roundedRect(IZQ, y, ANCHO_UTIL, 12.5, 1.2, 1.2, 'FD')
+    doc.setFont('helvetica', 'normal').setFontSize(7.1).setTextColor(TINTA)
+    doc.text(
+      `Base mensual est.: Ingresos ${dolares(pr.ingresoMensualBaseUsd)} · Egresos ${dolares(pr.egresoMensualBaseUsd)} · Producción ${cantTexto(pr.toneladasMensualBase)} TON`,
+      IZQ + 3,
+      y + 5,
+    )
+    doc.setFont('helvetica', 'bold').setTextColor(MARCA)
+    doc.text(
+      `Punto de equilibrio mensual: ${dolares(pr.puntoEquilibrioMensualUsd)} · Cobertura de caja actual: ${cobertura}`,
+      IZQ + 3,
+      y + 9.7,
+    )
+    y += 15.5
+
+    if (pr.partidasActivas.length > 0) {
+      doc.setFillColor('#d97706')
+      doc.rect(IZQ, y, ANCHO_UTIL, 6.2, 'F')
+      doc.setFont('helvetica', 'bold').setFontSize(6.3).setTextColor('#FFFFFF')
+      doc.text('CATEGORÍA', IZQ + 2.5, y + 4.1)
+      doc.text('CONCEPTO PROYECTADO', IZQ + 33, y + 4.1)
+      doc.text('FRECUENCIA', DER - 36, y + 4.1, { align: 'center' })
+      doc.text('MONTO USD', DER - 2.5, y + 4.1, { align: 'right' })
+      y += 6.2
+      pr.partidasActivas.forEach((p, idx) => {
+        if (y + 6 > ABAJO - 14) {
+          doc.addPage()
+          y = cabeceraContinuacion(doc, logo, d.empresa.razonSocial, d.desde, d.hasta)
+        }
+        doc.setFillColor(idx % 2 === 1 ? FILA_ALTERNA : '#ffffff')
+        doc.rect(IZQ, y, ANCHO_UTIL, 5.8, 'F')
+        doc.setDrawColor(HAIRLINE).setLineWidth(0.18)
+        doc.line(IZQ, y + 5.8, DER, y + 5.8)
+        doc.setFont('helvetica', 'bold').setFontSize(6.4).setTextColor(AMBAR)
+        doc.text(ETIQUETA_CAT_PROY[p.categoria], IZQ + 2.5, y + 3.9)
+        doc.setFont('helvetica', 'normal').setTextColor('#1c1917')
+        doc.text(ajustar(doc, p.nota ? `${p.concepto} (${p.nota})` : p.concepto, 98), IZQ + 33, y + 3.9)
+        doc.setTextColor(GRIS)
+        doc.text(p.frecuencia === 'MENSUAL' ? 'Mensual' : 'Única', DER - 36, y + 3.9, { align: 'center' })
+        doc.setFont('helvetica', 'bold').setTextColor('#1c1917')
+        doc.text(dolares(p.montoUsd), DER - 2.5, y + 3.9, { align: 'right' })
+        y += 5.8
+      })
+      y += 3
+    }
+
+    doc.setFillColor(MARCA)
+    doc.rect(IZQ, y, ANCHO_UTIL, 6.5, 'F')
+    doc.setFont('helvetica', 'bold').setFontSize(6.3).setTextColor('#FFFFFF')
+    doc.text('HORIZONTE', IZQ + 2.5, y + 4.3)
+    doc.text('INGRESOS EST.', IZQ + 52, y + 4.3, { align: 'right' })
+    doc.text('EGRESOS BASE', IZQ + 84, y + 4.3, { align: 'right' })
+    doc.text('PROYECTADOS', IZQ + 114, y + 4.3, { align: 'right' })
+    doc.text('FLUJO NETO', IZQ + 146, y + 4.3, { align: 'right' })
+    doc.text('CAJA EST.', DER - 2.5, y + 4.3, { align: 'right' })
+    y += 6.5
+
+    pr.horizontes.forEach((h, idx) => {
+      doc.setFillColor(idx % 2 === 1 ? FILA_ALTERNA : '#ffffff')
+      doc.rect(IZQ, y, ANCHO_UTIL, 6.4, 'F')
+      doc.setDrawColor(HAIRLINE).setLineWidth(0.2)
+      doc.line(IZQ, y + 6.4, DER, y + 6.4)
+      doc.setFont('helvetica', 'bold').setFontSize(6.9).setTextColor('#1c1917')
+      doc.text(`${h.meses} meses (${cantTexto(h.toneladasEstimadas)} TON)`, IZQ + 2.5, y + 4.3)
+      doc.setFont('helvetica', 'normal').setTextColor(TINTA)
+      doc.text(dolares(h.ingresosProyectadosUsd), IZQ + 52, y + 4.3, { align: 'right' })
+      doc.text(dolares(h.egresosBaseProyectadosUsd), IZQ + 84, y + 4.3, { align: 'right' })
+      doc.text(dolares(h.egresosExtrasProyectadosUsd), IZQ + 114, y + 4.3, { align: 'right' })
+      doc.setFont('helvetica', 'bold').setTextColor(h.flujoNetoProyectadoUsd >= 0 ? VERDE : ROJO)
+      doc.text(dolares(h.flujoNetoProyectadoUsd), IZQ + 146, y + 4.3, { align: 'right' })
+      doc.setTextColor(h.cajaEstimadaUsd >= 0 ? VERDE : ROJO)
+      doc.text(dolares(h.cajaEstimadaUsd), DER - 2.5, y + 4.3, { align: 'right' })
+      y += 6.4
+    })
+    y += 5.5
+  }
+
   // Hoja de cruce detallada
   if (d.conCruce) {
     const filasVisibles = r.filasCruce.filter((f) => {
@@ -513,6 +722,8 @@ export async function armarReporteInversionBalance(
       incluirCompras: d.incluirCompras,
       incluirNomina: d.incluirNomina,
       incluirGastos: d.incluirGastos,
+      conOperacion: d.conOperacion,
+      conProyeccion: d.conProyeccion,
     }),
   }
 }

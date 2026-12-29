@@ -1,6 +1,18 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { supabase } from '@/lib/supabase'
+import { enCastellano } from '@/lib/castellano'
 import { desenvolver, rpc } from './rpc'
+import { renglonesDeNotas } from './ventas'
+import {
+  resumirOperacionInversion,
+  type DespachoCombustibleMinimo,
+  type InventarioDuenoMinimo,
+  type MantenimientoMinimo,
+  type NotaDespachoMinima,
+  type ProduccionTurnoMinimo,
+  type RenglonNotaMinimo,
+  type ResumenOperacionInversion,
+} from '@/lib/inversionBalance'
 
 export type TipoAporteInversion =
   | 'APORTE_CAPITAL'
@@ -108,5 +120,156 @@ export function useAnularAporteInversion() {
     mutationFn: (a: { id: number; motivo: string }) =>
       rpc<void>('anular_aporte_inversion', { p_id: a.id, p_motivo: a.motivo }),
     onSuccess: () => void qc.invalidateQueries({ queryKey: ['inversion', 'aportes'] }),
+  })
+}
+
+async function leerPaginado<T>(
+  pedir: (desde: number, hasta: number) => PromiseLike<{ data: T[] | null; error: unknown }>,
+): Promise<T[]> {
+  const TAM = 1000
+  const salida: T[] = []
+  let inicio = 0
+  while (true) {
+    const { data, error } = await pedir(inicio, inicio + TAM - 1)
+    if (error) throw error
+    const lote = data ?? []
+    salida.push(...lote)
+    if (lote.length < TAM) break
+    inicio += TAM
+  }
+  return salida
+}
+
+export interface ResultadoOperacionInversion {
+  resumen: ResumenOperacionInversion
+  avisos: string[]
+}
+
+/**
+ * Carga en paralelo los pilares operativos para cruzar en Inversión:
+ * - Inventario por dueño (patrimonio propio vs. terceros)
+ * - Producción por turno (toneladas y horas)
+ * - Notas de despacho y sus volúmenes por unidad
+ * - Consumo de combustible y mantenimientos de flota / camiones (informativo)
+ *
+ * Si algún módulo no está permitido para el usuario actual, los demás igual
+ * cargan y se devuelve un aviso visible con qué bloque quedó excluido.
+ */
+export async function leerOperacionInversion(
+  desde: string,
+  hasta: string,
+): Promise<ResultadoOperacionInversion> {
+  const [invRes, prodRes, notasRes, combRes, mantRes] = await Promise.allSettled([
+    supabase
+      .from('v_inventario_por_dueno')
+      .select('propietario, nombre, es_la_casa, articulos, valor_usd')
+      .order('orden')
+      .then((r) => {
+        if (r.error) throw r.error
+        return (r.data ?? []) as InventarioDuenoMinimo[]
+      }),
+    leerPaginado<ProduccionTurnoMinimo>((a, b) =>
+      supabase
+        .from('v_produccion_turnos')
+        .select('id, fecha, toneladas, horas_operativas, horas_paro, estado')
+        .neq('estado', 'ANULADA')
+        .gte('fecha', desde)
+        .lte('fecha', hasta)
+        .order('id', { ascending: true })
+        .range(a, b),
+    ),
+    leerPaginado<NotaDespachoMinima>((a, b) =>
+      supabase
+        .from('v_notas_entrega')
+        .select('id, facturable, estado')
+        .neq('estado', 'ANULADA')
+        .gte('fecha', desde)
+        .lte('fecha', hasta)
+        .order('id', { ascending: true })
+        .range(a, b),
+    ),
+    leerPaginado<DespachoCombustibleMinimo>((a, b) =>
+      supabase
+        .from('v_despachos_combustible')
+        .select('id, cantidad, costo_usd, maquina_tipo, destino, anulado_en')
+        .is('anulado_en', null)
+        .gte('fecha', desde)
+        .lte('fecha', hasta)
+        .order('id', { ascending: true })
+        .range(a, b),
+    ),
+    leerPaginado<MantenimientoMinimo>((a, b) =>
+      supabase
+        .from('v_mantenimientos')
+        .select('id, maquina, maquina_tipo, costo_total_usd, estado')
+        .neq('estado', 'ANULADA')
+        .gte('fecha', desde)
+        .lte('fecha', hasta)
+        .order('id', { ascending: true })
+        .range(a, b),
+    ),
+  ])
+
+  const avisos: string[] = []
+  const inventarios = invRes.status === 'fulfilled' ? invRes.value : []
+  if (invRes.status === 'rejected') {
+    avisos.push(`Inventario por dueño no disponible: ${enCastellano(invRes.reason)}`)
+  }
+
+  const produccion = prodRes.status === 'fulfilled' ? prodRes.value : []
+  if (prodRes.status === 'rejected') {
+    avisos.push(`Producción de cantera no disponible: ${enCastellano(prodRes.reason)}`)
+  }
+
+  const notas = notasRes.status === 'fulfilled' ? notasRes.value : []
+  if (notasRes.status === 'rejected') {
+    avisos.push(`Notas de despacho no disponibles: ${enCastellano(notasRes.reason)}`)
+  }
+
+  const combustibles = combRes.status === 'fulfilled' ? combRes.value : []
+  if (combRes.status === 'rejected') {
+    avisos.push(`Consumo de combustible no disponible: ${enCastellano(combRes.reason)}`)
+  }
+
+  const mantenimientos = mantRes.status === 'fulfilled' ? mantRes.value : []
+  if (mantRes.status === 'rejected') {
+    avisos.push(`Mantenimientos de flota no disponibles: ${enCastellano(mantRes.reason)}`)
+  }
+
+  const renglonesNotas: RenglonNotaMinimo[] = []
+  if (notas.length > 0) {
+    try {
+      const ids = notas.map((n) => n.id)
+      const CHUNK = 200
+      for (let i = 0; i < ids.length; i += CHUNK) {
+        const lote = await renglonesDeNotas(ids.slice(i, i + CHUNK))
+        for (const r of lote) {
+          renglonesNotas.push({ unidad: r.unidad, cantidad: r.cantidad })
+        }
+      }
+    } catch (e) {
+      avisos.push(`Volúmenes despachados no disponibles: ${enCastellano(e)}`)
+    }
+  }
+
+  return {
+    resumen: resumirOperacionInversion({
+      inventarios,
+      produccion,
+      notas,
+      renglonesNotas,
+      combustibles,
+      mantenimientos,
+    }),
+    avisos,
+  }
+}
+
+export function useOperacionInversion(desde: string, hasta: string, activo = true) {
+  return useQuery({
+    queryKey: ['inversion', 'operacion', desde, hasta],
+    enabled: activo && Boolean(desde && hasta && desde <= hasta),
+    staleTime: 60_000,
+    queryFn: () => leerOperacionInversion(desde, hasta),
   })
 }

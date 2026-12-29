@@ -508,6 +508,416 @@ export function resumirBalanceInversion(entrada: {
   }
 }
 
+export interface InventarioDuenoMinimo {
+  propietario: string
+  nombre: string
+  es_la_casa: boolean
+  articulos: number
+  valor_usd: string | number
+}
+
+export interface ProduccionTurnoMinimo {
+  id: number
+  fecha: string
+  toneladas: string | number
+  horas_operativas: string | number | null
+  horas_paro: string | number | null
+  estado: string
+}
+
+export interface NotaDespachoMinima {
+  id: number
+  facturable?: boolean | null
+  estado: string
+}
+
+export interface RenglonNotaMinimo {
+  unidad: string
+  cantidad: string | number
+}
+
+export interface DespachoCombustibleMinimo {
+  id: number
+  cantidad: string | number
+  costo_usd: string | number | null
+  maquina_tipo: string | null
+  destino: string | null
+  anulado_en?: string | null
+}
+
+export interface MantenimientoMinimo {
+  id: number
+  maquina: string | null
+  maquina_tipo: string | null
+  costo_total_usd: string | number | null
+  estado: string
+}
+
+export interface DetalleFlotaInversion {
+  destino: string
+  tipo: string
+  litros: number
+  combustibleUsd: number
+  mantenimientosUsd: number
+  esCamion: boolean
+}
+
+export interface ResumenOperacionInversion {
+  // Patrimonio / Inventario hoy
+  inventarioPropioUsd: number
+  inventarioTercerosUsd: number
+  inventarioTotalUsd: number
+  inventariosPorDueno: Array<{
+    nombre: string
+    esLaCasa: boolean
+    articulos: number
+    valorUsd: number
+  }>
+
+  // Producción del período
+  turnosProduccion: number
+  toneladasProducidas: number
+  horasOperativas: number
+  horasParo: number
+  rendimientoTonHora: number
+
+  // Despachos del período
+  notasDespachadas: number
+  notasFacturables: number
+  notasRespaldo: number
+  volumenesDespachados: Array<{ unidad: string; cantidad: number }>
+
+  // Combustible y Flota / Camiones (informativo: no se suma otra vez a Compras)
+  despachosCombustible: number
+  litrosCombustibleTotal: number
+  costoCombustibleUsd: number
+  despachosCamiones: number
+  litrosCamiones: number
+  costoCombustibleCamionesUsd: number
+  ordenesMantenimiento: number
+  costoMantenimientoTotalUsd: number
+  ordenesCamiones: number
+  costoMantenimientoCamionesUsd: number
+  costoFlotaCamionesUsd: number
+  detalleFlota: DetalleFlotaInversion[]
+}
+
+export type CategoriaProyeccion = 'TECNICO' | 'AMBIENTAL_LEGAL' | 'FLOTA_CAMION' | 'OTRO'
+export type FrecuenciaProyeccion = 'MENSUAL' | 'UNICA'
+
+export interface PartidaProyeccion {
+  id: string
+  categoria: CategoriaProyeccion
+  concepto: string
+  frecuencia: FrecuenciaProyeccion
+  montoUsd: number
+  nota?: string
+}
+
+export interface HorizonteProyeccion {
+  meses: number
+  ingresosProyectadosUsd: number
+  egresosBaseProyectadosUsd: number
+  egresosExtrasProyectadosUsd: number
+  egresosTotalesProyectadosUsd: number
+  flujoNetoProyectadoUsd: number
+  cajaEstimadaUsd: number
+  toneladasEstimadas: number
+}
+
+export interface ProyeccionInversion {
+  diasPeriodo: number
+  mesesPeriodo: number
+  ingresoMensualBaseUsd: number
+  egresoMensualBaseUsd: number
+  toneladasMensualBase: number
+  extraMensualUsd: number
+  extraUnicoUsd: number
+  egresoMensualTotalUsd: number
+  puntoEquilibrioMensualUsd: number
+  mesesCoberturaCaja: number | null
+  partidasActivas: PartidaProyeccion[]
+  horizontes: HorizonteProyeccion[]
+}
+
+export function esCamionFlota(
+  maquinaTipo: string | null | undefined,
+  destino: string | null | undefined,
+): boolean {
+  const tipo = normalizar(maquinaTipo)
+  if (tipo.includes('CAMION') || tipo.includes('VOLQUETA') || tipo.includes('BATEA')) return true
+  const dest = normalizar(destino)
+  return /\b(CAMION|VOLQUETA|BATEA|CHUTO|VOLTEO|CISTERNA|TRACTO)\b/.test(dest)
+}
+
+/**
+ * Consolida inventario (foto actual), producción, despachos y consumo de
+ * combustible / mantenimiento de flota. El combustible y los mantenimientos se
+ * presentan como desglose operativo informativo y NO se suman nuevamente al
+ * total gastado del cruce financiero para evitar doble conteo con Compras.
+ */
+export function resumirOperacionInversion(entrada: {
+  inventarios: ReadonlyArray<InventarioDuenoMinimo>
+  produccion: ReadonlyArray<ProduccionTurnoMinimo>
+  notas: ReadonlyArray<NotaDespachoMinima>
+  renglonesNotas: ReadonlyArray<RenglonNotaMinimo>
+  combustibles: ReadonlyArray<DespachoCombustibleMinimo>
+  mantenimientos: ReadonlyArray<MantenimientoMinimo>
+}): ResumenOperacionInversion {
+  let inventarioPropioUsd = 0
+  let inventarioTercerosUsd = 0
+  const inventariosPorDueno = entrada.inventarios
+    .map((inv) => {
+      const valorUsd = r2(Number(inv.valor_usd) || 0)
+      if (inv.es_la_casa) inventarioPropioUsd += valorUsd
+      else inventarioTercerosUsd += valorUsd
+      return {
+        nombre: inv.nombre,
+        esLaCasa: Boolean(inv.es_la_casa),
+        articulos: Number(inv.articulos) || 0,
+        valorUsd,
+      }
+    })
+    .sort((a, b) => Number(b.esLaCasa) - Number(a.esLaCasa) || b.valorUsd - a.valorUsd)
+
+  inventarioPropioUsd = r2(inventarioPropioUsd)
+  inventarioTercerosUsd = r2(inventarioTercerosUsd)
+  const inventarioTotalUsd = r2(inventarioPropioUsd + inventarioTercerosUsd)
+
+  let turnosProduccion = 0
+  let toneladasProducidas = 0
+  let horasOperativas = 0
+  let horasParo = 0
+  for (const p of entrada.produccion) {
+    if (p.estado === 'ANULADA') continue
+    turnosProduccion += 1
+    toneladasProducidas += Math.max(0, Number(p.toneladas) || 0)
+    horasOperativas += Math.max(0, Number(p.horas_operativas) || 0)
+    horasParo += Math.max(0, Number(p.horas_paro) || 0)
+  }
+  toneladasProducidas = r2(toneladasProducidas)
+  horasOperativas = r2(horasOperativas)
+  horasParo = r2(horasParo)
+  const rendimientoTonHora = horasOperativas > 0 ? r2(toneladasProducidas / horasOperativas) : 0
+
+  let notasDespachadas = 0
+  let notasFacturables = 0
+  let notasRespaldo = 0
+  for (const n of entrada.notas) {
+    if (n.estado === 'ANULADA') continue
+    notasDespachadas += 1
+    if (n.facturable === false) notasRespaldo += 1
+    else notasFacturables += 1
+  }
+
+  const mapaVol = new Map<string, number>()
+  for (const r of entrada.renglonesNotas) {
+    const unidad = (r.unidad || 'UND').trim().toUpperCase()
+    const cant = Number(r.cantidad) || 0
+    if (cant <= 0) continue
+    mapaVol.set(unidad, r2((mapaVol.get(unidad) ?? 0) + cant))
+  }
+  const volumenesDespachados = [...mapaVol.entries()]
+    .map(([unidad, cantidad]) => ({ unidad, cantidad }))
+    .sort((a, b) => b.cantidad - a.cantidad)
+
+  let despachosCombustible = 0
+  let litrosCombustibleTotal = 0
+  let costoCombustibleUsd = 0
+  let despachosCamiones = 0
+  let litrosCamiones = 0
+  let costoCombustibleCamionesUsd = 0
+
+  const mapaFlota = new Map<string, DetalleFlotaInversion>()
+  for (const c of entrada.combustibles) {
+    if (c.anulado_en) continue
+    const litros = Math.max(0, Number(c.cantidad) || 0)
+    const usd = Math.max(0, Number(c.costo_usd) || 0)
+    const destino = (c.destino || 'Sin destino').trim()
+    const tipo = (c.maquina_tipo || 'OTRO').trim().toUpperCase()
+    const camion = esCamionFlota(tipo, destino)
+
+    despachosCombustible += 1
+    litrosCombustibleTotal += litros
+    costoCombustibleUsd += usd
+    if (camion) {
+      despachosCamiones += 1
+      litrosCamiones += litros
+      costoCombustibleCamionesUsd += usd
+    }
+
+    const clave = normalizar(destino) || 'SIN DESTINO'
+    const act = mapaFlota.get(clave) ?? {
+      destino,
+      tipo,
+      litros: 0,
+      combustibleUsd: 0,
+      mantenimientosUsd: 0,
+      esCamion: camion,
+    }
+    act.litros = r2(act.litros + litros)
+    act.combustibleUsd = r2(act.combustibleUsd + usd)
+    act.esCamion = act.esCamion || camion
+    mapaFlota.set(clave, act)
+  }
+
+  let ordenesMantenimiento = 0
+  let costoMantenimientoTotalUsd = 0
+  let ordenesCamiones = 0
+  let costoMantenimientoCamionesUsd = 0
+  for (const m of entrada.mantenimientos) {
+    if (m.estado === 'ANULADA') continue
+    const usd = Math.max(0, Number(m.costo_total_usd) || 0)
+    const destino = (m.maquina || 'Equipo').trim()
+    const tipo = (m.maquina_tipo || 'OTRO').trim().toUpperCase()
+    const camion = esCamionFlota(tipo, destino)
+
+    ordenesMantenimiento += 1
+    costoMantenimientoTotalUsd += usd
+    if (camion) {
+      ordenesCamiones += 1
+      costoMantenimientoCamionesUsd += usd
+    }
+
+    if (usd > 0) {
+      const clave = normalizar(destino) || 'EQUIPO'
+      const act = mapaFlota.get(clave) ?? {
+        destino,
+        tipo,
+        litros: 0,
+        combustibleUsd: 0,
+        mantenimientosUsd: 0,
+        esCamion: camion,
+      }
+      act.mantenimientosUsd = r2(act.mantenimientosUsd + usd)
+      act.esCamion = act.esCamion || camion
+      mapaFlota.set(clave, act)
+    }
+  }
+
+  litrosCombustibleTotal = r2(litrosCombustibleTotal)
+  costoCombustibleUsd = r2(costoCombustibleUsd)
+  litrosCamiones = r2(litrosCamiones)
+  costoCombustibleCamionesUsd = r2(costoCombustibleCamionesUsd)
+  costoMantenimientoTotalUsd = r2(costoMantenimientoTotalUsd)
+  costoMantenimientoCamionesUsd = r2(costoMantenimientoCamionesUsd)
+  const costoFlotaCamionesUsd = r2(costoCombustibleCamionesUsd + costoMantenimientoCamionesUsd)
+
+  const detalleFlota = [...mapaFlota.values()].sort(
+    (a, b) =>
+      b.combustibleUsd + b.mantenimientosUsd - (a.combustibleUsd + a.mantenimientosUsd) ||
+      b.litros - a.litros,
+  )
+
+  return {
+    inventarioPropioUsd,
+    inventarioTercerosUsd,
+    inventarioTotalUsd,
+    inventariosPorDueno,
+    turnosProduccion,
+    toneladasProducidas,
+    horasOperativas,
+    horasParo,
+    rendimientoTonHora,
+    notasDespachadas,
+    notasFacturables,
+    notasRespaldo,
+    volumenesDespachados,
+    despachosCombustible,
+    litrosCombustibleTotal,
+    costoCombustibleUsd,
+    despachosCamiones,
+    litrosCamiones,
+    costoCombustibleCamionesUsd,
+    ordenesMantenimiento,
+    costoMantenimientoTotalUsd,
+    ordenesCamiones,
+    costoMantenimientoCamionesUsd,
+    costoFlotaCamionesUsd,
+    detalleFlota,
+  }
+}
+
+/**
+ * Calcula una proyección prudente a 3, 6 y 12 meses a partir del ritmo real
+ * del período seleccionado y de las partidas opcionales cargadas por la persona
+ * (técnicas, ambientales/legales, camión/flota u otras). Nunca inventa rubros.
+ */
+export function calcularProyeccionInversion(entrada: {
+  desde: string
+  hasta: string
+  saldoCuentasUsd: number
+  ventasCobradasUsd: number
+  totalGastadoCruceUsd: number
+  toneladasProducidas: number
+  partidas: ReadonlyArray<PartidaProyeccion>
+}): ProyeccionInversion {
+  const tDesde = Date.parse(`${entrada.desde.slice(0, 10)}T12:00:00Z`)
+  const tHasta = Date.parse(`${entrada.hasta.slice(0, 10)}T12:00:00Z`)
+  const diasPeriodo =
+    Number.isFinite(tDesde) && Number.isFinite(tHasta) && tHasta >= tDesde
+      ? Math.max(1, Math.round((tHasta - tDesde) / 86_400_000) + 1)
+      : 30
+  const mesesPeriodo = Math.max(1 / 30, diasPeriodo / 30)
+
+  const ingresoMensualBaseUsd = r2(Math.max(0, entrada.ventasCobradasUsd) / mesesPeriodo)
+  const egresoMensualBaseUsd = r2(Math.max(0, entrada.totalGastadoCruceUsd) / mesesPeriodo)
+  const toneladasMensualBase = r2(Math.max(0, entrada.toneladasProducidas) / mesesPeriodo)
+
+  const partidasActivas = entrada.partidas
+    .filter((p) => p.concepto.trim().length > 0 && Number(p.montoUsd) > 0)
+    .map((p) => ({ ...p, montoUsd: r2(Number(p.montoUsd)) }))
+
+  let extraMensualUsd = 0
+  let extraUnicoUsd = 0
+  for (const p of partidasActivas) {
+    if (p.frecuencia === 'MENSUAL') extraMensualUsd += p.montoUsd
+    else extraUnicoUsd += p.montoUsd
+  }
+  extraMensualUsd = r2(extraMensualUsd)
+  extraUnicoUsd = r2(extraUnicoUsd)
+
+  const egresoMensualTotalUsd = r2(egresoMensualBaseUsd + extraMensualUsd)
+  const puntoEquilibrioMensualUsd = egresoMensualTotalUsd
+  const mesesCoberturaCaja =
+    egresoMensualTotalUsd > 0 ? r2(Math.max(0, entrada.saldoCuentasUsd) / egresoMensualTotalUsd) : null
+
+  const horizontes: HorizonteProyeccion[] = [3, 6, 12].map((meses) => {
+    const ingresosProyectadosUsd = r2(ingresoMensualBaseUsd * meses)
+    const egresosBaseProyectadosUsd = r2(egresoMensualBaseUsd * meses)
+    const egresosExtrasProyectadosUsd = r2(extraMensualUsd * meses + extraUnicoUsd)
+    const egresosTotalesProyectadosUsd = r2(egresosBaseProyectadosUsd + egresosExtrasProyectadosUsd)
+    const flujoNetoProyectadoUsd = r2(ingresosProyectadosUsd - egresosTotalesProyectadosUsd)
+    const cajaEstimadaUsd = r2(entrada.saldoCuentasUsd + flujoNetoProyectadoUsd)
+    const toneladasEstimadas = r2(toneladasMensualBase * meses)
+    return {
+      meses,
+      ingresosProyectadosUsd,
+      egresosBaseProyectadosUsd,
+      egresosExtrasProyectadosUsd,
+      egresosTotalesProyectadosUsd,
+      flujoNetoProyectadoUsd,
+      cajaEstimadaUsd,
+      toneladasEstimadas,
+    }
+  })
+
+  return {
+    diasPeriodo,
+    mesesPeriodo: r2(mesesPeriodo),
+    ingresoMensualBaseUsd,
+    egresoMensualBaseUsd,
+    toneladasMensualBase,
+    extraMensualUsd,
+    extraUnicoUsd,
+    egresoMensualTotalUsd,
+    puntoEquilibrioMensualUsd,
+    mesesCoberturaCaja,
+    partidasActivas,
+    horizontes,
+  }
+}
+
 export function nombreArchivoInversion(o: {
   desde: string
   hasta: string
@@ -518,12 +928,16 @@ export function nombreArchivoInversion(o: {
   incluirCompras: boolean
   incluirNomina: boolean
   incluirGastos: boolean
+  conOperacion?: boolean
+  conProyeccion?: boolean
 }): string {
   const partes = ['reporte-inversion-balance', o.desde, 'a', o.hasta]
   if (!o.conLogo) partes.push('sin-logo')
   if (!o.conSaldos) partes.push('sin-saldos')
   if (!o.conAportes) partes.push('sin-aportes')
   if (!o.conCruce) partes.push('sin-cruce')
+  if (o.conOperacion === false) partes.push('sin-operacion')
+  if (o.conProyeccion === false) partes.push('sin-proyeccion')
   if (!o.incluirCompras) partes.push('sin-compras')
   if (!o.incluirNomina) partes.push('sin-nomina')
   if (!o.incluirGastos) partes.push('sin-gastos')

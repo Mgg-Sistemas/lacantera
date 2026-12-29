@@ -6,12 +6,15 @@
 */
 import assert from 'node:assert/strict'
 import {
+  calcularProyeccionInversion,
   claveDocInforme,
   detectarPosiblesDuplicados,
+  esCamionFlota,
   esMovimientoPosibleAporte,
   nombreArchivoInversion,
   puedeVerInversion,
   resumirBalanceInversion,
+  resumirOperacionInversion,
 } from '../src/lib/inversionBalance.ts'
 
 // 1. Permisos: solo ADMIN, TESORERIA y GERENCIA
@@ -240,8 +243,94 @@ assert.equal(
     incluirCompras: true,
     incluirNomina: false,
     incluirGastos: true,
+    conOperacion: false,
+    conProyeccion: false,
   }),
-  'reporte-inversion-balance-2026-12-01-a-2026-12-29-sin-logo-sin-aportes-sin-cruce-sin-nomina.pdf',
+  'reporte-inversion-balance-2026-12-01-a-2026-12-29-sin-logo-sin-aportes-sin-cruce-sin-operacion-sin-proyeccion-sin-nomina.pdf',
 )
+
+// 7. Operación (patrimonio, producción, despachos, combustible y camiones) sin doble conteo
+assert.equal(esCamionFlota('CAMION', 'Unidad 01'), true)
+assert.equal(esCamionFlota('EXCAVADORA', 'EX-01'), false)
+assert.equal(esCamionFlota('OTRO', 'Volqueta 03'), true)
+
+const op = resumirOperacionInversion({
+  inventarios: [
+    { propietario: 'CASA', nombre: 'Cantera', es_la_casa: true, articulos: 20, valor_usd: '10000' },
+    { propietario: 'TERC', nombre: 'Terceros', es_la_casa: false, articulos: 5, valor_usd: '3000' },
+  ],
+  produccion: [
+    { id: 1, fecha: '2026-12-10', toneladas: '400', horas_operativas: '10', horas_paro: '2', estado: 'REGISTRADA' },
+    { id: 2, fecha: '2026-12-11', toneladas: '999', horas_operativas: '5', horas_paro: '0', estado: 'ANULADA' },
+  ],
+  notas: [
+    { id: 1, facturable: true, estado: 'DESPACHADA' },
+    { id: 2, facturable: false, estado: 'PENDIENTE' },
+    { id: 3, facturable: true, estado: 'ANULADA' },
+  ],
+  renglonesNotas: [
+    { unidad: 'm3', cantidad: '150' },
+    { unidad: 'M3', cantidad: '50' },
+    { unidad: 'TON', cantidad: '20' },
+  ],
+  combustibles: [
+    { id: 1, cantidad: '200', costo_usd: '100', maquina_tipo: 'CAMION', destino: 'Camión 01', anulado_en: null },
+    { id: 2, cantidad: '300', costo_usd: '150', maquina_tipo: 'EXCAVADORA', destino: 'Excavadora 02', anulado_en: null },
+    { id: 3, cantidad: '999', costo_usd: '500', maquina_tipo: 'CAMION', destino: 'Camión 01', anulado_en: '2026-12-12' },
+  ],
+  mantenimientos: [
+    { id: 1, maquina: 'Camión 01', maquina_tipo: 'CAMION', costo_total_usd: '250', estado: 'CERRADA' },
+    { id: 2, maquina: 'Excavadora 02', maquina_tipo: 'EXCAVADORA', costo_total_usd: '400', estado: 'CERRADA' },
+    { id: 3, maquina: 'Camión 01', maquina_tipo: 'CAMION', costo_total_usd: '900', estado: 'ANULADA' },
+  ],
+})
+assert.equal(op.inventarioPropioUsd, 10000)
+assert.equal(op.inventarioTercerosUsd, 3000)
+assert.equal(op.inventarioTotalUsd, 13000)
+assert.equal(op.turnosProduccion, 1)
+assert.equal(op.toneladasProducidas, 400)
+assert.equal(op.rendimientoTonHora, 40)
+assert.equal(op.notasDespachadas, 2)
+assert.equal(op.notasFacturables, 1)
+assert.equal(op.notasRespaldo, 1)
+assert.deepEqual(op.volumenesDespachados, [
+  { unidad: 'M3', cantidad: 200 },
+  { unidad: 'TON', cantidad: 20 },
+])
+assert.equal(op.litrosCombustibleTotal, 500)
+assert.equal(op.costoCombustibleUsd, 250)
+assert.equal(op.litrosCamiones, 200)
+assert.equal(op.costoCombustibleCamionesUsd, 100)
+assert.equal(op.costoMantenimientoCamionesUsd, 250)
+assert.equal(op.costoFlotaCamionesUsd, 350)
+assert.equal(op.costoMantenimientoTotalUsd, 650)
+
+// 8. Proyección financiera (sin inventar rubros) a 3, 6 y 12 meses
+const proy = calcularProyeccionInversion({
+  desde: '2026-12-01',
+  hasta: '2026-12-30',
+  saldoCuentasUsd: 10000,
+  ventasCobradasUsd: 12000,
+  totalGastadoCruceUsd: 6000,
+  toneladasProducidas: 1000,
+  partidas: [
+    { id: 'p1', categoria: 'TECNICO', concepto: 'Especialista', frecuencia: 'MENSUAL', montoUsd: 1000 },
+    { id: 'p2', categoria: 'FLOTA_CAMION', concepto: 'Inversión camión', frecuencia: 'UNICA', montoUsd: 5000 },
+    { id: 'p3', categoria: 'OTRO', concepto: 'Vacío', frecuencia: 'MENSUAL', montoUsd: 0 },
+  ],
+})
+assert.equal(proy.diasPeriodo, 30)
+assert.equal(proy.ingresoMensualBaseUsd, 12000)
+assert.equal(proy.egresoMensualBaseUsd, 6000)
+assert.equal(proy.extraMensualUsd, 1000)
+assert.equal(proy.extraUnicoUsd, 5000)
+assert.equal(proy.puntoEquilibrioMensualUsd, 7000)
+assert.equal(proy.partidasActivas.length, 2)
+assert.equal(proy.horizontes[0].meses, 3)
+assert.equal(proy.horizontes[0].egresosExtrasProyectadosUsd, 8000) // 1000*3 + 5000
+assert.equal(proy.horizontes[0].flujoNetoProyectadoUsd, 10000) // 36000 - (18000 + 8000)
+assert.equal(proy.horizontes[0].cajaEstimadaUsd, 20000) // 10000 + 10000
+assert.equal(proy.horizontes[2].meses, 12)
+assert.equal(proy.horizontes[2].toneladasEstimadas, 12000)
 
 console.log('✓ Todas las pruebas de inversión, balance y cruce pasaron limpias.')

@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react'
+import { useEffect, useMemo, useState } from 'react'
 import { useQuery } from '@tanstack/react-query'
 import {
   AlertTriangle,
@@ -9,8 +9,12 @@ import {
   Coins,
   Download,
   FileText,
+  Fuel,
   Landmark,
+  Pickaxe,
   Plus,
+  Trash2,
+  TrendingUp,
   Wallet,
 } from 'lucide-react'
 import { PageHeader } from '@/components/PageHeader'
@@ -43,17 +47,58 @@ import {
   OPCIONES_TIPO_APORTE,
   useAnularAporteInversion,
   useAportesInversion,
+  useOperacionInversion,
   useRegistrarAporteInversion,
   type AporteInversion,
   type TipoAporteInversion,
 } from '@/lib/api/inversion'
 import type { ArchivoArmado } from '@/lib/ficha/armado'
 import {
+  calcularProyeccionInversion,
   esMovimientoPosibleAporte,
   resumirBalanceInversion,
   type AporteExterno,
+  type CategoriaProyeccion,
   type FilaCruceInversion,
+  type FrecuenciaProyeccion,
+  type PartidaProyeccion,
 } from '@/lib/inversionBalance'
+
+const CLAVE_PROYECCION_LOCAL = 'lacantera:inversion-proyeccion-v1'
+
+const ETIQUETA_CAT_PROY: Record<CategoriaProyeccion, string> = {
+  TECNICO: 'Técnico (Ing. / Geólogo)',
+  AMBIENTAL_LEGAL: 'Ambiental / Nueva Ley',
+  FLOTA_CAMION: 'Camión / Flota',
+  OTRO: 'Otro rubro',
+}
+
+interface EstadoProyeccionGuardado {
+  tituloReunion: string
+  partidas: PartidaProyeccion[]
+}
+
+function leerProyeccionLocal(): EstadoProyeccionGuardado {
+  try {
+    const raw = localStorage.getItem(CLAVE_PROYECCION_LOCAL)
+    if (!raw) return { tituloReunion: '', partidas: [] }
+    const parsed = JSON.parse(raw) as Partial<EstadoProyeccionGuardado>
+    return {
+      tituloReunion: typeof parsed.tituloReunion === 'string' ? parsed.tituloReunion : '',
+      partidas: Array.isArray(parsed.partidas) ? parsed.partidas : [],
+    }
+  } catch {
+    return { tituloReunion: '', partidas: [] }
+  }
+}
+
+const decimal2 = new Intl.NumberFormat('es-VE', {
+  minimumFractionDigits: 2,
+  maximumFractionDigits: 2,
+})
+
+const cantLegible = (v: number): string =>
+  Number.isInteger(v) ? v.toLocaleString('es-VE') : decimal2.format(v)
 
 function inicioDeMes(ymd: string): string {
   return `${ymd.slice(0, 7)}-01`
@@ -172,7 +217,29 @@ async function leerInformeDisponible(desde: string, hasta: string): Promise<{
 export function Inversion() {
   const hoy = hoyEnCaracas()
   const [rango, setRango] = useState<Rango>(() => ({ desde: inicioDeMes(hoy), hasta: hoy }))
-  const [pestana, setPestana] = useState<'resumen' | 'aportes' | 'cruce'>('resumen')
+  const [pestana, setPestana] = useState<'resumen' | 'operacion' | 'aportes' | 'cruce' | 'proyeccion'>('resumen')
+
+  const proyInicial = useMemo(() => leerProyeccionLocal(), [])
+  const [tituloReunion, setTituloReunion] = useState(proyInicial.tituloReunion)
+  const [partidasProy, setPartidasProy] = useState<PartidaProyeccion[]>(proyInicial.partidas)
+  const [nuevoProyCat, setNuevoProyCat] = useState<CategoriaProyeccion>('TECNICO')
+  const [nuevoProyConcepto, setNuevoProyConcepto] = useState('')
+  const [nuevoProyFrec, setNuevoProyFrec] = useState<FrecuenciaProyeccion>('MENSUAL')
+  const [nuevoProyMonto, setNuevoProyMonto] = useState('')
+  const [nuevoProyNota, setNuevoProyNota] = useState('')
+  const [errorProy, setErrorProy] = useState<string | null>(null)
+
+  useEffect(() => {
+    try {
+      const payload: EstadoProyeccionGuardado = {
+        tituloReunion,
+        partidas: partidasProy,
+      }
+      localStorage.setItem(CLAVE_PROYECCION_LOCAL, JSON.stringify(payload))
+    } catch {
+      // Sin almacenamiento local; no bloquea la pantalla.
+    }
+  }, [tituloReunion, partidasProy])
 
   const [incluirCompras, setIncluirCompras] = useState(true)
   const [incluirNomina, setIncluirNomina] = useState(true)
@@ -209,6 +276,8 @@ export function Inversion() {
   const [conLogo, setConLogo] = useState(true)
   const [conSaldos, setConSaldos] = useState(true)
   const [conAportesPdf, setConAportesPdf] = useState(true)
+  const [conOperacionPdf, setConOperacionPdf] = useState(true)
+  const [conProyeccionPdf, setConProyeccionPdf] = useState(true)
   const [conCrucePdf, setConCrucePdf] = useState(true)
   const [armandoPdf, setArmandoPdf] = useState(false)
   const [fallaPdf, setFallaPdf] = useState<string | null>(null)
@@ -240,6 +309,8 @@ export function Inversion() {
   })
 
   const aportesQ = useAportesInversion(rango.desde, rango.hasta, rangoValido)
+  const operacionQ = useOperacionInversion(rango.desde, rango.hasta, rangoValido)
+  const operacion = operacionQ.data?.resumen ?? null
 
   const aportesVigentes = useMemo(
     () => (aportesQ.data ?? []).filter((a) => a.anulado_en === null),
@@ -327,6 +398,58 @@ export function Inversion() {
       incluirGastos,
     ],
   )
+
+  const proyeccion = useMemo(
+    () =>
+      calcularProyeccionInversion({
+        desde: rango.desde,
+        hasta: rango.hasta,
+        saldoCuentasUsd: resumen.saldoCuentasUsd,
+        ventasCobradasUsd: resumen.ventasCobradasUsd,
+        totalGastadoCruceUsd: resumen.totalGastadoCruceUsd,
+        toneladasProducidas: operacion?.toneladasProducidas ?? 0,
+        partidas: partidasProy,
+      }),
+    [
+      rango.desde,
+      rango.hasta,
+      resumen.saldoCuentasUsd,
+      resumen.ventasCobradasUsd,
+      resumen.totalGastadoCruceUsd,
+      operacion?.toneladasProducidas,
+      partidasProy,
+    ],
+  )
+
+  const agregarPartidaProy = () => {
+    setErrorProy(null)
+    const monto = aNum(nuevoProyMonto)
+    if (!nuevoProyConcepto.trim() || monto <= 0) {
+      setErrorProy('Indica el concepto y un monto en USD mayor a cero.')
+      return
+    }
+    setPartidasProy((prev) => [
+      ...prev,
+      {
+        id: `${Date.now()}-${prev.length}`,
+        categoria: nuevoProyCat,
+        concepto: nuevoProyConcepto.trim(),
+        frecuencia: nuevoProyFrec,
+        montoUsd: monto,
+        nota: nuevoProyNota.trim() || undefined,
+      },
+    ])
+    setNuevoProyConcepto('')
+    setNuevoProyMonto('')
+    setNuevoProyNota('')
+  }
+
+  const cargarPlantillaProy = (categoria: CategoriaProyeccion, concepto: string, frecuencia: FrecuenciaProyeccion) => {
+    setErrorProy(null)
+    setNuevoProyCat(categoria)
+    setNuevoProyConcepto(concepto)
+    setNuevoProyFrec(frecuencia)
+  }
 
   const movimientosEntradaCaja = useMemo(
     () =>
@@ -489,10 +612,15 @@ export function Inversion() {
           momento: new Date(),
           desde: rango.desde,
           hasta: rango.hasta,
+          tituloReunion,
           resumen,
+          operacion,
+          proyeccion,
           conLogo,
           conSaldos,
           conAportes: conAportesPdf,
+          conOperacion: conOperacionPdf,
+          conProyeccion: conProyeccionPdf,
           conCruce: conCrucePdf,
           incluirCompras,
           incluirNomina,
@@ -547,12 +675,14 @@ export function Inversion() {
     notasPend.isPending
   const errorBase = cuentas.error || pendiente.error || libroQ.error || informeQ.error || aportesQ.error
 
+  const avisosOperacion = operacionQ.data?.avisos ?? []
+
   return (
     <>
       <PageHeader
         eyebrow="Solo administración · tesorería · gerencia"
         title="Inversión y balance"
-        description="Cruce consolidado de cuánto hay en caja, cuánto se gastó en compras/nómina/gastos sin repetir, cuánto dinero se ha invertido y cuánto quedó."
+        description="Cruce integral de los 4 pilares: Financiero, Producción y flota/camiones, Inversión (sin doble conteo) y Proyección."
         actions={
           <>
             <Button
@@ -615,6 +745,16 @@ export function Inversion() {
           <span>{informeQ.data.aviso}</span>
         </div>
       ) : null}
+      {avisosOperacion.length > 0 ? (
+        <div className="border-warning/40 bg-warning-soft text-ink mb-4 flex items-start gap-2.5 rounded-[8px] border px-4 py-3 text-sm">
+          <AlertTriangle className="text-warning mt-0.5 size-4 shrink-0" />
+          <div className="space-y-0.5">
+            {avisosOperacion.map((a) => (
+              <p key={a}>{a}</p>
+            ))}
+          </div>
+        </div>
+      ) : null}
 
       {resumen.duplicadosActivos > 0 ? (
         <div className="border-warning/45 bg-warning-soft text-ink mb-4 flex flex-wrap items-center justify-between gap-3 rounded-[8px] border px-4 py-3 text-sm">
@@ -664,14 +804,19 @@ export function Inversion() {
             />
           </div>
 
-          <div className="mt-5 mb-4">
+          <div className="mt-5 mb-4 overflow-x-auto pb-1">
             <Segmento
+              className="w-max min-w-full sm:w-fit"
               valor={pestana}
-              onCambio={(v) => setPestana(v as 'resumen' | 'aportes' | 'cruce')}
+              onCambio={(v) =>
+                setPestana(v as 'resumen' | 'operacion' | 'aportes' | 'cruce' | 'proyeccion')
+              }
               opciones={[
-                { valor: 'resumen', etiqueta: 'Resumen y balance' },
-                { valor: 'aportes', etiqueta: `Inversión / aportes (${aportesExternos.length + idsMovimientosAporte.size})` },
-                { valor: 'cruce', etiqueta: `Desglose para cruzar (${resumen.filasCruce.length})` },
+                { valor: 'resumen', etiqueta: 'Resumen' },
+                { valor: 'operacion', etiqueta: 'Producción / flota' },
+                { valor: 'aportes', etiqueta: `Inversión (${aportesExternos.length + idsMovimientosAporte.size})` },
+                { valor: 'cruce', etiqueta: `Cruce (${resumen.filasCruce.length})` },
+                { valor: 'proyeccion', etiqueta: `Proyección (${partidasProy.length})` },
               ]}
             />
           </div>
@@ -764,6 +909,222 @@ export function Inversion() {
                   Flujo real de Tesorería del mismo período (sin traslados ni aportes): entradas {dolares(resumen.entradasCajaUsd)} · salidas {dolares(resumen.salidasCajaUsd)} · neto {dolares(resumen.flujoOperativoCajaUsd)}.
                 </p>
               </Card>
+
+              {operacion ? (
+                <Card className="p-5 lg:col-span-2">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <div>
+                      <h2 className="text-ink/90 flex items-center gap-2 text-base font-semibold">
+                        <Pickaxe className="text-royal-600 size-4" /> Cruce rápido: patrimonio, producción y camiones
+                      </h2>
+                      <p className="text-ink/50 mt-0.5 text-xs">
+                        Combustible y mantenimientos son informativos para no duplicar gastos ya registrados en Compras.
+                      </p>
+                    </div>
+                    <Button size="sm" variant="outline" onClick={() => setPestana('operacion')}>
+                      Ver detalle
+                    </Button>
+                  </div>
+                  <div className="mt-4 grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
+                    <div className="border-hairline rounded-[8px] border p-3">
+                      <p className="text-ink/50 text-xs">Inventario propio (hoy)</p>
+                      <p className="tabular text-ink/90 mt-1 text-lg font-semibold">
+                        {dolaresRedondos(operacion.inventarioPropioUsd)}
+                      </p>
+                      <p className="text-ink/45 text-xs">
+                        Terceros/custodia: {dolaresRedondos(operacion.inventarioTercerosUsd)}
+                      </p>
+                    </div>
+                    <div className="border-hairline rounded-[8px] border p-3">
+                      <p className="text-ink/50 text-xs">Producción cantera</p>
+                      <p className="tabular text-ink/90 mt-1 text-lg font-semibold">
+                        {cantLegible(operacion.toneladasProducidas)} TON
+                      </p>
+                      <p className="text-ink/45 text-xs">
+                        {operacion.turnosProduccion} turno(s) · {decimal2.format(operacion.rendimientoTonHora)} TON/h
+                      </p>
+                    </div>
+                    <div className="border-hairline rounded-[8px] border p-3">
+                      <p className="text-ink/50 text-xs">Notas despachadas</p>
+                      <p className="tabular text-ink/90 mt-1 text-lg font-semibold">
+                        {operacion.notasDespachadas}
+                      </p>
+                      <p className="text-ink/45 text-xs">
+                        {operacion.volumenesDespachados.length > 0
+                          ? operacion.volumenesDespachados
+                              .slice(0, 2)
+                              .map((v) => `${cantLegible(v.cantidad)} ${v.unidad}`)
+                              .join(' · ')
+                          : 'Sin volúmenes'}
+                      </p>
+                    </div>
+                    <div className="border-hairline rounded-[8px] border p-3">
+                      <p className="text-ink/50 text-xs">Flota / camiones (informativo)</p>
+                      <p className="tabular text-ink/90 mt-1 text-lg font-semibold">
+                        {dolaresRedondos(operacion.costoFlotaCamionesUsd)}
+                      </p>
+                      <p className="text-ink/45 text-xs">
+                        {cantLegible(operacion.litrosCamiones)} L comb. · {operacion.ordenesCamiones} mant.
+                      </p>
+                    </div>
+                  </div>
+                </Card>
+              ) : null}
+            </div>
+          ) : null}
+
+          {pestana === 'operacion' ? (
+            <div className="space-y-4">
+              {operacionQ.isPending ? <Cargando /> : null}
+              {operacion ? (
+                <>
+                  <div className="grid gap-4 lg:grid-cols-2">
+                    <Card className="p-5">
+                      <h2 className="text-ink/90 flex items-center gap-2 text-base font-semibold">
+                        <Building2 className="text-royal-600 size-4" /> Patrimonio e inventario (foto actual)
+                      </h2>
+                      <p className="text-ink/50 mt-0.5 text-xs">
+                        Separado por dueño para no mezclar activos propios con material en custodia de terceros.
+                      </p>
+                      <div className="border-hairline mt-3 divide-y rounded-[8px] border">
+                        {operacion.inventariosPorDueno.length === 0 ? (
+                          <p className="text-ink/45 px-3.5 py-4 text-center text-sm">
+                            Sin saldos valorados de inventario.
+                          </p>
+                        ) : (
+                          operacion.inventariosPorDueno.map((inv) => (
+                            <div
+                              key={`${inv.nombre}-${inv.esLaCasa}`}
+                              className="flex items-center justify-between px-3.5 py-2.5 text-sm"
+                            >
+                              <span className="text-ink/80">
+                                {inv.nombre}{' '}
+                                <Chip tone={inv.esLaCasa ? 'success' : 'neutral'} className="ml-1.5">
+                                  {inv.esLaCasa ? 'Propio' : 'Terceros'}
+                                </Chip>
+                              </span>
+                              <span className="tabular text-ink/90 font-medium">
+                                {dolares(inv.valorUsd)}
+                              </span>
+                            </div>
+                          ))
+                        )}
+                      </div>
+                    </Card>
+
+                    <Card className="p-5">
+                      <h2 className="text-ink/90 flex items-center gap-2 text-base font-semibold">
+                        <Pickaxe className="text-success size-4" /> Producción y despachos del período
+                      </h2>
+                      <p className="text-ink/50 mt-0.5 text-xs">
+                        Cruza los turnos registrados en cantera frente a las notas de despacho emitidas.
+                      </p>
+                      <div className="border-hairline mt-3 divide-y rounded-[8px] border">
+                        <div className="flex items-center justify-between px-3.5 py-2.5 text-sm">
+                          <span className="text-ink/75">Turnos de producción vigentes</span>
+                          <span className="tabular font-medium">{operacion.turnosProduccion}</span>
+                        </div>
+                        <div className="flex items-center justify-between px-3.5 py-2.5 text-sm">
+                          <span className="text-ink/75">Toneladas producidas</span>
+                          <span className="tabular font-semibold">{cantLegible(operacion.toneladasProducidas)} TON</span>
+                        </div>
+                        <div className="flex items-center justify-between px-3.5 py-2.5 text-sm">
+                          <span className="text-ink/75">Horas operativas / paro / rendimiento</span>
+                          <span className="tabular text-xs font-medium">
+                            {cantLegible(operacion.horasOperativas)} h · {cantLegible(operacion.horasParo)} h paro · {decimal2.format(operacion.rendimientoTonHora)} TON/h
+                          </span>
+                        </div>
+                        <div className="flex items-center justify-between px-3.5 py-2.5 text-sm">
+                          <span className="text-ink/75">Notas despachadas (facturables / respaldo)</span>
+                          <span className="tabular font-medium">
+                            {operacion.notasDespachadas} ({operacion.notasFacturables} / {operacion.notasRespaldo})
+                          </span>
+                        </div>
+                        <div className="flex items-center justify-between px-3.5 py-2.5 text-sm">
+                          <span className="text-ink/75">Volumen despachado acumulado</span>
+                          <span className="tabular font-semibold">
+                            {operacion.volumenesDespachados.length > 0
+                              ? operacion.volumenesDespachados
+                                  .map((v) => `${cantLegible(v.cantidad)} ${v.unidad}`)
+                                  .join(' · ')
+                              : '—'}
+                          </span>
+                        </div>
+                      </div>
+                    </Card>
+                  </div>
+
+                  <Card className="p-5">
+                    <h2 className="text-ink/90 flex items-center gap-2 text-base font-semibold">
+                      <Fuel className="text-warning size-4" /> Combustible y mantenimiento de flota / camiones
+                    </h2>
+                    <p className="text-ink/55 mt-0.5 text-xs">
+                      <strong>Desglose operativo informativo:</strong> no se suma de nuevo a Compras/Gastos para evitar doble conteo.
+                    </p>
+                    <div className="mt-3 grid gap-3 sm:grid-cols-3">
+                      <div className="border-hairline rounded-[8px] border p-3">
+                        <p className="text-ink/50 text-xs">Combustible total consumido</p>
+                        <p className="tabular text-ink/90 mt-1 text-base font-semibold">
+                          {cantLegible(operacion.litrosCombustibleTotal)} L
+                        </p>
+                        <p className="text-ink/50 text-xs">{dolares(operacion.costoCombustibleUsd)}</p>
+                      </div>
+                      <div className="border-hairline rounded-[8px] border p-3">
+                        <p className="text-ink/50 text-xs">Mantenimiento total taller</p>
+                        <p className="tabular text-ink/90 mt-1 text-base font-semibold">
+                          {dolares(operacion.costoMantenimientoTotalUsd)}
+                        </p>
+                        <p className="text-ink/50 text-xs">{operacion.ordenesMantenimiento} orden(es)</p>
+                      </div>
+                      <div className="border-hairline rounded-[8px] border p-3">
+                        <p className="text-ink/50 text-xs">Solo camiones (comb. + mant.)</p>
+                        <p className="tabular text-ink/90 mt-1 text-base font-semibold">
+                          {dolares(operacion.costoFlotaCamionesUsd)}
+                        </p>
+                        <p className="text-ink/50 text-xs">
+                          {cantLegible(operacion.litrosCamiones)} L · {operacion.ordenesCamiones} mant.
+                        </p>
+                      </div>
+                    </div>
+
+                    <div className="mt-4 overflow-x-auto">
+                      <table className="w-full min-w-[600px] text-sm">
+                        <thead>
+                          <tr className="text-ink/45 border-hairline border-b text-left text-xs">
+                            <th className="py-2 font-medium">Equipo / Camión</th>
+                            <th className="py-2 font-medium">Tipo</th>
+                            <th className="py-2 text-right font-medium">Litros</th>
+                            <th className="py-2 text-right font-medium">Combustible USD</th>
+                            <th className="py-2 text-right font-medium">Taller USD</th>
+                          </tr>
+                        </thead>
+                        <tbody>
+                          {operacion.detalleFlota.length === 0 ? (
+                            <tr>
+                              <td colSpan={5} className="text-ink/45 py-6 text-center text-sm">
+                                Sin despachos de combustible ni órdenes de taller en este período.
+                              </td>
+                            </tr>
+                          ) : (
+                            operacion.detalleFlota.map((fl) => (
+                              <tr key={`${fl.destino}-${fl.tipo}`} className="border-hairline border-b last:border-0">
+                                <td className="py-2 font-medium">
+                                  {fl.destino}{' '}
+                                  {fl.esCamion ? <Chip tone="warning" className="ml-1.5">Camión</Chip> : null}
+                                </td>
+                                <td className="text-ink/60 py-2 text-xs">{fl.tipo}</td>
+                                <td className="tabular py-2 text-right">{cantLegible(fl.litros)}</td>
+                                <td className="tabular py-2 text-right">{dolares(fl.combustibleUsd)}</td>
+                                <td className="tabular py-2 text-right">{dolares(fl.mantenimientosUsd)}</td>
+                              </tr>
+                            ))
+                          )}
+                        </tbody>
+                      </table>
+                    </div>
+                  </Card>
+                </>
+              ) : null}
             </div>
           ) : null}
 
@@ -1094,6 +1455,233 @@ export function Inversion() {
               </div>
             </Card>
           ) : null}
+          {pestana === 'proyeccion' ? (
+            <div className="space-y-4">
+              <Card className="p-5">
+                <h2 className="text-ink/90 flex items-center gap-2 text-base font-semibold">
+                  <TrendingUp className="text-warning size-4" /> Proyección y planificación
+                </h2>
+                <p className="text-ink/55 mt-0.5 text-xs">
+                  Parte del ritmo mensual real de los últimos {proyeccion.diasPeriodo} día(s) seleccionados y suma únicamente las partidas proyectadas que tú decidas cargar (no se inventa ningún monto).
+                </p>
+
+                <div className="mt-4 grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
+                  <div className="border-hairline rounded-[8px] border p-3">
+                    <p className="text-ink/50 text-xs">Ingreso mensual base</p>
+                    <p className="tabular text-success mt-1 text-lg font-semibold">
+                      {dolaresRedondos(proyeccion.ingresoMensualBaseUsd)}
+                    </p>
+                  </div>
+                  <div className="border-hairline rounded-[8px] border p-3">
+                    <p className="text-ink/50 text-xs">Punto de equilibrio mensual</p>
+                    <p className="tabular text-ink/90 mt-1 text-lg font-semibold">
+                      {dolaresRedondos(proyeccion.puntoEquilibrioMensualUsd)}
+                    </p>
+                    <p className="text-ink/45 text-xs">
+                      Base {dolaresRedondos(proyeccion.egresoMensualBaseUsd)} + extras {dolaresRedondos(proyeccion.extraMensualUsd)}
+                    </p>
+                  </div>
+                  <div className="border-hairline rounded-[8px] border p-3">
+                    <p className="text-ink/50 text-xs">Cobertura de caja actual</p>
+                    <p className="tabular text-ink/90 mt-1 text-lg font-semibold">
+                      {proyeccion.mesesCoberturaCaja === null
+                        ? 'Sin egresos'
+                        : `${decimal2.format(proyeccion.mesesCoberturaCaja)} meses`}
+                    </p>
+                  </div>
+                  <div className="border-hairline rounded-[8px] border p-3">
+                    <p className="text-ink/50 text-xs">Producción mensual base</p>
+                    <p className="tabular text-ink/90 mt-1 text-lg font-semibold">
+                      {cantLegible(proyeccion.toneladasMensualBase)} TON
+                    </p>
+                  </div>
+                </div>
+
+                <div className="mt-4 max-w-md">
+                  <Input
+                    label="Título / fecha objetivo para el PDF (opcional)"
+                    sinNormalizar
+                    value={tituloReunion}
+                    onChange={(e) => setTituloReunion(e.target.value)}
+                    placeholder="Ej. Reunión 07/01/2027 — Plan Cantera"
+                  />
+                </div>
+              </Card>
+
+              <Card className="p-5">
+                <h3 className="text-ink/90 text-sm font-semibold">
+                  Partidas proyectadas (guardadas en este navegador)
+                </h3>
+                <p className="text-ink/50 mt-0.5 text-xs">
+                  Pulsa una plantilla rápida para precargar el nombre y escribe el monto confirmado en USD:
+                </p>
+                <div className="mt-2.5 flex flex-wrap gap-2">
+                  <Button
+                    size="sm"
+                    variant="outline"
+                    onClick={() => cargarPlantillaProy('TECNICO', 'Ingeniero de minas', 'MENSUAL')}
+                  >
+                    + Ing. de mina
+                  </Button>
+                  <Button
+                    size="sm"
+                    variant="outline"
+                    onClick={() => cargarPlantillaProy('TECNICO', 'Geólogo', 'MENSUAL')}
+                  >
+                    + Geólogo
+                  </Button>
+                  <Button
+                    size="sm"
+                    variant="outline"
+                    onClick={() =>
+                      cargarPlantillaProy(
+                        'AMBIENTAL_LEGAL',
+                        'Impacto ambiental y sociocultural (Nueva Ley de Minas)',
+                        'UNICA',
+                      )
+                    }
+                  >
+                    + Ambiental / Nueva Ley
+                  </Button>
+                  <Button
+                    size="sm"
+                    variant="outline"
+                    onClick={() => cargarPlantillaProy('FLOTA_CAMION', 'Camión (inversión o flota)', 'UNICA')}
+                  >
+                    + Camión
+                  </Button>
+                </div>
+
+                <div className="mt-4 grid gap-3 sm:grid-cols-2 lg:grid-cols-6">
+                  <Select
+                    label="Categoría"
+                    value={nuevoProyCat}
+                    onChange={(e) => setNuevoProyCat(e.target.value as CategoriaProyeccion)}
+                    opciones={[
+                      { valor: 'TECNICO', etiqueta: ETIQUETA_CAT_PROY.TECNICO },
+                      { valor: 'AMBIENTAL_LEGAL', etiqueta: ETIQUETA_CAT_PROY.AMBIENTAL_LEGAL },
+                      { valor: 'FLOTA_CAMION', etiqueta: ETIQUETA_CAT_PROY.FLOTA_CAMION },
+                      { valor: 'OTRO', etiqueta: ETIQUETA_CAT_PROY.OTRO },
+                    ]}
+                  />
+                  <div className="lg:col-span-2">
+                    <Input
+                      label="Concepto"
+                      sinNormalizar
+                      value={nuevoProyConcepto}
+                      onChange={(e) => setNuevoProyConcepto(e.target.value)}
+                      placeholder="Descripción del rubro"
+                    />
+                  </div>
+                  <Select
+                    label="Frecuencia"
+                    value={nuevoProyFrec}
+                    onChange={(e) => setNuevoProyFrec(e.target.value as FrecuenciaProyeccion)}
+                    opciones={[
+                      { valor: 'MENSUAL', etiqueta: 'Mensual' },
+                      { valor: 'UNICA', etiqueta: 'Pago / inversión única' },
+                    ]}
+                  />
+                  <Input
+                    label="Monto USD"
+                    type="number"
+                    value={nuevoProyMonto}
+                    onChange={(e) => setNuevoProyMonto(e.target.value)}
+                    placeholder="0,00"
+                  />
+                  <div className="flex items-end">
+                    <Button icon={<Plus />} onClick={agregarPartidaProy}>
+                      Agregar
+                    </Button>
+                  </div>
+                </div>
+                <div className="mt-2.5 max-w-lg">
+                  <Input
+                    label="Nota / alcance (opcional)"
+                    sinNormalizar
+                    value={nuevoProyNota}
+                    onChange={(e) => setNuevoProyNota(e.target.value)}
+                    placeholder="Ej. Observación para la junta o responsable"
+                  />
+                </div>
+                {errorProy ? <p className="text-danger mt-2 text-xs font-medium">{errorProy}</p> : null}
+
+                {partidasProy.length > 0 ? (
+                  <div className="border-hairline mt-4 divide-y rounded-[8px] border">
+                    {partidasProy.map((p) => (
+                      <div key={p.id} className="flex flex-wrap items-center justify-between gap-2 px-3.5 py-2.5 text-sm">
+                        <div>
+                          <p className="text-ink/85 font-medium">
+                            {p.concepto}{' '}
+                            <Chip tone="warning" className="ml-1.5">
+                              {ETIQUETA_CAT_PROY[p.categoria]}
+                            </Chip>
+                          </p>
+                          <p className="text-ink/45 text-xs">
+                            {p.frecuencia === 'MENSUAL' ? 'Recurrente mensual' : 'Inversión / gasto único'}
+                            {p.nota ? ` · ${p.nota}` : ''}
+                          </p>
+                        </div>
+                        <div className="flex items-center gap-3">
+                          <span className="tabular font-semibold">{dolares(p.montoUsd)}</span>
+                          <Button
+                            variant="ghost"
+                            size="sm"
+                            icon={<Trash2 />}
+                            aria-label={`Quitar ${p.concepto}`}
+                            onClick={() => setPartidasProy((prev) => prev.filter((x) => x.id !== p.id))}
+                          />
+                        </div>
+                      </div>
+                    ))}
+                  </div>
+                ) : (
+                  <p className="text-ink/45 mt-4 text-xs">
+                    Aún no has cargado partidas proyectadas; la tabla de abajo muestra solo el ritmo base actual.
+                  </p>
+                )}
+              </Card>
+
+              <Card className="p-5">
+                <h3 className="text-ink/90 mb-3 text-sm font-semibold">
+                  Escenario proyectado a 3, 6 y 12 meses (USD)
+                </h3>
+                <div className="overflow-x-auto">
+                  <table className="w-full min-w-[680px] text-sm">
+                    <thead>
+                      <tr className="text-ink/45 border-hairline border-b text-left text-xs">
+                        <th className="py-2 font-medium">Horizonte</th>
+                        <th className="py-2 text-right font-medium">Ingresos est.</th>
+                        <th className="py-2 text-right font-medium">Egresos base</th>
+                        <th className="py-2 text-right font-medium">Rubros proyectados</th>
+                        <th className="py-2 text-right font-medium">Flujo neto</th>
+                        <th className="py-2 text-right font-medium">Caja estimada</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {proyeccion.horizontes.map((h) => (
+                        <tr key={h.meses} className="border-hairline border-b last:border-0">
+                          <td className="py-2.5 font-medium">
+                            {h.meses} meses{' '}
+                            <span className="text-ink/45 text-xs">({cantLegible(h.toneladasEstimadas)} TON)</span>
+                          </td>
+                          <td className="tabular py-2.5 text-right">{dolares(h.ingresosProyectadosUsd)}</td>
+                          <td className="tabular py-2.5 text-right">{dolares(h.egresosBaseProyectadosUsd)}</td>
+                          <td className="tabular py-2.5 text-right">{dolares(h.egresosExtrasProyectadosUsd)}</td>
+                          <td className={cn('tabular py-2.5 text-right font-semibold', h.flujoNetoProyectadoUsd >= 0 ? 'text-success' : 'text-danger')}>
+                            {dolares(h.flujoNetoProyectadoUsd)}
+                          </td>
+                          <td className={cn('tabular py-2.5 text-right font-semibold', h.cajaEstimadaUsd >= 0 ? 'text-success' : 'text-danger')}>
+                            {dolares(h.cajaEstimadaUsd)}
+                          </td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+              </Card>
+            </div>
+          ) : null}
         </>
       ) : null}
 
@@ -1118,6 +1706,8 @@ export function Inversion() {
             <Interruptor encendido={conLogo} onCambio={setConLogo} etiqueta="Mostrar logo de la empresa" />
             <Interruptor encendido={conSaldos} onCambio={setConSaldos} etiqueta="Incluir saldos actuales por cuenta y moneda" />
             <Interruptor encendido={conAportesPdf} onCambio={setConAportesPdf} etiqueta="Incluir bloque de dinero invertido / aportes" />
+            <Interruptor encendido={conOperacionPdf} onCambio={setConOperacionPdf} etiqueta="Incluir inventario, producción y camiones" />
+            <Interruptor encendido={conProyeccionPdf} onCambio={setConProyeccionPdf} etiqueta="Incluir proyección a 3, 6 y 12 meses" />
             <Interruptor encendido={conCrucePdf} onCambio={setConCrucePdf} etiqueta="Incluir hoja de cruce detallada" />
           </div>
           {fallaPdf ? <ErrorDeCarga error={new Error(fallaPdf)} className="mt-3" /> : null}
