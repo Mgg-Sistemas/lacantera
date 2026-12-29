@@ -16,8 +16,10 @@ import { dinero, documento } from '@/lib/formato'
 import type { NotaEntrega } from '@/lib/api/ventas'
 import type { MaterialDespachado } from '@/lib/ficha/notasDeEntregaReportePdf'
 import {
+  MAX_IMAGENES_SOPORTE,
   calcularEquivalenciaPorUnidad,
   calcularResumenFinancieroCierre,
+  clasificarSoportePresupuesto,
   estaCerradaPorCompensacion,
   nombreArchivoCierre,
   resumirNotasParaCierre,
@@ -79,6 +81,7 @@ export interface DatosActaCierreCompensacion {
   precioReferenciaUnidad?: number
   unidadReferencia?: string
   partidas?: PartidaPresupuestoCierre[]
+  soportePresupuesto?: File[]
   fechaCierre: string
   concepto: string
   conLogo: boolean
@@ -221,6 +224,48 @@ function pintarCajaParte(
   doc.text(ajustar(doc, notaPie, w - 6), x + 3, y + h - 2.3)
 }
 
+function cargarImagenComoJpeg(
+  archivo: File,
+): Promise<{ dataUrl: string; width: number; height: number }> {
+  return new Promise((resolve, reject) => {
+    const url = URL.createObjectURL(archivo)
+    const img = new Image()
+    img.onload = () => {
+      try {
+        const MAX_LADO = 1800
+        let w = img.naturalWidth || img.width
+        let h = img.naturalHeight || img.height
+        if (w <= 0 || h <= 0) {
+          throw new Error('Dimensiones de imagen no válidas')
+        }
+        if (Math.max(w, h) > MAX_LADO) {
+          const factor = MAX_LADO / Math.max(w, h)
+          w = Math.round(w * factor)
+          h = Math.round(h * factor)
+        }
+        const canvas = document.createElement('canvas')
+        canvas.width = w
+        canvas.height = h
+        const ctx = canvas.getContext('2d')
+        if (!ctx) throw new Error('No se pudo preparar la imagen para el PDF')
+        ctx.fillStyle = '#ffffff'
+        ctx.fillRect(0, 0, w, h)
+        ctx.drawImage(img, 0, 0, w, h)
+        resolve({ dataUrl: canvas.toDataURL('image/jpeg', 0.84), width: w, height: h })
+      } catch {
+        reject(new Error(`No se pudo leer la imagen «${archivo.name}». Usa JPG, PNG o WebP.`))
+      } finally {
+        URL.revokeObjectURL(url)
+      }
+    }
+    img.onerror = () => {
+      URL.revokeObjectURL(url)
+      reject(new Error(`No se pudo leer la imagen «${archivo.name}». Usa JPG, PNG o WebP.`))
+    }
+    img.src = url
+  })
+}
+
 export async function armarActaCierreCompensacion(
   d: DatosActaCierreCompensacion,
 ): Promise<ArchivoArmado> {
@@ -228,6 +273,18 @@ export async function armarActaCierreCompensacion(
   const { jsPDF } = await import('jspdf')
   const logo = d.conLogo ? await logoComoImagen(600, false) : ''
   const doc = new jsPDF({ unit: 'mm', format: 'a4', compress: true })
+
+  const soportesEntrada = d.conPresupuesto ? (d.soportePresupuesto ?? []) : []
+  const soportePdf =
+    soportesEntrada.find(
+      (f) => clasificarSoportePresupuesto({ nombre: f.name, tipo: f.type }) === 'pdf',
+    ) ?? null
+  const soportesImagen = soportePdf
+    ? []
+    : soportesEntrada
+        .filter((f) => clasificarSoportePresupuesto({ nombre: f.name, tipo: f.type }) === 'imagen')
+        .slice(0, MAX_IMAGENES_SOPORTE)
+  const conSoporte = Boolean(soportePdf || soportesImagen.length > 0)
 
   const vigentes = d.notas.filter((n) => n.estado !== 'ANULADA')
   const resumen = resumirNotasParaCierre(vigentes, d.conMateriales ? (d.materiales ?? []) : [])
@@ -560,7 +617,16 @@ export async function armarActaCierreCompensacion(
     const lineasObra = d.obraServicio?.trim()
       ? (doc.splitTextToSize(d.obraServicio.trim(), ANCHO_UTIL - 6) as string[])
       : []
-    const altoInfo = (meta ? 5.2 : 0) + lineasObra.length * 3.6 + 4.4
+    const textoSoporte = soportePdf
+      ? `Soporte adjunto: «${soportePdf.name}» (anexado al final de este documento).`
+      : soportesImagen.length > 0
+        ? `Soporte adjunto: ${soportesImagen.length} imagen${soportesImagen.length === 1 ? '' : 'es'} anexada${soportesImagen.length === 1 ? '' : 's'} en este documento.`
+        : ''
+    const lineasSoporte = textoSoporte
+      ? (doc.splitTextToSize(textoSoporte, ANCHO_UTIL - 6) as string[])
+      : []
+    const altoInfo =
+      (meta ? 5.2 : 0) + lineasObra.length * 3.6 + lineasSoporte.length * 3.4 + 4.4
     doc.setFillColor('#faf8f6').setDrawColor(HAIRLINE).setLineWidth(0.28)
     doc.roundedRect(IZQ, y, ANCHO_UTIL, Math.max(10, altoInfo), 1.2, 1.2, 'FD')
     let yMeta = y + 4.8
@@ -572,6 +638,11 @@ export async function armarActaCierreCompensacion(
     if (lineasObra.length > 0) {
       doc.setFont('helvetica', 'normal').setFontSize(7.5).setTextColor(TINTA)
       doc.text(lineasObra, IZQ + 3, yMeta, { lineHeightFactor: 1.28 })
+      yMeta += lineasObra.length * 3.6
+    }
+    if (lineasSoporte.length > 0) {
+      doc.setFont('helvetica', 'italic').setFontSize(7).setTextColor(GRIS)
+      doc.text(lineasSoporte, IZQ + 3, yMeta + 0.4, { lineHeightFactor: 1.25 })
     }
     y += Math.max(10, altoInfo) + 3
 
@@ -842,6 +913,7 @@ export async function armarActaCierreCompensacion(
       `${vigentes.length} ${vigentes.length === 1 ? 'nota vigente incluida' : 'notas vigentes incluidas'} en el presente cierre`,
       ROTULO,
     )
+    numeroSeccion += 1
 
     const COL = {
       idx: { x: IZQ, w: 10 },
@@ -920,7 +992,52 @@ export async function armarActaCierreCompensacion(
     doc.line(IZQ, y, DER, y)
   }
 
-  // Pie de página en todas las páginas
+  // ─────────────────────────────────────────────────────────────────────────
+  // 7. ANEXO: SOPORTE DEL PRESUPUESTO EN IMÁGENES (OPCIONAL, MÁX. 6)
+  // ─────────────────────────────────────────────────────────────────────────
+  if (soportesImagen.length > 0) {
+    for (let idx = 0; idx < soportesImagen.length; idx++) {
+      const archivo = soportesImagen[idx]
+      const { dataUrl, width, height } = await cargarImagenComoJpeg(archivo)
+      doc.addPage()
+      let ySop = cabeceraContinuacion(doc, logo, d.empresa.razonSocial, d.referencia, d.fechaCierre)
+      if (idx === 0) {
+        ySop = tituloSeccion(
+          doc,
+          ySop,
+          `${numeroSeccion}. Anexo: soporte del presupuesto`,
+          `${soportesImagen.length} imagen${soportesImagen.length === 1 ? '' : 'es'} adjunta${soportesImagen.length === 1 ? '' : 's'} como respaldo`,
+          MARCA,
+        )
+        numeroSeccion += 1
+      }
+      const altoPieSop = 11
+      const maxH = Math.max(60, ABAJO - ySop - altoPieSop - 6)
+      const maxW = ANCHO_UTIL - 6
+      const ratio = Math.min(maxW / width, maxH / height)
+      const drawW = width * ratio
+      const drawH = height * ratio
+      const marcoX = IZQ
+      const marcoW = ANCHO_UTIL
+      const marcoH = drawH + 6
+      const imgX = marcoX + (marcoW - drawW) / 2
+      const imgY = ySop + 3
+
+      doc.setFillColor('#faf8f6').setDrawColor('#d6d3d1').setLineWidth(0.3)
+      doc.roundedRect(marcoX, ySop, marcoW, marcoH, 1.4, 1.4, 'FD')
+      doc.addImage(dataUrl, 'JPEG', imgX, imgY, drawW, drawH)
+
+      doc.setFont('helvetica', 'normal').setFontSize(7.2).setTextColor(GRIS)
+      doc.text(
+        ajustar(doc, `Soporte ${idx + 1} de ${soportesImagen.length} · ${archivo.name}`, ANCHO_UTIL),
+        IZQ + ANCHO_UTIL / 2,
+        ySop + marcoH + 4.8,
+        { align: 'center' },
+      )
+    }
+  }
+
+  // Pie de página en todas las páginas del acta
   const paginas = doc.getNumberOfPages()
   for (let p = 1; p <= paginas; p++) {
     doc.setPage(p)
@@ -938,8 +1055,28 @@ export async function armarActaCierreCompensacion(
   }
 
   doc.setProperties({ title: titulo })
+
+  let blobFinal = doc.output('blob')
+  if (soportePdf) {
+    const { PDFDocument } = await import('pdf-lib')
+    const actaDoc = await PDFDocument.load(await blobFinal.arrayBuffer())
+    let soporteDoc: Awaited<ReturnType<typeof PDFDocument.load>>
+    try {
+      soporteDoc = await PDFDocument.load(await soportePdf.arrayBuffer())
+    } catch {
+      throw new Error(
+        `No se pudo anexar el PDF de soporte («${soportePdf.name}»). Verifica que no tenga contraseña ni esté dañado.`,
+      )
+    }
+    const paginasSoporte = await actaDoc.copyPages(soporteDoc, soporteDoc.getPageIndices())
+    paginasSoporte.forEach((pg) => actaDoc.addPage(pg))
+    actaDoc.setTitle(titulo)
+    const bytesUnidos = await actaDoc.save()
+    blobFinal = new Blob([new Uint8Array(bytesUnidos)], { type: 'application/pdf' })
+  }
+
   return {
-    blob: doc.output('blob'),
+    blob: blobFinal,
     nombre: nombreArchivoCierre({
       destinatario: d.destinatario,
       referencia: d.referencia,
@@ -949,6 +1086,7 @@ export async function armarActaCierreCompensacion(
       conPresupuesto: d.conPresupuesto,
       conFirmas: d.conFirmas,
       conAnexo: d.conAnexo,
+      conSoporte,
     }),
   }
 }

@@ -6,17 +6,22 @@
 */
 import assert from 'node:assert/strict'
 import {
+  MAX_BYTES_SOPORTE_IMAGEN,
+  MAX_BYTES_SOPORTE_PDF,
+  MAX_IMAGENES_SOPORTE,
   agruparNotasConvenioPorCliente,
   agregarMarcaCierre,
   calcularEquivalenciaPorUnidad,
   calcularResumenFinancieroCierre,
   calcularTotalPartidas,
+  clasificarSoportePresupuesto,
   construirMarcaCierre,
   datosDeCierre,
   estaCerradaPorCompensacion,
   extraerDatosPresupuesto,
   nombreArchivoCierre,
   resumirNotasParaCierre,
+  validarSoportesPresupuesto,
 } from '../src/lib/cierreCompensacion.ts'
 
 // 1. Construcción y lectura del sello (con y sin tildes / mayúsculas)
@@ -197,8 +202,67 @@ assert.equal(
     conPresupuesto: false,
     conFirmas: false,
     conAnexo: false,
+    conSoporte: true,
   }),
   'acta-cierre-compensacion-contratista-demo-2026-12-29-sin-logo-sin-materiales-sin-presupuesto-sin-firmas-sin-anexo.pdf',
 )
+assert.equal(
+  nombreArchivoCierre({
+    destinatario: 'Contratista Demo',
+    referencia: 'P-1',
+    fechaCierre: '2026-12-29',
+    conLogo: true,
+    conMateriales: true,
+    conPresupuesto: true,
+    conFirmas: true,
+    conAnexo: true,
+    conSoporte: true,
+  }),
+  'acta-cierre-compensacion-contratista-demo-ref-p-1-2026-12-29-con-soporte.pdf',
+)
+
+// 9. Validación de soporte de presupuesto (1 PDF o máx. 6 imágenes)
+assert.equal(clasificarSoportePresupuesto({ nombre: 'ppto.PDF', tipo: '' }), 'pdf')
+assert.equal(clasificarSoportePresupuesto({ nombre: 'foto.jpg', tipo: '' }), 'imagen')
+assert.equal(clasificarSoportePresupuesto({ nombre: 'nota.docx', tipo: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document' }), null)
+
+const pdf1 = { nombre: 'presupuesto.pdf', tipo: 'application/pdf', tamano: 1024 }
+const pdf2 = { nombre: 'otro.pdf', tipo: 'application/pdf', tamano: 2048 }
+const pdfGrande = { nombre: 'pesado.pdf', tipo: 'application/pdf', tamano: MAX_BYTES_SOPORTE_PDF + 1 }
+const imgGrande = { nombre: 'pesada.png', tipo: 'image/png', tamano: MAX_BYTES_SOPORTE_IMAGEN + 1 }
+const imgs = Array.from({ length: 7 }, (_, i) => ({
+  nombre: `foto-${i + 1}.jpg`,
+  tipo: 'image/jpeg',
+  tamano: 5000,
+}))
+
+const rPdf = validarSoportesPresupuesto([], [pdf1, pdf2])
+assert.equal(rPdf.tipoActual, 'pdf')
+assert.equal(rPdf.aceptados.length, 1)
+assert.equal(rPdf.aceptados[0].nombre, 'presupuesto.pdf')
+assert.ok(rPdf.error)
+
+const rMezcla = validarSoportesPresupuesto([], [pdf1, imgs[0]])
+assert.equal(rMezcla.aceptados.length, 0)
+assert.ok(rMezcla.error?.includes('no ambos'))
+
+const rImgSobrePdf = validarSoportesPresupuesto([pdf1], [imgs[0]])
+assert.equal(rImgSobrePdf.aceptados.length, 1)
+assert.equal(rImgSobrePdf.tipoActual, 'pdf')
+assert.ok(rImgSobrePdf.error?.includes('PDF'))
+
+const rImgs = validarSoportesPresupuesto([], imgs)
+assert.equal(rImgs.tipoActual, 'imagen')
+assert.equal(rImgs.aceptados.length, MAX_IMAGENES_SOPORTE)
+assert.ok(rImgs.error?.includes('6'))
+
+const rPdfSobreImg = validarSoportesPresupuesto(rImgs.aceptados, [pdf1])
+assert.equal(rPdfSobreImg.tipoActual, 'imagen')
+assert.equal(rPdfSobreImg.aceptados.length, MAX_IMAGENES_SOPORTE)
+assert.ok(rPdfSobreImg.error?.includes('imágenes'))
+
+const rGrandes = validarSoportesPresupuesto([], [pdfGrande, imgGrande])
+assert.equal(rGrandes.aceptados.length, 0)
+assert.ok(rGrandes.error)
 
 console.log('✓ Todas las pruebas de cierre por compensación pasaron limpias.')

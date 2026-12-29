@@ -18,6 +18,23 @@
 */
 
 export const MARCA_CIERRE_COMPENSACION = 'CERRADA POR COMPENSACIÓN'
+export const MAX_IMAGENES_SOPORTE = 6
+export const MAX_BYTES_SOPORTE_PDF = 20 * 1024 * 1024
+export const MAX_BYTES_SOPORTE_IMAGEN = 10 * 1024 * 1024
+
+export type TipoSoportePresupuesto = 'pdf' | 'imagen'
+
+export interface ArchivoSoporteMinimo {
+  nombre: string
+  tipo: string
+  tamano: number
+}
+
+export interface ResultadoValidacionSoporte<T extends ArchivoSoporteMinimo = ArchivoSoporteMinimo> {
+  aceptados: T[]
+  tipoActual: TipoSoportePresupuesto | null
+  error: string | null
+}
 
 export interface DatosCierreDeNota {
   referencia: string | null
@@ -86,6 +103,7 @@ export interface OpcionesNombreArchivoCierre {
   conPresupuesto: boolean
   conFirmas: boolean
   conAnexo: boolean
+  conSoporte?: boolean
 }
 
 const REGEX_BLOQUE_CIERRE = /\[CERRADA POR COMPENSACI[OÓ]N\s*·\s*([^\]]+)\]/i
@@ -460,6 +478,119 @@ export function agruparNotasConvenioPorCliente<
   )
 }
 
+/** Identifica si un archivo de soporte es un PDF o una imagen admitida. */
+export function clasificarSoportePresupuesto(
+  archivo: Pick<ArchivoSoporteMinimo, 'nombre' | 'tipo'>,
+): TipoSoportePresupuesto | null {
+  const tipo = (archivo.tipo || '').toLowerCase()
+  const nombre = (archivo.nombre || '').toLowerCase()
+  if (tipo === 'application/pdf' || nombre.endsWith('.pdf')) return 'pdf'
+  if (
+    tipo.startsWith('image/') ||
+    nombre.endsWith('.jpg') ||
+    nombre.endsWith('.jpeg') ||
+    nombre.endsWith('.png') ||
+    nombre.endsWith('.webp')
+  ) {
+    return 'imagen'
+  }
+  return null
+}
+
+/**
+ * Valida la selección de soporte del presupuesto: exactamente 1 archivo PDF
+ * (máx. 20 MB) O hasta 6 imágenes (máx. 10 MB cada una).
+ */
+export function validarSoportesPresupuesto<T extends ArchivoSoporteMinimo>(
+  actuales: ReadonlyArray<T>,
+  nuevos: ReadonlyArray<T>,
+): ResultadoValidacionSoporte<T> {
+  const tipoExistente: TipoSoportePresupuesto | null =
+    actuales.length > 0 ? clasificarSoportePresupuesto(actuales[0]) : null
+
+  if (nuevos.length === 0) {
+    return { aceptados: [...actuales], tipoActual: tipoExistente, error: null }
+  }
+
+  let tienePdfNuevo = false
+  let tieneImgNueva = false
+  const clasificados: Array<{ item: T; clase: TipoSoportePresupuesto }> = []
+  let error: string | null = null
+
+  for (const item of nuevos) {
+    const clase = clasificarSoportePresupuesto(item)
+    if (!clase) {
+      error = error ?? `«${item.nombre}» no es un archivo PDF ni una imagen (JPG, PNG o WebP).`
+      continue
+    }
+    if (clase === 'pdf' && item.tamano > MAX_BYTES_SOPORTE_PDF) {
+      error = error ?? `«${item.nombre}» supera el límite de 20 MB para PDF.`
+      continue
+    }
+    if (clase === 'imagen' && item.tamano > MAX_BYTES_SOPORTE_IMAGEN) {
+      error = error ?? `«${item.nombre}» supera el límite de 10 MB por imagen.`
+      continue
+    }
+    if (clase === 'pdf') tienePdfNuevo = true
+    if (clase === 'imagen') tieneImgNueva = true
+    clasificados.push({ item, clase })
+  }
+
+  if (clasificados.length === 0) {
+    return { aceptados: [...actuales], tipoActual: tipoExistente, error }
+  }
+
+  if (tienePdfNuevo && tieneImgNueva) {
+    return {
+      aceptados: [...actuales],
+      tipoActual: tipoExistente,
+      error: 'Adjunta 1 archivo PDF o imágenes (hasta 6), no ambos a la vez.',
+    }
+  }
+
+  if (tienePdfNuevo) {
+    if (tipoExistente === 'imagen') {
+      return {
+        aceptados: [...actuales],
+        tipoActual: tipoExistente,
+        error: 'Ya tienes imágenes adjuntas. Quítalas primero si prefieres subir un PDF.',
+      }
+    }
+    if (tipoExistente === 'pdf') {
+      return {
+        aceptados: [...actuales],
+        tipoActual: 'pdf',
+        error: 'Solo se permite 1 archivo PDF de soporte. Quita el actual para reemplazarlo.',
+      }
+    }
+    const pdfs = clasificados.filter((x) => x.clase === 'pdf').map((x) => x.item)
+    if (pdfs.length > 1) {
+      error = error ?? 'Solo se permite 1 archivo PDF de soporte: se tomó el primero.'
+    }
+    return { aceptados: [pdfs[0]], tipoActual: 'pdf', error }
+  }
+
+  // Caso imágenes
+  if (tipoExistente === 'pdf') {
+    return {
+      aceptados: [...actuales],
+      tipoActual: 'pdf',
+      error: 'Ya tienes un PDF adjunto. Quítalo primero si prefieres subir imágenes.',
+    }
+  }
+
+  const imgsNuevas = clasificados.filter((x) => x.clase === 'imagen').map((x) => x.item)
+  const juntos = [...actuales, ...imgsNuevas]
+  if (juntos.length > MAX_IMAGENES_SOPORTE) {
+    error = error ?? `Máximo ${MAX_IMAGENES_SOPORTE} imágenes de soporte: se conservaron las primeras ${MAX_IMAGENES_SOPORTE}.`
+  }
+  return {
+    aceptados: juntos.slice(0, MAX_IMAGENES_SOPORTE),
+    tipoActual: 'imagen',
+    error,
+  }
+}
+
 /** Construye un nombre de archivo legible que refleja los filtros y opciones apagadas. */
 export function nombreArchivoCierre(o: OpcionesNombreArchivoCierre): string {
   const partes = ['acta-cierre-compensacion']
@@ -475,6 +606,7 @@ export function nombreArchivoCierre(o: OpcionesNombreArchivoCierre): string {
   if (!o.conLogo) partes.push('sin-logo')
   if (!o.conMateriales) partes.push('sin-materiales')
   if (!o.conPresupuesto) partes.push('sin-presupuesto')
+  else if (o.conSoporte) partes.push('con-soporte')
   if (!o.conFirmas) partes.push('sin-firmas')
   if (!o.conAnexo) partes.push('sin-anexo')
 

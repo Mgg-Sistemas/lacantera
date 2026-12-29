@@ -1,6 +1,6 @@
-import { useEffect, useMemo, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
-import { CheckCircle2, FileText, Plus, Trash2 } from 'lucide-react'
+import { Camera, CheckCircle2, FileText, Image as ImageIcon, X } from 'lucide-react'
 import { Modal } from '@/components/ui/Modal'
 import { Button } from '@/components/ui/Button'
 import { Input } from '@/components/ui/Input'
@@ -21,15 +21,16 @@ import type { EmpresaPapel } from '@/lib/ficha/papel'
 import type { ArchivoArmado } from '@/lib/ficha/armado'
 import type { MaterialDespachado } from '@/lib/ficha/notasDeEntregaReportePdf'
 import {
+  MAX_IMAGENES_SOPORTE,
   agruparNotasConvenioPorCliente,
   agregarMarcaCierre,
   calcularEquivalenciaPorUnidad,
   calcularResumenFinancieroCierre,
-  calcularTotalPartidas,
+  clasificarSoportePresupuesto,
   construirMarcaCierre,
   estaCerradaPorCompensacion,
   resumirNotasParaCierre,
-  type PartidaPresupuestoCierre,
+  validarSoportesPresupuesto,
 } from '@/lib/cierreCompensacion'
 
 const CLAVE_EMPRESA_GRUPO = 'lacantera:cierre-empresa-grupo'
@@ -78,12 +79,50 @@ function leerBorradorLocal(claveGrupo: string): BorradorCierreGuardado | null {
   }
 }
 
-interface FilaPartidaEditable {
-  id: number
-  descripcion: string
-  cantidad: string
-  unidad: string
-  precioUnitario: string
+const formatoTamanoArchivo = (bytes: number): string =>
+  bytes >= 1024 * 1024
+    ? `${(bytes / 1024 / 1024).toFixed(1)} MB`
+    : `${Math.max(1, Math.round(bytes / 1024))} KB`
+
+function MiniaturaSoporte({
+  archivo,
+  onQuitar,
+}: {
+  archivo: File
+  onQuitar: () => void
+}) {
+  const [url, setUrl] = useState<string | null>(null)
+
+  useEffect(() => {
+    const creada = URL.createObjectURL(archivo)
+    setUrl(creada)
+    return () => {
+      URL.revokeObjectURL(creada)
+    }
+  }, [archivo])
+
+  return (
+    <div
+      className="border-hairline bg-ink/4 relative overflow-hidden rounded-[6px] border"
+      title={`${archivo.name} (${formatoTamanoArchivo(archivo.size)})`}
+    >
+      {url ? (
+        <img src={url} alt={archivo.name} className="aspect-square w-full object-cover" />
+      ) : (
+        <div className="flex aspect-square w-full items-center justify-center">
+          <ImageIcon className="text-ink/35 size-5" />
+        </div>
+      )}
+      <button
+        type="button"
+        aria-label={`Quitar ${archivo.name}`}
+        onClick={onQuitar}
+        className="bg-ink/80 hover:bg-danger absolute top-1 right-1 rounded-full p-0.5 text-white transition-colors"
+      >
+        <X className="size-3.5" />
+      </button>
+    </div>
+  )
 }
 
 interface ResultadoLote {
@@ -317,8 +356,43 @@ export function ModalCierreCompensacion({
 
   const hayConvenio = hayConvenioPantalla || gruposConvenio.length > 0
 
-  const [partidas, setPartidas] = useState<FilaPartidaEditable[]>([])
-  const [siguientePartidaId, setSiguientePartidaId] = useState(1)
+  const [soportes, setSoportes] = useState<File[]>([])
+  const [errorSoporte, setErrorSoporte] = useState<string | null>(null)
+  const inputPdfRef = useRef<HTMLInputElement>(null)
+  const inputGaleriaRef = useRef<HTMLInputElement>(null)
+  const inputCamaraRef = useRef<HTMLInputElement>(null)
+
+  const tipoSoporte = useMemo(
+    () =>
+      soportes.length > 0
+        ? clasificarSoportePresupuesto({ nombre: soportes[0].name, tipo: soportes[0].type })
+        : null,
+    [soportes],
+  )
+
+  const agregarSoportes = (lista: FileList | null) => {
+    if (!lista || lista.length === 0) return
+    const actuales = soportes.map((archivo) => ({
+      archivo,
+      nombre: archivo.name,
+      tipo: archivo.type,
+      tamano: archivo.size,
+    }))
+    const nuevos = Array.from(lista).map((archivo) => ({
+      archivo,
+      nombre: archivo.name,
+      tipo: archivo.type,
+      tamano: archivo.size,
+    }))
+    const res = validarSoportesPresupuesto(actuales, nuevos)
+    setSoportes(res.aceptados.map((x) => x.archivo))
+    setErrorSoporte(res.error)
+  }
+
+  const quitarSoporte = (indice: number) => {
+    setSoportes((prev) => prev.filter((_, i) => i !== indice))
+    setErrorSoporte(null)
+  }
 
   const [conLogo, setConLogo] = useState(true)
   const [conMateriales, setConMateriales] = useState(true)
@@ -333,18 +407,6 @@ export function ModalCierreCompensacion({
   const [resultadoLote, setResultadoLote] = useState<ResultadoLote | null>(null)
 
   const resumen = useMemo(() => resumirNotasParaCierre(notasElegidas), [notasElegidas])
-
-  const partidasNumericas = useMemo<PartidaPresupuestoCierre[]>(
-    () =>
-      partidas.map((p) => ({
-        descripcion: p.descripcion,
-        cantidad: numeroDeTexto(p.cantidad),
-        unidad: p.unidad,
-        precioUnitario: numeroDeTexto(p.precioUnitario),
-      })),
-    [partidas],
-  )
-  const totalPartidas = useMemo(() => calcularTotalPartidas(partidasNumericas), [partidasNumericas])
 
   const resumenFin = useMemo(
     () =>
@@ -432,7 +494,7 @@ export function ModalCierreCompensacion({
       incluirIva,
       precioReferenciaUnidad: precioRefNumerico > 0 ? precioRefNumerico : undefined,
       unidadReferencia: unidadRef.trim() || 'M3',
-      partidas: partidasNumericas,
+      soportePresupuesto: soportes,
       fechaCierre,
       concepto: concepto.trim(),
       conLogo,
@@ -550,22 +612,6 @@ export function ModalCierreCompensacion({
       setProcesando(false)
       setProgreso(null)
     }
-  }
-
-  const agregarPartida = () => {
-    setPartidas((prev) => [
-      ...prev,
-      { id: siguientePartidaId, descripcion: '', cantidad: '', unidad: '', precioUnitario: '' },
-    ])
-    setSiguientePartidaId((n) => n + 1)
-  }
-
-  const actualizarPartida = (id: number, campo: keyof Omit<FilaPartidaEditable, 'id'>, valor: string) => {
-    setPartidas((prev) => prev.map((p) => (p.id === id ? { ...p, [campo]: valor } : p)))
-  }
-
-  const quitarPartida = (id: number) => {
-    setPartidas((prev) => prev.filter((p) => p.id !== id))
   }
 
   return (
@@ -882,83 +928,120 @@ export function ModalCierreCompensacion({
               ) : null}
             </div>
 
-            {/* Partidas opcionales */}
+            {/* Soporte del presupuesto: 1 PDF o máx. 6 imágenes */}
             <div className="border-hairline mt-4 border-t pt-3">
               <div className="flex flex-wrap items-center justify-between gap-2">
-                <p className="text-ink/70 text-xs font-medium">
-                  Partidas detalladas del presupuesto (opcional)
-                </p>
+                <div>
+                  <p className="text-ink/80 text-xs font-medium">
+                    Soporte del presupuesto (opcional)
+                  </p>
+                  <p className="text-ink/50 text-xs">
+                    {tipoSoporte === 'pdf'
+                      ? '1 PDF adjunto · Quítalo si prefieres subir imágenes.'
+                      : tipoSoporte === 'imagen'
+                        ? `${soportes.length} de ${MAX_IMAGENES_SOPORTE} imágenes · Se anexan al acta PDF.`
+                        : `1 archivo PDF (máx. 20 MB) o hasta ${MAX_IMAGENES_SOPORTE} imágenes (máx. 10 MB c/u).`}
+                  </p>
+                </div>
                 <div className="flex flex-wrap gap-2">
-                  {totalPartidas > 0 ? (
-                    <Button
-                      variant="ghost"
-                      size="sm"
-                      onClick={() => setSubtotalTexto(String(totalPartidas).replace('.', ','))}
-                    >
-                      Usar suma ({dinero(moneda, totalPartidas)})
-                    </Button>
-                  ) : null}
-                  <Button variant="outline" size="sm" icon={<Plus />} onClick={agregarPartida}>
-                    Agregar partida
+                  <Button
+                    variant="outline"
+                    size="sm"
+                    icon={<FileText />}
+                    disabled={tipoSoporte === 'pdf' || tipoSoporte === 'imagen'}
+                    onClick={() => inputPdfRef.current?.click()}
+                  >
+                    Subir PDF
+                  </Button>
+                  <Button
+                    variant="outline"
+                    size="sm"
+                    icon={<ImageIcon />}
+                    disabled={tipoSoporte === 'pdf' || soportes.length >= MAX_IMAGENES_SOPORTE}
+                    onClick={() => inputGaleriaRef.current?.click()}
+                  >
+                    Galería
+                  </Button>
+                  <Button
+                    variant="outline"
+                    size="sm"
+                    icon={<Camera />}
+                    disabled={tipoSoporte === 'pdf' || soportes.length >= MAX_IMAGENES_SOPORTE}
+                    onClick={() => inputCamaraRef.current?.click()}
+                  >
+                    Cámara
                   </Button>
                 </div>
               </div>
 
-              {partidas.length > 0 ? (
-                <div className="mt-3 space-y-2">
-                  {partidas.map((p, idx) => (
-                    <div
-                      key={p.id}
-                      className="border-hairline grid gap-2 rounded-[6px] border p-2.5 sm:grid-cols-12 sm:items-end"
-                    >
-                      <div className="sm:col-span-5">
-                        <Input
-                          label={`Partida ${idx + 1}`}
-                          sinNormalizar
-                          value={p.descripcion}
-                          onChange={(e) => actualizarPartida(p.id, 'descripcion', e.target.value)}
-                          placeholder="Descripción"
-                        />
-                      </div>
-                      <div className="sm:col-span-2">
-                        <Input
-                          label="Cant."
-                          type="number"
-                          value={p.cantidad}
-                          onChange={(e) => actualizarPartida(p.id, 'cantidad', e.target.value)}
-                          placeholder="0"
-                        />
-                      </div>
-                      <div className="sm:col-span-2">
-                        <Input
-                          label="Unidad"
-                          value={p.unidad}
-                          onChange={(e) => actualizarPartida(p.id, 'unidad', e.target.value)}
-                          placeholder="UND"
-                        />
-                      </div>
-                      <div className="sm:col-span-2">
-                        <Input
-                          label="P. unit."
-                          type="number"
-                          value={p.precioUnitario}
-                          onChange={(e) => actualizarPartida(p.id, 'precioUnitario', e.target.value)}
-                          placeholder="0,00"
-                        />
-                      </div>
-                      <div className="flex justify-end sm:col-span-1">
-                        <Button
-                          variant="ghost"
-                          size="sm"
-                          icon={<Trash2 />}
-                          aria-label="Quitar partida"
-                          onClick={() => quitarPartida(p.id)}
-                        />
-                      </div>
+              <input
+                ref={inputPdfRef}
+                type="file"
+                accept="application/pdf,.pdf"
+                className="hidden"
+                onChange={(e) => {
+                  agregarSoportes(e.target.files)
+                  e.target.value = ''
+                }}
+              />
+              <input
+                ref={inputGaleriaRef}
+                type="file"
+                multiple
+                accept="image/jpeg,image/png,image/webp,image/*"
+                className="hidden"
+                onChange={(e) => {
+                  agregarSoportes(e.target.files)
+                  e.target.value = ''
+                }}
+              />
+              <input
+                ref={inputCamaraRef}
+                type="file"
+                accept="image/*"
+                capture="environment"
+                className="hidden"
+                onChange={(e) => {
+                  agregarSoportes(e.target.files)
+                  e.target.value = ''
+                }}
+              />
+
+              {tipoSoporte === 'pdf' && soportes[0] ? (
+                <div className="border-hairline bg-ink/3 mt-3 flex items-center justify-between gap-3 rounded-[6px] border px-3 py-2">
+                  <div className="flex min-w-0 items-center gap-2">
+                    <FileText className="text-royal-600 size-4 shrink-0" />
+                    <div className="min-w-0">
+                      <p className="text-ink/85 truncate text-xs font-medium">{soportes[0].name}</p>
+                      <p className="text-ink/50 text-xs">
+                        {formatoTamanoArchivo(soportes[0].size)} · Se anexará completo al final del acta PDF
+                      </p>
                     </div>
+                  </div>
+                  <button
+                    type="button"
+                    aria-label="Quitar PDF de soporte"
+                    onClick={() => quitarSoporte(0)}
+                    className="text-ink/50 hover:text-danger shrink-0 rounded p-1"
+                  >
+                    <X className="size-4" />
+                  </button>
+                </div>
+              ) : null}
+
+              {tipoSoporte === 'imagen' && soportes.length > 0 ? (
+                <div className="mt-3 grid grid-cols-3 gap-2 sm:grid-cols-6">
+                  {soportes.map((archivo, idx) => (
+                    <MiniaturaSoporte
+                      key={`${archivo.name}-${archivo.lastModified}-${idx}`}
+                      archivo={archivo}
+                      onQuitar={() => quitarSoporte(idx)}
+                    />
                   ))}
                 </div>
               ) : null}
+
+              {errorSoporte ? <p className="text-danger mt-2 text-xs font-medium">{errorSoporte}</p> : null}
             </div>
           </div>
 
@@ -1028,8 +1111,8 @@ export function ModalCierreCompensacion({
             <Interruptor
               encendido={conPresupuesto}
               onCambio={setConPresupuesto}
-              etiqueta="Incluir obra / presupuesto y partidas"
-              detalle="Si se apaga, el acta omite el bloque de presupuesto y montos."
+              etiqueta="Incluir obra / presupuesto y soporte"
+              detalle="Si se apaga, el acta omite el bloque de presupuesto, montos y archivo adjunto."
             />
             <Interruptor
               encendido={conFirmas}
