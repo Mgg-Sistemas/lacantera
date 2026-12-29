@@ -289,6 +289,7 @@ export async function armarActaCierreCompensacion(
   const conSoporte = Boolean(soportePdf || soportesImagen.length > 0)
 
   const vigentes = d.notas.filter((n) => n.estado !== 'ANULADA')
+  const excluidasVigentes = (d.notasExcluidas ?? []).filter((n) => n.estado !== 'ANULADA')
   const resumen = resumirNotasParaCierre(vigentes, d.conMateriales ? (d.materiales ?? []) : [])
   const fin = calcularResumenFinancieroCierre({
     subtotal: d.subtotal,
@@ -414,10 +415,16 @@ export async function armarActaCierreCompensacion(
   const tarjetas = [
     {
       acento: ROTULO,
-      titulo: 'NOTAS DE DESPACHO',
-      valor: `${resumen.totalVigentes} ${resumen.totalVigentes === 1 ? 'nota vigente' : 'notas vigentes'}`,
+      titulo: excluidasVigentes.length > 0 ? 'NOTAS DEL CONVENIO' : 'NOTAS DE DESPACHO',
+      valor:
+        excluidasVigentes.length > 0
+          ? `${resumen.totalVigentes} en convenio`
+          : `${resumen.totalVigentes} ${resumen.totalVigentes === 1 ? 'nota vigente' : 'notas vigentes'}`,
       linea1: rangoNe,
-      linea2: `NS: ${rangoNs}`,
+      linea2:
+        excluidasVigentes.length > 0
+          ? `+ ${excluidasVigentes.length} aparte (prepago / fuera de convenio)`
+          : `NS: ${rangoNs}`,
       colorValor: '#1c1917',
     },
     d.conMateriales && volumenTexto
@@ -843,6 +850,30 @@ export async function armarActaCierreCompensacion(
     y += alto
   })
 
+  if (excluidasVigentes.length > 0) {
+    const numsEx = [...excluidasVigentes]
+      .sort((a, b) => a.numero.localeCompare(b.numero, 'es', { numeric: true }))
+      .map((n) => n.numero)
+      .slice(0, 6)
+      .join(', ')
+    const sufijoMas = excluidasVigentes.length > 6 ? '…' : ''
+    const hEx = 7.8
+    doc.setFillColor('#fffbeb').setDrawColor('#f59e0b').setLineWidth(0.35)
+    doc.rect(IZQ, y, ANCHO_UTIL, hEx, 'FD')
+    doc.setFont('helvetica', 'bold').setFontSize(7.1).setTextColor('#92400e')
+    doc.text(
+      ajustar(
+        doc,
+        `Fuera de convenio (prepago / aparte): ${excluidasVigentes.length} nota${excluidasVigentes.length === 1 ? '' : 's'} (${numsEx}${sufijoMas})`,
+        134,
+      ),
+      IZQ + 3.5,
+      y + 5.1,
+    )
+    doc.text('PREPAGO / APARTE', DER - 3.5, y + 5.1, { align: 'right' })
+    y += hEx
+  }
+
   y += 3.5
   doc.setFont('helvetica', 'italic').setFontSize(6.8).setTextColor(GRIS)
   const notaContable = doc.splitTextToSize(
@@ -996,7 +1027,6 @@ export async function armarActaCierreCompensacion(
   }
 
   // Notas excluidas del convenio (por ejemplo, imputadas a prepago hacia la cantera)
-  const excluidasVigentes = (d.notasExcluidas ?? []).filter((n) => n.estado !== 'ANULADA')
   if (excluidasVigentes.length > 0) {
     if (y + 28 > ABAJO - 14) {
       doc.addPage()

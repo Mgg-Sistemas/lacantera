@@ -16,7 +16,7 @@ import {
   leerTodasNotasConvenio,
   type NotaEntrega,
 } from '@/lib/api/ventas'
-import { useEmpresasGrupo } from '@/lib/api/empresa'
+import { useConveniosCierreConfig, useEmpresasGrupo } from '@/lib/api/empresa'
 import type { EmpresaPapel } from '@/lib/ficha/papel'
 import type { ArchivoArmado } from '@/lib/ficha/armado'
 import type { MaterialDespachado } from '@/lib/ficha/notasDeEntregaReportePdf'
@@ -283,6 +283,10 @@ export function ModalCierreCompensacion({
 
   const empresasGrupoQ = useEmpresasGrupo(abierto)
   const empresasGrupoLista = useMemo(() => empresasGrupoQ.data ?? [], [empresasGrupoQ.data])
+  const conveniosConfigQ = useConveniosCierreConfig(abierto)
+  const conveniosConfigLista = useMemo(() => conveniosConfigQ.data ?? [], [conveniosConfigQ.data])
+  const [configAplicadaClave, setConfigAplicadaClave] = useState('')
+  const [configDeBase, setConfigDeBase] = useState(false)
   const [empresaGrupoElegida, setEmpresaGrupoElegida] = useState<string>('')
   const [empresaGrupoEditadaManual, setEmpresaGrupoEditadaManual] = useState(false)
   const [empresaGrupoDeBase, setEmpresaGrupoDeBase] = useState(false)
@@ -324,13 +328,49 @@ export function ModalCierreCompensacion({
     setEmpresaGrupoDeBase(true)
   }, [empresasGrupoLista, empresaGrupoElegida, empresaGrupoEditadaManual])
 
-  // Al cambiar de destinatario, rellena nombre, RIF y restaura su borrador si existe
+  // Al cambiar de destinatario, rellena nombre, RIF y precarga desde base de datos (o borrador local)
   useEffect(() => {
     if (!grupoElegido || grupoElegido === 'PANTALLA') return
     const g = gruposConvenio.find((x) => x.clave === grupoElegido)
     if (!g) return
     setDestinatario(g.clienteId !== null ? g.nombre : '')
     setDestinatarioRif(g.rif ?? '')
+
+    const configBase =
+      g.clienteId !== null
+        ? conveniosConfigLista.find((c) => c.cliente_id === g.clienteId) ?? null
+        : null
+    const firmaAplicacion = `${grupoElegido}:${configBase?.id ?? 'local'}`
+    if (configAplicadaClave === firmaAplicacion) return
+
+    if (configBase) {
+      setReferencia(configBase.referencia ?? '')
+      setFechaPresupuesto(configBase.fecha_presupuesto ?? '')
+      setObraServicio(configBase.obra_servicio ?? '')
+      setMoneda(configBase.moneda || 'USD')
+      setSubtotalTexto(
+        configBase.subtotal != null ? String(configBase.subtotal).replace('.', ',') : '',
+      )
+      setIvaPctTexto(
+        configBase.iva_pct != null ? String(configBase.iva_pct).replace('.', ',') : '16',
+      )
+      setIncluirIva(configBase.incluir_iva ?? true)
+      setPrecioRefTexto(
+        configBase.precio_ref_unidad != null
+          ? String(configBase.precio_ref_unidad).replace('.', ',')
+          : '',
+      )
+      setUnidadRef(configBase.unidad_ref || 'M3')
+      setHastaFechaNotas(configBase.hasta_fecha_notas ?? '')
+      setExcluidasIds([])
+      setNotaExcluidasTexto(configBase.nota_excluidas_texto ?? '')
+      setConfigDeBase(true)
+      setConfigAplicadaClave(firmaAplicacion)
+      setConfirmandoCierre(false)
+      return
+    }
+
+    setConfigDeBase(false)
     const borrador = leerBorradorLocal(grupoElegido)
     if (borrador) {
       setReferencia(borrador.referencia ?? '')
@@ -350,8 +390,9 @@ export function ModalCierreCompensacion({
       setExcluidasIds([])
       setNotaExcluidasTexto('')
     }
+    setConfigAplicadaClave(firmaAplicacion)
     setConfirmandoCierre(false)
-  }, [grupoElegido, gruposConvenio])
+  }, [grupoElegido, gruposConvenio, conveniosConfigLista, configAplicadaClave])
 
   // Recordar automáticamente los datos de la empresa del grupo en este navegador
   useEffect(() => {
@@ -806,6 +847,15 @@ export function ModalCierreCompensacion({
                   {resumen.cerradas} cerrada{resumen.cerradas === 1 ? '' : 's'} · {notasAbiertas.length} por cerrar
                   {resumen.sinCliente > 0 ? ` · ${resumen.sinCliente} sin cliente` : ''}
                 </p>
+                {configDeBase ? (
+                  <p className="text-ink/50 mt-0.5 text-xs">
+                    Datos y corte del convenio cargados automáticamente desde la base de datos.
+                  </p>
+                ) : conveniosConfigQ.error ? (
+                  <p className="text-warning mt-0.5 text-xs">
+                    No se pudo leer la configuración guardada del convenio: {enCastellano(conveniosConfigQ.error)}.
+                  </p>
+                ) : null}
               </div>
               {notasBase.length > 0 ? (
                 <Button

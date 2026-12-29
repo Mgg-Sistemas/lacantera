@@ -89,6 +89,49 @@ export function useEmpresasGrupo(activo = true) {
   })
 }
 
+export interface ConvenioCierreConfig {
+  id: number
+  cliente_id: number
+  referencia: string | null
+  fecha_presupuesto: string | null
+  obra_servicio: string | null
+  moneda: string
+  subtotal: number | string | null
+  iva_pct: number | string | null
+  incluir_iva: boolean
+  precio_ref_unidad: number | string | null
+  unidad_ref: string | null
+  hasta_fecha_notas: string | null
+  nota_excluidas_texto: string | null
+  activo: boolean
+}
+
+/**
+ * Configuraciones guardadas de cierres de convenio por cliente.
+ * Si la tabla aún no existe (42P01 / PGRST205), devuelve lista vacía para
+ * que la ventana use el borrador local del navegador sin bloquear el cierre.
+ */
+export function useConveniosCierreConfig(activo = true) {
+  return useQuery({
+    queryKey: ['convenios-cierre-config'],
+    enabled: activo,
+    staleTime: 60_000,
+    queryFn: async (): Promise<ConvenioCierreConfig[]> => {
+      const { data, error } = await supabase
+        .from('convenios_cierre_config')
+        .select(
+          'id, cliente_id, referencia, fecha_presupuesto, obra_servicio, moneda, subtotal, iva_pct, incluir_iva, precio_ref_unidad, unidad_ref, hasta_fecha_notas, nota_excluidas_texto, activo',
+        )
+        .eq('activo', true)
+      if (error) {
+        if (error.code === '42P01' || error.code === 'PGRST205') return []
+        return desenvolver<ConvenioCierreConfig[]>({ data: null, error })
+      }
+      return (data ?? []) as ConvenioCierreConfig[]
+    },
+  })
+}
+
 export function useEmpresa() {
   return useQuery({
     queryKey: ['empresa'],
