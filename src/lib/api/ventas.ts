@@ -1071,27 +1071,29 @@ export interface EdicionDeNota {
   renglones?: RenglonVenta[]
 }
 
+export function editarNotaEntregaLote(n: EdicionDeNota): Promise<void> {
+  return rpc<void>('editar_nota_entrega', {
+    p_id: n.id,
+    p_motivo: n.motivo,
+    p_cliente_id: n.cliente_id,
+    p_almacen_id: n.almacen_id,
+    p_fecha: n.fecha,
+    p_moneda: n.moneda,
+    p_vehiculo: n.vehiculo || null,
+    p_chofer: n.chofer || null,
+    p_cedula_chofer: n.cedula_chofer || null,
+    p_peso_bruto: n.peso_bruto ?? null,
+    p_peso_tara: n.peso_tara ?? null,
+    p_ticket_romana: n.ticket_romana || null,
+    p_flete: n.flete ?? 0,
+    p_descuento: n.descuento ?? 0,
+    p_observacion: n.observacion || null,
+    p_renglones: n.renglones ?? null,
+  })
+}
+
 export function useEditarNotaEntrega() {
-  return useAccionVentas((n: EdicionDeNota) =>
-    rpc<void>('editar_nota_entrega', {
-      p_id: n.id,
-      p_motivo: n.motivo,
-      p_cliente_id: n.cliente_id,
-      p_almacen_id: n.almacen_id,
-      p_fecha: n.fecha,
-      p_moneda: n.moneda,
-      p_vehiculo: n.vehiculo || null,
-      p_chofer: n.chofer || null,
-      p_cedula_chofer: n.cedula_chofer || null,
-      p_peso_bruto: n.peso_bruto ?? null,
-      p_peso_tara: n.peso_tara ?? null,
-      p_ticket_romana: n.ticket_romana || null,
-      p_flete: n.flete ?? 0,
-      p_descuento: n.descuento ?? 0,
-      p_observacion: n.observacion || null,
-      p_renglones: n.renglones ?? null,
-    }),
-  )
+  return useAccionVentas((n: EdicionDeNota) => editarNotaEntregaLote(n))
 }
 
 /**

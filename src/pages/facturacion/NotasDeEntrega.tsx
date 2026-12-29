@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
 import { useNavigate, useSearchParams } from 'react-router'
 import { useMonedasUsables, useTasaVigente } from '@/lib/api/tasas'
-import { Check, Combine, FileText, MessageCircle, Pencil, Printer, Truck, X } from 'lucide-react'
+import { Check, CheckCircle2, Combine, FileText, MessageCircle, Pencil, Printer, Truck, X } from 'lucide-react'
 import { CatalogoTransporte } from '@/components/CatalogoTransporte'
 import { ElegirArchivosDeCarga, FotosDeCarga } from '@/components/FotosDeCarga'
 import { subirFotosDeCarga } from '@/lib/api/fotosDeCarga'
@@ -77,6 +77,8 @@ import { ModalNotaDeEntrega } from '@/pages/salidas/ModalNotaDeEntrega'
 import { ModalReporteSalida } from '@/pages/salidas/ModalReporteSalida'
 import { ListaDeCamiones, ModalCamiones } from './CamionesDeLaNota'
 import { ModalEditarNotaEntrega } from './ModalEditarNotaEntrega'
+import { ModalCierreCompensacion } from './ModalCierreCompensacion'
+import { datosDeCierre } from '@/lib/cierreCompensacion'
 import { ModalEditarSolicitudDespacho } from './ModalEditarSolicitudDespacho'
 import { ModalReporteDespacho } from './ModalReporteDespacho'
 import { ModalReporteVentasWhatsapp } from './ModalReporteVentasWhatsapp'
@@ -407,6 +409,9 @@ export function NotasDeEntrega() {
   const [fallaReporte, setFallaReporte] = useState<string | null>(null)
   const [pidiendoCuentasPagadas, setPidiendoCuentasPagadas] = useState(false)
   const [reportePagadas, setReportePagadas] = useState<PdfArmado | null>(null)
+  const [pidiendoCierre, setPidiendoCierre] = useState(false)
+  const [reporteCierre, setReporteCierre] = useState<PdfArmado | null>(null)
+  const [avisoCierre, setAvisoCierre] = useState<string | null>(null)
   const [armandoLote, setArmandoLote] = useState(false)
   const [reporteWhatsapp, setReporteWhatsapp] = useState<string | null>(null)
   const [armandoWhatsapp, setArmandoWhatsapp] = useState(false)
@@ -861,6 +866,17 @@ export function NotasDeEntrega() {
             </Button>
             <Button
               variant="outline"
+              icon={<CheckCircle2 />}
+              disabled={!data || data.length === 0}
+              onClick={() => {
+                setAvisoCierre(null)
+                setPidiendoCierre(true)
+              }}
+            >
+              Cierre convenio
+            </Button>
+            <Button
+              variant="outline"
               icon={<Printer />}
               disabled={!data || data.length === 0 || armandoLote}
               onClick={() => void imprimirLote()}
@@ -877,6 +893,20 @@ export function NotasDeEntrega() {
       />
 
       <AvisoPeriodoNotas />
+
+      {avisoCierre ? (
+        <div className="border-success/40 bg-success-soft text-ink mb-4 flex items-center justify-between gap-3 rounded-[8px] border px-4 py-2.5 text-sm">
+          <span>{avisoCierre}</span>
+          <button
+            type="button"
+            aria-label="Cerrar aviso"
+            onClick={() => setAvisoCierre(null)}
+            className="text-ink/50 hover:text-ink"
+          >
+            <X className="size-4" />
+          </button>
+        </div>
+      ) : null}
 
       {avisoDespacho ? (
         <div className="border-success/30 bg-success-soft mb-4 flex flex-wrap items-center justify-between gap-3 rounded-[6px] border p-3.5">
@@ -1436,7 +1466,23 @@ export function NotasDeEntrega() {
                     </td>
                     <td className="px-5 py-3 text-right">
                       <div className="flex flex-col items-end gap-1">
-                        <Chip tone={TONO[n.estado] ?? 'neutral'}>{ETIQUETA[n.estado]}</Chip>
+                        {(() => {
+                          const cierre = n.estado !== 'ANULADA' ? datosDeCierre(n.observacion) : null
+                          return cierre ? (
+                            <Chip
+                              tone="success"
+                              title={
+                                cierre.referencia
+                                  ? `Cerrada por compensación · Ref.: ${cierre.referencia}`
+                                  : 'Cerrada por compensación'
+                              }
+                            >
+                              Cerrada · Compensada
+                            </Chip>
+                          ) : (
+                            <Chip tone={TONO[n.estado] ?? 'neutral'}>{ETIQUETA[n.estado]}</Chip>
+                          )
+                        })()}
                         {n.pendiente_por_cobrar && !n.cobrada_en ? (
                           <Chip tone="warning">Por cobrar</Chip>
                         ) : null}
@@ -2128,7 +2174,19 @@ export function NotasDeEntrega() {
           }
         >
           <div className="flex flex-wrap items-center gap-2">
-            <Chip tone={TONO[detalle.estado] ?? 'neutral'}>{ETIQUETA[detalle.estado]}</Chip>
+            {(() => {
+              const cierre = detalle.estado !== 'ANULADA' ? datosDeCierre(detalle.observacion) : null
+              return cierre ? (
+                <>
+                  <Chip tone="success">Cerrada · Compensada</Chip>
+                  {cierre.referencia ? (
+                    <Chip tone="neutral">Ref. {cierre.referencia}</Chip>
+                  ) : null}
+                </>
+              ) : (
+                <Chip tone={TONO[detalle.estado] ?? 'neutral'}>{ETIQUETA[detalle.estado]}</Chip>
+              )
+            })()}
             {detalle.vehiculo ? <Chip tone="neutral">{detalle.vehiculo}</Chip> : null}
             {detalle.peso_neto ? (
               <Chip tone="info">Neto {enteros(detalle.peso_neto)} kg</Chip>
@@ -2586,6 +2644,32 @@ export function NotasDeEntrega() {
         blob={reportePagadas?.blob ?? null}
         nombreArchivo={reportePagadas?.nombre ?? ''}
         titulo="Cuentas por cobrar pagadas"
+      />
+
+      {pidiendoCierre ? (
+        <ModalCierreCompensacion
+          abierto
+          onCerrar={() => setPidiendoCierre(false)}
+          notas={data ?? []}
+          empresa={empresaDelPapel(empresa)}
+          emitidoPor={yo?.nombre ?? ''}
+          monedas={monedas.data ?? []}
+          cargarMateriales={async (notasDelActa) => (await resumenParaReporte(notasDelActa)).materiales}
+          esAdmin={puedeEditar}
+          onListoPdf={(archivo, aviso) => {
+            setPidiendoCierre(false)
+            setReporteCierre(archivo)
+            if (aviso) setAvisoCierre(aviso)
+          }}
+        />
+      ) : null}
+
+      <Visor
+        abierto={reporteCierre !== null}
+        onCerrar={() => setReporteCierre(null)}
+        blob={reporteCierre?.blob ?? null}
+        nombreArchivo={reporteCierre?.nombre ?? ''}
+        titulo="Acta de cierre por compensación"
       />
 
       {reporteWhatsapp ? (

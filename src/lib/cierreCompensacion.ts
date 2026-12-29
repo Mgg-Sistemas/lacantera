@@ -1,0 +1,343 @@
+/*
+  CIERRE CONTABLE POR COMPENSACIÓN DE CONVENIO
+
+  Lógica pura, sin red ni PDF, para registrar y mostrar el cierre contable de
+  notas de despacho emitidas como respaldo de salida / convenio (no
+  facturables) cuando la obligación queda saldada mediante compensación
+  triangular con una empresa del mismo grupo.
+
+  Se prueba directamente con `node`:
+      node scripts/test-cierre-compensacion.mjs
+
+  Nota de diseño: la base actual restringe `notas_entrega.estado` a
+  ('PENDIENTE', 'DESPACHADA', 'FACTURADA', 'ANULADA') y no permite marcar una
+  nota no facturable como FACTURADA ni completar sin precios positivos. Por eso
+  el cierre se guarda de forma trazable en `observacion` mediante la RPC
+  existente `editar_nota_entrega` (solo ADMIN, con motivo en bitácora y sin
+  tocar precios, renglones ni inventario).
+*/
+
+export const MARCA_CIERRE_COMPENSACION = 'CERRADA POR COMPENSACIÓN'
+
+export interface DatosCierreDeNota {
+  referencia: string | null
+  fechaCierre: string | null
+  empresaGrupo: string | null
+  saldoTexto: string | null
+  textoCrudo: string
+}
+
+export interface PartidaPresupuestoCierre {
+  descripcion: string
+  cantidad: number
+  unidad: string
+  precioUnitario: number
+}
+
+export interface NotaParaCierreMinima {
+  id?: number
+  numero: string
+  cliente_id?: number | null
+  nota_salida?: string | null
+  estado: string
+  observacion?: string | null
+  vehiculo?: string | null
+  chofer?: string | null
+  camiones?: ReadonlyArray<unknown> | null
+}
+
+export interface MaterialResumenCierre {
+  articulo: string
+  unidad: string
+  cantidad: number
+}
+
+export interface ResumenNotasCierre {
+  totalVigentes: number
+  cerradas: number
+  abiertas: number
+  sinCliente: number
+  anuladas: number
+  primeraNota: string | null
+  ultimaNota: string | null
+  salidas: string[]
+  primeraSalida: string | null
+  ultimaSalida: string | null
+  totalViajes: number
+  volumenes: Array<{ unidad: string; cantidad: number }>
+  materialesOrdenados: MaterialResumenCierre[]
+}
+
+export interface ResumenFinancieroCierre {
+  subtotal: number
+  ivaPct: number
+  ivaMonto: number
+  total: number
+  incluirIva: boolean
+  montoCierre: number
+}
+
+export interface OpcionesNombreArchivoCierre {
+  destinatario?: string
+  referencia?: string
+  fechaCierre: string
+  conLogo: boolean
+  conMateriales: boolean
+  conPresupuesto: boolean
+  conFirmas: boolean
+  conAnexo: boolean
+}
+
+const REGEX_BLOQUE_CIERRE = /\[CERRADA POR COMPENSACI[OÓ]N\s*·\s*([^\]]+)\]/i
+const REGEX_FECHA_YMD = /^\d{4}-\d{2}-\d{2}$/
+const REGEX_FECHA_DMY = /^\d{2}\/\d{2}\/\d{4}$/
+
+function redondear2(n: number): number {
+  if (!Number.isFinite(n)) return 0
+  return Math.round((n + Number.EPSILON) * 100) / 100
+}
+
+function normalizarClave(texto: string): string {
+  return texto
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .toUpperCase()
+    .replace(/\s+/g, ' ')
+    .trim()
+}
+
+function limpiarTextoMarca(texto: string): string {
+  return texto.replace(/[[\]·\r\n]+/g, ' ').replace(/\s+/g, ' ').trim()
+}
+
+function slugSeguro(texto: string): string {
+  return texto
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, '-')
+    .replace(/^-+|-+$/g, '')
+    .slice(0, 48)
+}
+
+/**
+ * Extrae los datos del sello de cierre por compensación si existe en
+ * `observacion`. Acepta variantes con o sin tilde porque el sistema puede
+ * normalizar mayúsculas y tildes al guardar texto.
+ */
+export function datosDeCierre(
+  observacion: string | null | undefined,
+): DatosCierreDeNota | null {
+  if (!observacion) return null
+  const coincidencia = REGEX_BLOQUE_CIERRE.exec(observacion)
+  if (!coincidencia) return null
+
+  const contenido = coincidencia[1] ?? ''
+  const partes = contenido
+    .split('·')
+    .map((p) => p.trim())
+    .filter(Boolean)
+
+  let referencia: string | null = null
+  let fechaCierre: string | null = null
+  let empresaGrupo: string | null = null
+  let saldoTexto: string | null = null
+
+  for (const parte of partes) {
+    const norm = normalizarClave(parte)
+    if (norm.startsWith('REF:')) {
+      referencia = parte.slice(parte.indexOf(':') + 1).trim() || null
+    } else if (norm.startsWith('VIA:')) {
+      empresaGrupo = parte.slice(parte.indexOf(':') + 1).trim() || null
+    } else if (norm.startsWith('SALDO')) {
+      saldoTexto = parte.replace(/^saldo\s*:?\s*/i, '').trim() || null
+    } else if (REGEX_FECHA_YMD.test(parte) || REGEX_FECHA_DMY.test(parte)) {
+      fechaCierre = parte
+    }
+  }
+
+  return {
+    referencia,
+    fechaCierre,
+    empresaGrupo,
+    saldoTexto,
+    textoCrudo: coincidencia[0],
+  }
+}
+
+/** Devuelve `true` si una nota vigente ya lleva el sello de cierre por compensación. */
+export function estaCerradaPorCompensacion(nota: {
+  estado?: string | null
+  observacion?: string | null
+}): boolean {
+  if (nota.estado === 'ANULADA') return false
+  return datosDeCierre(nota.observacion) !== null
+}
+
+/** Construye la línea estructurada que se añade a la observación de cada nota. */
+export function construirMarcaCierre(entrada: {
+  referencia: string
+  fechaCierre: string
+  empresaGrupo?: string
+  saldoTexto?: string
+}): string {
+  const partes = [MARCA_CIERRE_COMPENSACION]
+  const ref = limpiarTextoMarca(entrada.referencia)
+  if (ref) partes.push(`REF: ${ref}`)
+  const fecha = limpiarTextoMarca(entrada.fechaCierre)
+  if (fecha) partes.push(fecha)
+  const grupo = limpiarTextoMarca(entrada.empresaGrupo ?? '')
+  if (grupo) partes.push(`Vía: ${grupo}`)
+  const saldo = limpiarTextoMarca(entrada.saldoTexto ?? '$0,00')
+  partes.push(`Saldo ${saldo || '$0,00'}`)
+  return `[${partes.join(' · ')}]`
+}
+
+/**
+ * Añade el sello de cierre conservando la observación previa. Es idempotente:
+ * si ya existe un sello con la misma referencia (o ambos sin referencia), no lo
+ * duplica.
+ */
+export function agregarMarcaCierre(
+  observacionActual: string | null | undefined,
+  marca: string,
+): string {
+  const actual = (observacionActual ?? '').trim()
+  const marcaLimpia = marca.trim()
+  if (!actual) return marcaLimpia
+
+  const previo = datosDeCierre(actual)
+  const nuevo = datosDeCierre(marcaLimpia)
+  if (previo && nuevo) {
+    const refPrevia = normalizarClave(previo.referencia ?? '')
+    const refNueva = normalizarClave(nuevo.referencia ?? '')
+    if (refPrevia === refNueva) return actual
+  }
+  if (normalizarClave(actual).includes(normalizarClave(marcaLimpia))) {
+    return actual
+  }
+  return `${actual}\n${marcaLimpia}`
+}
+
+function viajesDeNota(nota: NotaParaCierreMinima): number {
+  const cantidadCamiones = nota.camiones?.length ?? 0
+  if (cantidadCamiones > 0) return cantidadCamiones
+  if (nota.vehiculo?.trim() || nota.chofer?.trim()) return 1
+  return 0
+}
+
+/** Consolida conteos, rangos de NE/NS, viajes y volúmenes por unidad. */
+export function resumirNotasParaCierre(
+  notas: ReadonlyArray<NotaParaCierreMinima>,
+  materiales: ReadonlyArray<MaterialResumenCierre> = [],
+): ResumenNotasCierre {
+  const vigentes = notas.filter((n) => n.estado !== 'ANULADA')
+  const anuladas = notas.length - vigentes.length
+
+  let cerradas = 0
+  let sinCliente = 0
+  let totalViajes = 0
+  const salidasSet = new Set<string>()
+  const numeros = vigentes
+    .map((n) => n.numero.trim())
+    .filter(Boolean)
+    .sort((a, b) => a.localeCompare(b, 'es', { numeric: true }))
+
+  for (const n of vigentes) {
+    if (estaCerradaPorCompensacion(n)) cerradas += 1
+    if (n.cliente_id == null) sinCliente += 1
+    totalViajes += viajesDeNota(n)
+    const ns = n.nota_salida?.trim()
+    if (ns) salidasSet.add(ns)
+  }
+
+  const salidas = [...salidasSet].sort((a, b) => a.localeCompare(b, 'es', { numeric: true }))
+
+  const mapaUnidades = new Map<string, number>()
+  const mapaArticulos = new Map<string, MaterialResumenCierre>()
+  for (const m of materiales) {
+    const unidad = (m.unidad || 'UND').trim().toUpperCase()
+    const cantidad = Number(m.cantidad) || 0
+    if (cantidad <= 0) continue
+    mapaUnidades.set(unidad, redondear2((mapaUnidades.get(unidad) ?? 0) + cantidad))
+    const clave = `${normalizarClave(m.articulo)}··${unidad}`
+    const previo = mapaArticulos.get(clave)
+    mapaArticulos.set(clave, {
+      articulo: m.articulo.trim(),
+      unidad,
+      cantidad: redondear2((previo?.cantidad ?? 0) + cantidad),
+    })
+  }
+
+  return {
+    totalVigentes: vigentes.length,
+    cerradas,
+    abiertas: vigentes.length - cerradas,
+    sinCliente,
+    anuladas,
+    primeraNota: numeros[0] ?? null,
+    ultimaNota: numeros.length > 0 ? numeros[numeros.length - 1] : null,
+    salidas,
+    primeraSalida: salidas[0] ?? null,
+    ultimaSalida: salidas.length > 0 ? salidas[salidas.length - 1] : null,
+    totalViajes,
+    volumenes: [...mapaUnidades.entries()]
+      .map(([unidad, cantidad]) => ({ unidad, cantidad }))
+      .sort((a, b) => b.cantidad - a.cantidad),
+    materialesOrdenados: [...mapaArticulos.values()].sort((a, b) => b.cantidad - a.cantidad),
+  }
+}
+
+/** Calcula sub-total, impuesto y monto final aplicado al cierre contable. */
+export function calcularResumenFinancieroCierre(entrada: {
+  subtotal: number
+  ivaPct: number
+  incluirIva: boolean
+}): ResumenFinancieroCierre {
+  const subtotal = Math.max(0, redondear2(Number(entrada.subtotal) || 0))
+  const ivaPct = Math.max(0, Math.min(100, redondear2(Number(entrada.ivaPct) || 0)))
+  const ivaMonto = redondear2((subtotal * ivaPct) / 100)
+  const total = redondear2(subtotal + ivaMonto)
+  return {
+    subtotal,
+    ivaPct,
+    ivaMonto,
+    total,
+    incluirIva: entrada.incluirIva,
+    montoCierre: entrada.incluirIva ? total : subtotal,
+  }
+}
+
+/** Suma el importe de las partidas detalladas de un presupuesto u obra. */
+export function calcularTotalPartidas(
+  partidas: ReadonlyArray<PartidaPresupuestoCierre>,
+): number {
+  let total = 0
+  for (const p of partidas) {
+    const cant = Number(p.cantidad) || 0
+    const precio = Number(p.precioUnitario) || 0
+    if (cant > 0 && precio > 0) total += redondear2(cant * precio)
+  }
+  return redondear2(total)
+}
+
+/** Construye un nombre de archivo legible que refleja los filtros y opciones apagadas. */
+export function nombreArchivoCierre(o: OpcionesNombreArchivoCierre): string {
+  const partes = ['acta-cierre-compensacion']
+  const dest = slugSeguro(o.destinatario ?? '')
+  if (dest) partes.push(dest)
+  const ref = slugSeguro(o.referencia ?? '')
+  if (ref) partes.push(`ref-${ref}`)
+  const fecha = /^\d{4}-\d{2}-\d{2}$/.test(o.fechaCierre)
+    ? o.fechaCierre
+    : new Date().toISOString().slice(0, 10)
+  partes.push(fecha)
+
+  if (!o.conLogo) partes.push('sin-logo')
+  if (!o.conMateriales) partes.push('sin-materiales')
+  if (!o.conPresupuesto) partes.push('sin-presupuesto')
+  if (!o.conFirmas) partes.push('sin-firmas')
+  if (!o.conAnexo) partes.push('sin-anexo')
+
+  return `${partes.join('-')}.pdf`
+}

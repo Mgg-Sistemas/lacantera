@@ -14,6 +14,7 @@ import {
 } from '@/lib/ficha/papel'
 import { dinero, bolivares, dolares, documento } from '@/lib/formato'
 import type { NotaEntrega } from '@/lib/api/ventas'
+import { datosDeCierre, estaCerradaPorCompensacion } from '@/lib/cierreCompensacion'
 
 /*
   REPORTE EJECUTIVO DE NOTAS DE DESPACHO (EN BOLÍVARES Y DÓLARES)
@@ -373,6 +374,7 @@ function pintarTarjetasResumen(
     vigentes: number
     despachadas: number
     pendientes: number
+    compensadas: number
     facturadas: number
     anuladas: number
     noFacturables: number
@@ -398,15 +400,22 @@ function pintarTarjetasResumen(
     resumen.totalUsd === 0 &&
     resumen.porCobrarCount === 0
 
+  const convenioTodoCerrado =
+    soloConvenioSinMonto && resumen.pendientes === 0 && resumen.compensadas > 0
+
   const colorCobro = resumen.porCobrarCount > 0 ? '#d97706' : '#15803d'
 
   const tarjetas = soloConvenioSinMonto
     ? [
         {
-          acento: '#d97706',
+          acento: convenioTodoCerrado ? '#15803d' : '#d97706',
           titulo: 'RESUMEN DE NOTAS',
           valor: `${resumen.vigentes} ${resumen.vigentes === 1 ? 'nota vigente' : 'notas vigentes'}`,
-          linea1: `${resumen.pendientes} pendiente${resumen.pendientes === 1 ? '' : 's'} por completar`,
+          linea1: convenioTodoCerrado
+            ? `${resumen.compensadas} cerrada${resumen.compensadas === 1 ? '' : 's'} por compensación`
+            : resumen.compensadas > 0
+              ? `${resumen.pendientes} pend. · ${resumen.compensadas} cerrada${resumen.compensadas === 1 ? '' : 's'} por comp.`
+              : `${resumen.pendientes} pendiente${resumen.pendientes === 1 ? '' : 's'} por completar`,
           linea2: 'Respaldo de Notas de Salida (NS)',
           colorLinea2: GRIS,
         },
@@ -419,10 +428,12 @@ function pintarTarjetasResumen(
           colorLinea2: GRIS,
         },
         {
-          acento: '#57534e',
+          acento: convenioTodoCerrado ? '#15803d' : '#57534e',
           titulo: 'CONDICIÓN FINANCIERA',
-          valor: 'No facturable',
-          linea1: 'Solo respaldo de convenio / salida',
+          valor: convenioTodoCerrado ? 'Saldada / Cerrada' : 'No facturable',
+          linea1: convenioTodoCerrado
+            ? 'Compensación contable registrada'
+            : 'Solo respaldo de convenio / salida',
           linea2: 'No genera cuenta por cobrar ni factura',
           colorLinea2: GRIS,
         },
@@ -432,7 +443,10 @@ function pintarTarjetasResumen(
           acento: ROTULO,
           titulo: 'RESUMEN DE NOTAS',
           valor: `${resumen.vigentes} ${resumen.vigentes === 1 ? 'nota vigente' : 'notas vigentes'}`,
-          linea1: `${resumen.despachadas} despachada${resumen.despachadas === 1 ? '' : 's'} · ${resumen.pendientes} pendiente${resumen.pendientes === 1 ? '' : 's'}`,
+          linea1:
+            resumen.compensadas > 0
+              ? `${resumen.despachadas} desp. · ${resumen.pendientes} pend. · ${resumen.compensadas} comp.`
+              : `${resumen.despachadas} despachada${resumen.despachadas === 1 ? '' : 's'} · ${resumen.pendientes} pendiente${resumen.pendientes === 1 ? '' : 's'}`,
           linea2:
             resumen.noFacturables > 0
               ? `${resumen.noFacturables} solo respaldo / convenio (no fact.)`
@@ -586,6 +600,18 @@ function infoSecundariaEstado(nota: NotaEntrega, sinCobro = false): {
 } | null {
   if (nota.estado === 'ANULADA') return null
 
+  const cierre = datosDeCierre(nota.observacion)
+  if (cierre) {
+    return {
+      etiqueta: cierre.referencia
+        ? `Comp. · ${cierre.referencia}`
+        : nota.nota_salida
+          ? `Comp. · ${nota.nota_salida}`
+          : 'Compensada',
+      estilo: ESTILO_COBRO.COBRADA,
+    }
+  }
+
   if (!nota.facturable) {
     return {
       etiqueta: nota.nota_salida ? `No facturable · ${nota.nota_salida}` : 'No facturable · Respaldo',
@@ -642,8 +668,9 @@ export async function armarReporteNotasDeEntrega(d: {
   const doc = new jsPDF({ unit: 'mm', format: 'a4', compress: true })
 
   const vigentes = d.notas.filter((nota) => nota.estado !== 'ANULADA')
-  const despachadas = vigentes.filter((n) => n.estado === 'DESPACHADA').length
-  const pendientes = vigentes.filter((n) => n.estado === 'PENDIENTE').length
+  const despachadas = vigentes.filter((n) => n.estado === 'DESPACHADA' && !estaCerradaPorCompensacion(n)).length
+  const pendientes = vigentes.filter((n) => n.estado === 'PENDIENTE' && !estaCerradaPorCompensacion(n)).length
+  const compensadas = vigentes.filter(estaCerradaPorCompensacion).length
   const facturadas = vigentes.filter((n) => n.estado === 'FACTURADA').length
   const anuladas = d.notas.length - vigentes.length
 
@@ -687,6 +714,7 @@ export async function armarReporteNotasDeEntrega(d: {
     vigentes: vigentes.length,
     despachadas,
     pendientes,
+    compensadas,
     facturadas,
     anuladas,
     noFacturables: notasRespaldo.length,
@@ -1040,8 +1068,11 @@ export async function armarReporteNotasDeEntrega(d: {
       // 8. Estado + Cuenta por cobrar / Condición No facturable (en pastillas ejecutivas)
       const xDerEstado = COL_PLANILLA.estado.x + COL_PLANILLA.estado.w - 2
       const anchoMaxPastilla = COL_PLANILLA.estado.w - 3.5
-      const etqEstado = ETIQUETA_ESTADO[nota.estado] ?? nota.estado
-      const estiloEst = ESTILO_ESTADO[nota.estado] ?? ESTILO_ESTADO.DESPACHADA
+      const cerradaComp = estaCerradaPorCompensacion(nota)
+      const etqEstado = cerradaComp ? 'Cerrada · Compensada' : (ETIQUETA_ESTADO[nota.estado] ?? nota.estado)
+      const estiloEst = cerradaComp
+        ? ESTILO_ESTADO.FACTURADA
+        : (ESTILO_ESTADO[nota.estado] ?? ESTILO_ESTADO.DESPACHADA)
 
       dibujarPastilla(doc, etqEstado, xDerEstado, yBase - 0.2, anchoMaxPastilla, estiloEst, 6.1)
 
@@ -1138,6 +1169,7 @@ export async function armarReporteNotasDeEntrega(d: {
       salidas: string[]
       camiones: number
       pendientes: number
+      compensadas: number
     }
     const mapaConvenio = new Map<string, ResumenConvenio>()
     for (const n of notasRespaldo) {
@@ -1148,13 +1180,18 @@ export async function armarReporteNotasDeEntrega(d: {
         salidas: [],
         camiones: 0,
         pendientes: 0,
+        compensadas: 0,
       }
       actual.notas += 1
       if (n.nota_salida && !actual.salidas.includes(n.nota_salida)) {
         actual.salidas.push(n.nota_salida)
       }
       actual.camiones += transporteDeNota(n).cantidadCamiones
-      if (n.estado === 'PENDIENTE') actual.pendientes += 1
+      if (estaCerradaPorCompensacion(n)) {
+        actual.compensadas += 1
+      } else if (n.estado === 'PENDIENTE') {
+        actual.pendientes += 1
+      }
       mapaConvenio.set(clave, actual)
     }
 
@@ -1275,13 +1312,18 @@ export async function armarReporteNotasDeEntrega(d: {
         { align: 'center' },
       )
 
+      const convenioSaldado = c.pendientes === 0 && c.compensadas > 0
       dibujarPastilla(
         doc,
-        c.pendientes > 0 ? 'Pendiente · No fact.' : 'No facturable',
+        convenioSaldado
+          ? 'Cerrada · Comp.'
+          : c.pendientes > 0
+            ? 'Pendiente · No fact.'
+            : 'No facturable',
         COL_CONV.condicion.x + COL_CONV.condicion.w - 2.5,
         yB + 0.8,
         COL_CONV.condicion.w - 4,
-        ESTILO_ESTADO.PENDIENTE,
+        convenioSaldado ? ESTILO_ESTADO.FACTURADA : ESTILO_ESTADO.PENDIENTE,
         6.0,
       )
 

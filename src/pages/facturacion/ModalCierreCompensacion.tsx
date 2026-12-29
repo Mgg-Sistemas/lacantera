@@ -1,0 +1,729 @@
+import { useMemo, useState } from 'react'
+import { useQueryClient } from '@tanstack/react-query'
+import { CheckCircle2, FileText, Plus, Trash2 } from 'lucide-react'
+import { Modal } from '@/components/ui/Modal'
+import { Button } from '@/components/ui/Button'
+import { Input } from '@/components/ui/Input'
+import { Interruptor } from '@/components/ui/Interruptor'
+import { Select } from '@/components/ui/Select'
+import { Textarea } from '@/components/ui/Textarea'
+import { ErrorDeCarga } from '@/components/ui/Estado'
+import { enCastellano } from '@/lib/castellano'
+import { comoNumero, dinero } from '@/lib/formato'
+import { fechaCaracas } from '@/lib/cuentasPagadasDeNotas'
+import { editarNotaEntregaLote, type NotaEntrega } from '@/lib/api/ventas'
+import type { EmpresaPapel } from '@/lib/ficha/papel'
+import type { ArchivoArmado } from '@/lib/ficha/armado'
+import type { MaterialDespachado } from '@/lib/ficha/notasDeEntregaReportePdf'
+import { armarActaCierreCompensacion } from '@/lib/ficha/cierreCompensacionPdf'
+import {
+  agregarMarcaCierre,
+  calcularResumenFinancieroCierre,
+  calcularTotalPartidas,
+  construirMarcaCierre,
+  estaCerradaPorCompensacion,
+  resumirNotasParaCierre,
+  type PartidaPresupuestoCierre,
+} from '@/lib/cierreCompensacion'
+
+interface FilaPartidaEditable {
+  id: number
+  descripcion: string
+  cantidad: string
+  unidad: string
+  precioUnitario: string
+}
+
+interface ResultadoLote {
+  cerradas: number
+  yaCerradas: number
+  omitidasSinCliente: string[]
+  fallidas: Array<{ numero: string; error: string }>
+  pdf: ArchivoArmado
+}
+
+function esNotaDeConvenio(n: NotaEntrega): boolean {
+  if (n.estado === 'ANULADA') return false
+  return !n.facturable || (Boolean(n.nota_salida) && Number(n.total_usd) === 0)
+}
+
+function numeroDeTexto(valor: string): number {
+  const canonico = comoNumero(valor)
+  const n = Number(canonico)
+  return Number.isFinite(n) ? n : 0
+}
+
+function textoConceptoSugerido(d: {
+  empresaNombre: string
+  empresaGrupo: string
+  destinatario: string
+  referencia: string
+  cantidadNotas: number
+  obraServicio: string
+}): string {
+  const grupo = d.empresaGrupo.trim() || 'la empresa del mismo grupo'
+  const dest = d.destinatario.trim() || 'el destinatario / contratista'
+  const ref = d.referencia.trim() ? ` (referencia ${d.referencia.trim()})` : ''
+  const obra = d.obraServicio.trim() ? ` correspondiente a «${d.obraServicio.trim()}»` : ''
+  return (
+    `Por medio de la presente acta se deja constancia de que las ${d.cantidadNotas} notas de despacho ` +
+    `emitidas como respaldo de salida / convenio por ${d.empresaNombre} a favor de ${dest} quedan ` +
+    `administrativamente cerradas y saldadas mediante compensación triangular de cuentas, en virtud ` +
+    `de la obra o servicio ejecutado por ${dest}${obra}${ref} y de la obligación asumida por ${grupo} ` +
+    `(mismo grupo empresarial). En consecuencia, el saldo pendiente entre las partes queda en $ 0,00.`
+  )
+}
+
+export function ModalCierreCompensacion({
+  abierto,
+  onCerrar,
+  notas,
+  empresa,
+  emitidoPor,
+  monedas,
+  cargarMateriales,
+  esAdmin,
+  onListoPdf,
+}: {
+  abierto: boolean
+  onCerrar: () => void
+  notas: NotaEntrega[]
+  empresa: EmpresaPapel
+  emitidoPor: string
+  monedas: Array<{ valor: string; etiqueta: string }>
+  cargarMateriales: (notasElegidas: NotaEntrega[]) => Promise<MaterialDespachado[]>
+  esAdmin: boolean
+  onListoPdf: (archivo: ArchivoArmado, aviso: string | null) => void
+}) {
+  const qc = useQueryClient()
+  const hoyCaracas = fechaCaracas(new Date().toISOString()) ?? new Date().toISOString().slice(0, 10)
+
+  const hayConvenio = useMemo(() => notas.some(esNotaDeConvenio), [notas])
+  const [soloConvenio, setSoloConvenio] = useState(hayConvenio)
+
+  const notasElegidas = useMemo(() => {
+    const vigentes = notas.filter((n) => n.estado !== 'ANULADA')
+    return soloConvenio ? vigentes.filter(esNotaDeConvenio) : vigentes
+  }, [notas, soloConvenio])
+
+  const primeraNota = notasElegidas[0]
+  const [destinatario, setDestinatario] = useState(primeraNota?.cliente ?? '')
+  const [destinatarioRif, setDestinatarioRif] = useState(primeraNota?.cliente_rif ?? '')
+  const [empresaGrupo, setEmpresaGrupo] = useState('')
+  const [empresaGrupoRif, setEmpresaGrupoRif] = useState('')
+  const [referencia, setReferencia] = useState('')
+  const [fechaPresupuesto, setFechaPresupuesto] = useState('')
+  const [obraServicio, setObraServicio] = useState('')
+  const [moneda, setMoneda] = useState('USD')
+  const [subtotalTexto, setSubtotalTexto] = useState('')
+  const [ivaPctTexto, setIvaPctTexto] = useState('16')
+  const [incluirIva, setIncluirIva] = useState(true)
+  const [fechaCierre, setFechaCierre] = useState(hoyCaracas)
+  const [concepto, setConcepto] = useState(() =>
+    textoConceptoSugerido({
+      empresaNombre: empresa.razonSocial,
+      empresaGrupo: '',
+      destinatario: primeraNota?.cliente ?? '',
+      referencia: '',
+      cantidadNotas: notasElegidas.length,
+      obraServicio: '',
+    }),
+  )
+
+  const [partidas, setPartidas] = useState<FilaPartidaEditable[]>([])
+  const [siguientePartidaId, setSiguientePartidaId] = useState(1)
+
+  const [conLogo, setConLogo] = useState(true)
+  const [conMateriales, setConMateriales] = useState(true)
+  const [conPresupuesto, setConPresupuesto] = useState(true)
+  const [conFirmas, setConFirmas] = useState(true)
+  const [conAnexo, setConAnexo] = useState(true)
+
+  const [confirmandoCierre, setConfirmandoCierre] = useState(false)
+  const [procesando, setProcesando] = useState(false)
+  const [progreso, setProgreso] = useState<{ hecho: number; total: number } | null>(null)
+  const [falla, setFalla] = useState<string | null>(null)
+  const [resultadoLote, setResultadoLote] = useState<ResultadoLote | null>(null)
+
+  const resumen = useMemo(() => resumirNotasParaCierre(notasElegidas), [notasElegidas])
+
+  const partidasNumericas = useMemo<PartidaPresupuestoCierre[]>(
+    () =>
+      partidas.map((p) => ({
+        descripcion: p.descripcion,
+        cantidad: numeroDeTexto(p.cantidad),
+        unidad: p.unidad,
+        precioUnitario: numeroDeTexto(p.precioUnitario),
+      })),
+    [partidas],
+  )
+  const totalPartidas = useMemo(() => calcularTotalPartidas(partidasNumericas), [partidasNumericas])
+
+  const resumenFin = useMemo(
+    () =>
+      calcularResumenFinancieroCierre({
+        subtotal: numeroDeTexto(subtotalTexto),
+        ivaPct: numeroDeTexto(ivaPctTexto),
+        incluirIva,
+      }),
+    [subtotalTexto, ivaPctTexto, incluirIva],
+  )
+
+  const notasAbiertas = useMemo(
+    () => notasElegidas.filter((n) => !estaCerradaPorCompensacion(n) && n.cliente_id != null),
+    [notasElegidas],
+  )
+
+  const opcionesMoneda = useMemo(() => {
+    if (monedas.length > 0) return monedas
+    return [
+      { valor: 'USD', etiqueta: 'Dólares (USD)' },
+      { valor: 'VES', etiqueta: 'Bolívares (VES)' },
+    ]
+  }, [monedas])
+
+  const construirPdf = async (notasParaPdf: NotaEntrega[]): Promise<ArchivoArmado> => {
+    const materiales = conMateriales ? await cargarMateriales(notasParaPdf) : []
+    return armarActaCierreCompensacion({
+      empresa,
+      emitidoPor,
+      momento: new Date(),
+      notas: notasParaPdf,
+      materiales,
+      destinatario: destinatario.trim() || 'Por indicar',
+      destinatarioRif: destinatarioRif.trim(),
+      empresaGrupo: empresaGrupo.trim() || 'Por indicar',
+      empresaGrupoRif: empresaGrupoRif.trim(),
+      referencia: referencia.trim(),
+      fechaPresupuesto: fechaPresupuesto || undefined,
+      obraServicio: obraServicio.trim(),
+      moneda,
+      subtotal: resumenFin.subtotal,
+      ivaPct: resumenFin.ivaPct,
+      incluirIva,
+      partidas: partidasNumericas,
+      fechaCierre,
+      concepto: concepto.trim(),
+      conLogo,
+      conMateriales,
+      conPresupuesto,
+      conFirmas,
+      conAnexo,
+    })
+  }
+
+  const soloGenerarPdf = async () => {
+    setFalla(null)
+    setProcesando(true)
+    try {
+      const pdf = await construirPdf(notasElegidas)
+      onListoPdf(pdf, null)
+    } catch (e) {
+      setFalla(enCastellano(e))
+    } finally {
+      setProcesando(false)
+    }
+  }
+
+  const cerrarNotasYGenerarPdf = async () => {
+    setFalla(null)
+    setConfirmandoCierre(false)
+    setProcesando(true)
+    setResultadoLote(null)
+
+    const marca = construirMarcaCierre({
+      referencia: referencia.trim(),
+      fechaCierre,
+      empresaGrupo: empresaGrupo.trim(),
+      saldoTexto: dinero(moneda, 0).replace(/\s+/g, ''),
+    })
+    const motivo = `Cierre contable por compensación${referencia.trim() ? ` (${referencia.trim()})` : ` (${fechaCierre})`}`
+
+    const omitidasSinCliente: string[] = []
+    const fallidas: Array<{ numero: string; error: string }> = []
+    let cerradas = 0
+    let yaCerradas = 0
+    const notasActualizadas: NotaEntrega[] = []
+
+    const aCerrar = notasElegidas.filter((n) => !estaCerradaPorCompensacion(n) && n.cliente_id != null)
+    let hechas = 0
+    setProgreso({ hecho: 0, total: aCerrar.length })
+
+    try {
+      for (const n of notasElegidas) {
+        if (estaCerradaPorCompensacion(n)) {
+          yaCerradas += 1
+          notasActualizadas.push(n)
+          continue
+        }
+        if (n.cliente_id == null) {
+          omitidasSinCliente.push(n.numero)
+          notasActualizadas.push(n)
+          continue
+        }
+
+        const nuevaObs = agregarMarcaCierre(n.observacion, marca)
+        try {
+          await editarNotaEntregaLote({
+            id: n.id,
+            motivo,
+            cliente_id: n.cliente_id,
+            almacen_id: n.almacen_id,
+            fecha: n.fecha.slice(0, 10),
+            moneda: n.moneda,
+            vehiculo: n.vehiculo,
+            chofer: n.chofer,
+            cedula_chofer: n.cedula_chofer,
+            peso_bruto: n.peso_bruto ? Number(n.peso_bruto) : null,
+            peso_tara: n.peso_tara ? Number(n.peso_tara) : null,
+            ticket_romana: n.ticket_romana,
+            flete: Number(n.flete) || 0,
+            descuento: Number(n.descuento) || 0,
+            observacion: nuevaObs,
+          })
+          cerradas += 1
+          notasActualizadas.push({ ...n, observacion: nuevaObs })
+        } catch (e) {
+          fallidas.push({ numero: n.numero, error: enCastellano(e) })
+          notasActualizadas.push(n)
+        } finally {
+          hechas += 1
+          setProgreso({ hecho: hechas, total: aCerrar.length })
+        }
+      }
+
+      if (cerradas > 0) {
+        await qc.invalidateQueries({ queryKey: ['ventas'] })
+      }
+
+      const pdf = await construirPdf(notasActualizadas)
+
+      if (omitidasSinCliente.length > 0 || fallidas.length > 0) {
+        setResultadoLote({
+          cerradas,
+          yaCerradas,
+          omitidasSinCliente,
+          fallidas,
+          pdf,
+        })
+      } else {
+        const aviso =
+          cerradas > 0
+            ? `Se cerraron por compensación ${cerradas} nota${cerradas === 1 ? '' : 's'}${yaCerradas > 0 ? ` (${yaCerradas} ya estaban cerradas)` : ''}.`
+            : `Las ${yaCerradas} notas ya estaban marcadas como cerradas por compensación.`
+        onListoPdf(pdf, aviso)
+      }
+    } catch (e) {
+      setFalla(enCastellano(e))
+    } finally {
+      setProcesando(false)
+      setProgreso(null)
+    }
+  }
+
+  const agregarPartida = () => {
+    setPartidas((prev) => [
+      ...prev,
+      { id: siguientePartidaId, descripcion: '', cantidad: '', unidad: '', precioUnitario: '' },
+    ])
+    setSiguientePartidaId((n) => n + 1)
+  }
+
+  const actualizarPartida = (id: number, campo: keyof Omit<FilaPartidaEditable, 'id'>, valor: string) => {
+    setPartidas((prev) => prev.map((p) => (p.id === id ? { ...p, [campo]: valor } : p)))
+  }
+
+  const quitarPartida = (id: number) => {
+    setPartidas((prev) => prev.filter((p) => p.id !== id))
+  }
+
+  return (
+    <Modal
+      abierto={abierto}
+      ancho="lg"
+      onCerrar={() => {
+        if (!procesando) onCerrar()
+      }}
+      titulo="Cierre contable por compensación"
+      descripcion="Genera el acta PDF de cierre y, si eres administrador, sella las notas como cerradas y compensadas sin inventar precios ni alterar inventario."
+      acciones={
+        resultadoLote ? (
+          <>
+            <Button variant="ghost" onClick={onCerrar}>
+              Cerrar ventana
+            </Button>
+            <Button
+              icon={<FileText />}
+              onClick={() => onListoPdf(resultadoLote.pdf, null)}
+            >
+              Ver PDF generado
+            </Button>
+          </>
+        ) : (
+          <>
+            <Button variant="ghost" disabled={procesando} onClick={onCerrar}>
+              Cancelar
+            </Button>
+            <Button
+              variant="outline"
+              icon={<FileText />}
+              disabled={procesando || notasElegidas.length === 0 || !fechaCierre}
+              onClick={() => void soloGenerarPdf()}
+            >
+              {procesando && !progreso ? 'Generando…' : 'Solo generar PDF'}
+            </Button>
+            {esAdmin && !confirmandoCierre ? (
+              <Button
+                icon={<CheckCircle2 />}
+                disabled={procesando || notasElegidas.length === 0 || notasAbiertas.length === 0 || !fechaCierre}
+                onClick={() => setConfirmandoCierre(true)}
+              >
+                {notasAbiertas.length === 0
+                  ? 'Ya están cerradas'
+                  : `Cerrar ${notasAbiertas.length} nota${notasAbiertas.length === 1 ? '' : 's'} y generar PDF`}
+              </Button>
+            ) : null}
+          </>
+        )
+      }
+    >
+      {resultadoLote ? (
+        <div className="space-y-4">
+          <div className="border-warning/40 bg-warning-soft rounded-[8px] border p-4 text-sm">
+            <p className="text-ink font-semibold">El cierre terminó con observaciones</p>
+            <ul className="text-ink/80 mt-2 list-disc space-y-1 pl-5">
+              <li>Cerradas ahora: {resultadoLote.cerradas}</li>
+              {resultadoLote.yaCerradas > 0 ? (
+                <li>Ya estaban cerradas previamente: {resultadoLote.yaCerradas}</li>
+              ) : null}
+              {resultadoLote.omitidasSinCliente.length > 0 ? (
+                <li>
+                  Omitidas por no tener cliente asignado ({resultadoLote.omitidasSinCliente.length}):{' '}
+                  {resultadoLote.omitidasSinCliente.slice(0, 10).join(', ')}
+                  {resultadoLote.omitidasSinCliente.length > 10 ? '…' : ''}
+                </li>
+              ) : null}
+              {resultadoLote.fallidas.length > 0 ? (
+                <li>
+                  No se pudieron cerrar ({resultadoLote.fallidas.length}):{' '}
+                  {resultadoLote.fallidas
+                    .slice(0, 5)
+                    .map((f) => `${f.numero} (${f.error})`)
+                    .join('; ')}
+                  {resultadoLote.fallidas.length > 5 ? '…' : ''}
+                </li>
+              ) : null}
+            </ul>
+            <p className="text-ink/70 mt-3 text-xs">
+              El acta PDF ya está lista para revisar; puedes reintentar luego las notas omitidas o con error.
+            </p>
+          </div>
+        </div>
+      ) : (
+        <div className="space-y-5">
+          {/* Resumen de notas filtradas */}
+          <div className="border-hairline bg-ink/2 rounded-[8px] border p-3.5 text-sm">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <p className="text-ink/85 font-medium">
+                {notasElegidas.length} nota{notasElegidas.length === 1 ? '' : 's'} vigente
+                {notasElegidas.length === 1 ? '' : 's'} en el alcance
+                {resumen.primeraNota && resumen.ultimaNota
+                  ? ` (${resumen.primeraNota} a ${resumen.ultimaNota})`
+                  : ''}
+              </p>
+              <p className="text-ink/60 text-xs">
+                {resumen.cerradas} cerrada{resumen.cerradas === 1 ? '' : 's'} · {notasAbiertas.length} por cerrar
+                {resumen.sinCliente > 0 ? ` · ${resumen.sinCliente} sin cliente` : ''}
+              </p>
+            </div>
+            {hayConvenio ? (
+              <div className="mt-3">
+                <Interruptor
+                  encendido={soloConvenio}
+                  onCambio={(v) => {
+                    setSoloConvenio(v)
+                    setConfirmandoCierre(false)
+                  }}
+                  etiqueta="Solo notas de convenio / respaldo (no facturables)"
+                  detalle="Deja fuera notas comerciales facturables para no mezclarlas con el cierre del convenio."
+                />
+              </div>
+            ) : null}
+            {!esAdmin ? (
+              <p className="text-warning mt-2.5 text-xs font-medium">
+                Tu usuario puede generar el acta PDF, pero solo un administrador (ADMIN) puede marcar las notas como cerradas en la base.
+              </p>
+            ) : null}
+          </div>
+
+          {/* Partes y datos del cierre */}
+          <div className="grid gap-3.5 sm:grid-cols-2">
+            <Input
+              label="Contratista / Destinatario"
+              value={destinatario}
+              onChange={(e) => setDestinatario(e.target.value)}
+              placeholder="Ej. Nombre de la empresa o destinatario"
+            />
+            <Input
+              label="RIF del destinatario"
+              value={destinatarioRif}
+              onChange={(e) => setDestinatarioRif(e.target.value)}
+              placeholder="Ej. J-00000000-0"
+            />
+            <Input
+              label="Empresa del grupo (mismo dueño)"
+              value={empresaGrupo}
+              onChange={(e) => setEmpresaGrupo(e.target.value)}
+              placeholder="Empresa que compensa la deuda"
+            />
+            <Input
+              label="RIF empresa del grupo"
+              value={empresaGrupoRif}
+              onChange={(e) => setEmpresaGrupoRif(e.target.value)}
+              placeholder="Ej. J-00000000-0"
+            />
+            <Input
+              label="Código presupuesto / referencia"
+              sinNormalizar
+              value={referencia}
+              onChange={(e) => setReferencia(e.target.value)}
+              placeholder="Ej. PPTO-2026-001"
+            />
+            <Input
+              label="Fecha de cierre"
+              type="date"
+              value={fechaCierre}
+              onChange={(e) => setFechaCierre(e.target.value)}
+            />
+            <Input
+              label="Fecha del presupuesto (opcional)"
+              type="date"
+              value={fechaPresupuesto}
+              onChange={(e) => setFechaPresupuesto(e.target.value)}
+            />
+            <Select
+              label="Moneda del soporte"
+              value={moneda}
+              onChange={(e) => setMoneda(e.target.value)}
+              opciones={opcionesMoneda}
+            />
+          </div>
+
+          <Textarea
+            label="Obra o servicio compensado"
+            sinNormalizar
+            rows={2}
+            value={obraServicio}
+            onChange={(e) => setObraServicio(e.target.value)}
+            placeholder="Describe brevemente el trabajo, servicio u obra que respalda la compensación."
+          />
+
+          {/* Montos */}
+          <div className="border-hairline rounded-[8px] border p-3.5">
+            <p className="text-ink/80 mb-3 text-sm font-medium">Referencia económica (opcional)</p>
+            <div className="grid gap-3 sm:grid-cols-2">
+              <Input
+                label="Sub-total base"
+                type="number"
+                value={subtotalTexto}
+                onChange={(e) => setSubtotalTexto(e.target.value)}
+                placeholder="0,00"
+                hint="Acepta punto o coma decimal."
+              />
+              <Input
+                label="IVA (%)"
+                type="number"
+                value={ivaPctTexto}
+                onChange={(e) => setIvaPctTexto(e.target.value)}
+                placeholder="16"
+              />
+            </div>
+            <div className="mt-3">
+              <Interruptor
+                encendido={incluirIva}
+                onCambio={setIncluirIva}
+                etiqueta="Incluir IVA en el monto total compensado"
+                detalle={
+                  resumenFin.subtotal > 0
+                    ? `Sub-total: ${dinero(moneda, resumenFin.subtotal)} · IVA: ${dinero(moneda, resumenFin.ivaMonto)} · Total: ${dinero(moneda, resumenFin.total)}`
+                    : 'Puedes dejar el monto vacío si el cierre es únicamente descriptivo.'
+                }
+              />
+            </div>
+
+            {/* Partidas opcionales */}
+            <div className="border-hairline mt-4 border-t pt-3">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <p className="text-ink/70 text-xs font-medium">
+                  Partidas detalladas del presupuesto (opcional)
+                </p>
+                <div className="flex flex-wrap gap-2">
+                  {totalPartidas > 0 ? (
+                    <Button
+                      variant="ghost"
+                      size="sm"
+                      onClick={() => setSubtotalTexto(String(totalPartidas).replace('.', ','))}
+                    >
+                      Usar suma ({dinero(moneda, totalPartidas)})
+                    </Button>
+                  ) : null}
+                  <Button variant="outline" size="sm" icon={<Plus />} onClick={agregarPartida}>
+                    Agregar partida
+                  </Button>
+                </div>
+              </div>
+
+              {partidas.length > 0 ? (
+                <div className="mt-3 space-y-2">
+                  {partidas.map((p, idx) => (
+                    <div
+                      key={p.id}
+                      className="border-hairline grid gap-2 rounded-[6px] border p-2.5 sm:grid-cols-12 sm:items-end"
+                    >
+                      <div className="sm:col-span-5">
+                        <Input
+                          label={`Partida ${idx + 1}`}
+                          sinNormalizar
+                          value={p.descripcion}
+                          onChange={(e) => actualizarPartida(p.id, 'descripcion', e.target.value)}
+                          placeholder="Descripción"
+                        />
+                      </div>
+                      <div className="sm:col-span-2">
+                        <Input
+                          label="Cant."
+                          type="number"
+                          value={p.cantidad}
+                          onChange={(e) => actualizarPartida(p.id, 'cantidad', e.target.value)}
+                          placeholder="0"
+                        />
+                      </div>
+                      <div className="sm:col-span-2">
+                        <Input
+                          label="Unidad"
+                          value={p.unidad}
+                          onChange={(e) => actualizarPartida(p.id, 'unidad', e.target.value)}
+                          placeholder="UND"
+                        />
+                      </div>
+                      <div className="sm:col-span-2">
+                        <Input
+                          label="P. unit."
+                          type="number"
+                          value={p.precioUnitario}
+                          onChange={(e) => actualizarPartida(p.id, 'precioUnitario', e.target.value)}
+                          placeholder="0,00"
+                        />
+                      </div>
+                      <div className="flex justify-end sm:col-span-1">
+                        <Button
+                          variant="ghost"
+                          size="sm"
+                          icon={<Trash2 />}
+                          aria-label="Quitar partida"
+                          onClick={() => quitarPartida(p.id)}
+                        />
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              ) : null}
+            </div>
+          </div>
+
+          {/* Declaración */}
+          <div className="space-y-1.5">
+            <Textarea
+              label="Declaración contable / observación"
+              sinNormalizar
+              rows={4}
+              value={concepto}
+              onChange={(e) => setConcepto(e.target.value)}
+            />
+            <div className="flex justify-end">
+              <Button
+                variant="ghost"
+                size="sm"
+                onClick={() =>
+                  setConcepto(
+                    textoConceptoSugerido({
+                      empresaNombre: empresa.razonSocial,
+                      empresaGrupo,
+                      destinatario,
+                      referencia,
+                      cantidadNotas: notasElegidas.length,
+                      obraServicio,
+                    }),
+                  )
+                }
+              >
+                Actualizar texto con los datos de arriba
+              </Button>
+            </div>
+          </div>
+
+          {/* Opciones de qué sale en el papel */}
+          <div className="border-hairline space-y-2.5 rounded-[8px] border p-3.5">
+            <p className="text-ink/80 text-sm font-medium">Qué mostrar en el acta PDF</p>
+            <Interruptor encendido={conLogo} onCambio={setConLogo} etiqueta="Mostrar logo de la empresa" />
+            <Interruptor
+              encendido={conMateriales}
+              onCambio={setConMateriales}
+              etiqueta="Incluir desglose de materiales despachados"
+              detalle="Muestra las cantidades consolidadas (sin inventar precios unitarios)."
+            />
+            <Interruptor
+              encendido={conPresupuesto}
+              onCambio={setConPresupuesto}
+              etiqueta="Incluir obra / presupuesto y partidas"
+              detalle="Si se apaga, el acta omite el bloque de presupuesto y montos."
+            />
+            <Interruptor
+              encendido={conFirmas}
+              onCambio={setConFirmas}
+              etiqueta="Incluir bloque de firmas (4 partes)"
+            />
+            <Interruptor
+              encendido={conAnexo}
+              onCambio={setConAnexo}
+              etiqueta="Incluir anexo detallado de notas"
+            />
+          </div>
+
+          {/* Confirmación explícita antes del cierre masivo */}
+          {confirmandoCierre && !procesando ? (
+            <div className="border-warning/45 bg-warning-soft rounded-[8px] border p-3.5 text-sm">
+              <p className="text-ink font-semibold">
+                ¿Confirmar el cierre de {notasAbiertas.length} nota{notasAbiertas.length === 1 ? '' : 's'}?
+              </p>
+              <p className="text-ink/75 mt-1 text-xs">
+                Se añadirá el sello de cierre por compensación en la observación de cada nota (sin borrar
+                texto previo, sin cambiar precios, renglones ni inventario). Queda registrado en bitácora.
+              </p>
+              <div className="mt-3 flex flex-wrap justify-end gap-2">
+                <Button variant="ghost" size="sm" onClick={() => setConfirmandoCierre(false)}>
+                  Volver
+                </Button>
+                <Button
+                  size="sm"
+                  icon={<CheckCircle2 />}
+                  onClick={() => void cerrarNotasYGenerarPdf()}
+                >
+                  Sí, cerrar {notasAbiertas.length} y generar PDF
+                </Button>
+              </div>
+            </div>
+          ) : null}
+
+          {progreso ? (
+            <p className="text-ink/80 text-sm font-medium">
+              Cerrando notas en la base… {progreso.hecho} / {progreso.total}
+            </p>
+          ) : null}
+
+          {falla ? <ErrorDeCarga error={new Error(falla)} /> : null}
+        </div>
+      )}
+    </Modal>
+  )
+}
