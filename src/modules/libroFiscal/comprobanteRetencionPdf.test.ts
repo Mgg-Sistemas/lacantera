@@ -23,7 +23,7 @@ import type { RetencionPracticada } from './retencionesFiscal.repository';
 import {
   cadenaCanonicoFiscal, calcularSha256Hex, generarQrVerificacion, lineaEquivalenteBs, partesComprobante,
   nombreArchivoComprobantePdf, nombreArchivoComprobantesFacturaPdf, normalizarNombreParaArchivo, normalizarNumeroFacturaParaArchivo,
-  conceptoFiscalPdf, valoresDeColumnas,
+  conceptoFiscalPdf, rotuloColumnaPdf, valoresDeColumnas,
 } from './comprobanteRetencionPdf';
 
 // Datos inventados: ninguna empresa, proveedor ni cliente real.
@@ -371,6 +371,17 @@ describe('conceptoFiscalPdf · concepto tributario legal en comprobante (Decreto
     const fila = valoresDeColumnas(r);
     expect(fila.exento).toBe('Bs 250,00');
     expect(fila.sin_derecho).toBe('Bs 250,00');
+  });
+
+  it('resuelve dinámicamente MONTO TOTAL FACTURA / NOTA DEBITO e IMPUESTO CAUSADO -> IMPUESTO IVA', () => {
+    expect(rotuloColumnaPdf({ campo: 'total_factura', rotulo: 'MONTO TOTAL FACTURA / NOTA DEBITO' }, { tipoDocumento: 'factura' }))
+      .toBe('MONTO TOTAL FACTURA');
+    expect(rotuloColumnaPdf({ campo: 'total_factura', rotulo: 'MONTO TOTAL FACTURA / NOTA DEBITO' }, { tipoDocumento: 'nota_debito' }))
+      .toBe('NOTA DEBITO');
+    expect(rotuloColumnaPdf({ campo: 'iva', rotulo: 'IMPUESTO CAUSADO' }, { tipoDocumento: 'factura' }))
+      .toBe('IMPUESTO IVA');
+    expect(rotuloColumnaPdf({ campo: 'causado', rotulo: 'IMPUESTO CAUSADO' }, { tipoDocumento: 'factura' }))
+      .toBe('IMPUESTO IVA');
   });
 });
 

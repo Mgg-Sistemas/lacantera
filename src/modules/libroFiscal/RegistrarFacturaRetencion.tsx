@@ -82,6 +82,12 @@ import {
 import { noAplicaPorOrden } from './noAplica.repository';
 import { listFacturasBuzon, actualizarEstatusFacturaBuzon, type FacturaExternaBuzon } from '@/modules/retenciones/facturasBuzon.repository';
 import { FacturaEnsambladaModal } from './FacturaEnsambladaModal';
+import { useQuien } from '@/shared/lib/directorioUsuarios';
+import { resolverAnalistaOrigen } from '@/modules/retenciones/analistaOrigen';
+import {
+  contrastarConTesoreria,
+  leerReferenciaOrden,
+} from '@/modules/retenciones/referenciaComprasRetencion';
 
 /** Para calcular mientras se escribe. Lo ilegible lo señala `ilegibles` antes de registrar. */
 const nDec = (v: string) => leerMonto(v) ?? 0;
@@ -232,6 +238,8 @@ export function RegistrarFacturaRetencion({ semilla: s = {}, actor, actorName, o
   // Al registrar con éxito: se queda el resultado para ofrecer «Compartir por WhatsApp».
   const [resultado, setResultado] = useState<Awaited<ReturnType<typeof registrarFactura>> | null>(null);
   const [pagoResultado, setPagoResultado] = useState<MontoPagado | null>(null);
+  const [pagoRealOrden, setPagoRealOrden] = useState<MontoPagado | null>(null);
+  const quien = useQuien();
   const { marcarSucio, pedirCierre, dialogo } = useDescartar(onClose, saving);
   // R7: el cálculo con la regla vigente de cada línea (por id de línea); sin entrada = el cálculo de hoy.
   const [conR7, setConR7] = useState(false);
@@ -247,6 +255,7 @@ export function RegistrarFacturaRetencion({ semilla: s = {}, actor, actorName, o
   const [direccion, setDireccion] = useState<DireccionRetencion>(s.direccion ?? 'practicada');
   const verProveedores = usePermissions().can('proveedores');
   const [proveedorId, setProveedorId] = useState(s.contraparteId ?? '');
+  const [proveedorElegidoManualmente, setProveedorElegidoManualmente] = useState(Boolean(s.contraparteId));
   const [contraparte, setContraparte] = useState(s.contraparteNombre ?? '');
   const [rif, setRif] = useState(s.contraparteRif ?? '');
   const [moneda, setMoneda] = useState(s.moneda ?? 'Bs');
@@ -589,7 +598,7 @@ export function RegistrarFacturaRetencion({ semilla: s = {}, actor, actorName, o
   }, [colaPendientes, comprasYServicios, s.docKind, s.docId]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const origenesFiltrados = useMemo(() => {
-    if (!proveedorId) return comprasYServicios;
+    if (!proveedorElegidoManualmente || !proveedorId) return comprasYServicios;
     const provSel = proveedores.find((p) => p.id === proveedorId);
     const nombreSel = (provSel?.razon_social ?? contraparte).trim().toLowerCase();
     return comprasYServicios.filter((it) => {
@@ -597,7 +606,7 @@ export function RegistrarFacturaRetencion({ semilla: s = {}, actor, actorName, o
       if (nombreSel && it.proveedorNombre) return it.proveedorNombre.trim().toLowerCase() === nombreSel;
       return true;
     });
-  }, [comprasYServicios, proveedorId, proveedores, contraparte]);
+  }, [comprasYServicios, proveedorElegidoManualmente, proveedorId, proveedores, contraparte]);
 
   function sugerirConceptoParaLinea(
     cs: ConceptoRetencion[],
@@ -643,6 +652,7 @@ export function RegistrarFacturaRetencion({ semilla: s = {}, actor, actorName, o
       overrideSemilla?.contraparteRif ?? item.proveedorRif,
     );
     if (provInfo.id) setProveedorId(provInfo.id);
+    setProveedorElegidoManualmente(false);
     setContraparte(provInfo.nombre);
     setRif(provInfo.rif);
 
@@ -660,15 +670,38 @@ export function RegistrarFacturaRetencion({ semilla: s = {}, actor, actorName, o
     const tipoSugerido: TipoImpuesto = prefPend
       ?? (puedePracticarEmpresa('islr', config) ? 'islr' : (puedePracticarEmpresa('municipal', config) ? 'municipal' : 'iva'));
     const sujetoSugerido = sujetoFiscalProveedor(provInfo.obj) ?? sugerirSujetoPorRif(provInfo.rif)?.sujeto ?? 'pj_domiciliada';
-    const conceptoSugerido = sugerirConceptoParaLinea(conceptos, tipoSugerido, sujetoSugerido);
+    const refOrd = direccion === 'practicada' ? leerReferenciaOrden(o, null) : null;
+    if (refOrd?.modalidadSugerida) {
+      setModalidadLiquidacion(refOrd.modalidadSugerida);
+    }
 
-    setLineas([nuevaLinea({
-      tipo: tipoSugerido,
-      sujeto: sujetoSugerido,
-      conceptoId: conceptoSugerido,
-      baseStr: numeroATexto(baseCalc),
-      ivaStr: numeroATexto(ivaItem),
-    })]);
+    const tiposCompras = refOrd
+      ? Array.from(new Set(
+        refOrd.impuestos
+          .map((imp) => imp.tipo)
+          .filter((t) => puedePracticarEmpresa(t, config) && tiposDeLinea(impuestosActivos, fichasImpuesto, direccion, t).some((x) => x.key === t)),
+      ))
+      : [];
+
+    if (tiposCompras.length > 0) {
+      setLineas(tiposCompras.map((t) => nuevaLinea({
+        tipo: t,
+        sujeto: sujetoSugerido,
+        conceptoId: sugerirConceptoParaLinea(conceptos, t, sujetoSugerido),
+        baseStr: numeroATexto(baseCalc),
+        ivaStr: numeroATexto(ivaItem),
+      })));
+    } else {
+      const conceptoSugerido = sugerirConceptoParaLinea(conceptos, tipoSugerido, sujetoSugerido);
+
+      setLineas([nuevaLinea({
+        tipo: tipoSugerido,
+        sujeto: sujetoSugerido,
+        conceptoId: conceptoSugerido,
+        baseStr: numeroATexto(baseCalc),
+        ivaStr: numeroATexto(ivaItem),
+      })]);
+    }
 
     if (item.archivoPath) {
       setAdjuntoExistente({
@@ -699,13 +732,32 @@ export function RegistrarFacturaRetencion({ semilla: s = {}, actor, actorName, o
     }
   }
 
-  function elegirOrigenCompras(id: string) {
+  function limpiarOrigenCompras() {
     marcarSucio();
-    setOrigenSeleccionadoId(id);
+    setOrigenSeleccionadoId('');
+    setAdjuntoExistente(null);
+    setProveedorElegidoManualmente(false);
+    setProveedorId('');
+    setContraparte('');
+    setRif('');
+    setFacturaTotal(numeroATexto(0));
+    setIvaFacturaStr('');
+    setRenglonesValery([]);
+    setPagoRealOrden(null);
+    setModalidadLiquidacion('deduccion_pago');
+    const tipoBase: TipoImpuesto = puedePracticarEmpresa('islr', config)
+      ? 'islr'
+      : (puedePracticarEmpresa('municipal', config) ? 'municipal' : 'iva');
+    setLineas([nuevaLinea({ tipo: tipoBase })]);
+  }
+
+  function elegirOrigenCompras(id: string) {
     if (!id) {
-      setAdjuntoExistente(null);
+      limpiarOrigenCompras();
       return;
     }
+    marcarSucio();
+    setOrigenSeleccionadoId(id);
     const item = comprasYServicios.find((x) => x.id === id || (x.docKind === 'oc' && x.docId === id));
     if (!item) return;
     aplicarSeleccionOrigen(item);
@@ -724,6 +776,27 @@ export function RegistrarFacturaRetencion({ semilla: s = {}, actor, actorName, o
   }, [comprasYServicios, origenSeleccionadoId]);
 
   const ordenSeleccionadaObj = useMemo(() => origenSeleccionado?.ordenItem?.orden ?? null, [origenSeleccionado]);
+  const analistaOrigenSeleccionado = useMemo(
+    () => (origenSeleccionado ? resolverAnalistaOrigen(origenSeleccionado, quien) : ''),
+    [origenSeleccionado, quien],
+  );
+  useEffect(() => {
+    const ocId = ordenSeleccionadaObj?.id;
+    if (!ocId) {
+      setPagoRealOrden(null);
+      return;
+    }
+    let activo = true;
+    setPagoRealOrden(null);
+    montoPagadoDeOrden(ocId)
+      .then((p) => { if (activo) setPagoRealOrden(p); })
+      .catch(() => { if (activo) setPagoRealOrden(null); });
+    return () => { activo = false; };
+  }, [ordenSeleccionadaObj?.id]);
+  const referenciaOrden = useMemo(
+    () => (direccion === 'practicada' ? leerReferenciaOrden(ordenSeleccionadaObj, pagoRealOrden) : null),
+    [direccion, ordenSeleccionadaObj, pagoRealOrden],
+  );
 
   function cargarRenglonesDesdeOc() {
     if (!ordenSeleccionadaObj || !ordenSeleccionadaObj.items || !ordenSeleccionadaObj.items.length) {
@@ -1014,17 +1087,19 @@ export function RegistrarFacturaRetencion({ semilla: s = {}, actor, actorName, o
       const prov = it.proveedorNombre || 'Proveedor por definir';
       const totalTxt = money(it.total, it.moneda);
       const fechaTxt = it.fecha ? fechaCorta(it.fecha) : '';
+      const analista = resolverAnalistaOrigen(it, quien);
       const pendsTxt = it.impuestosPendientes.length > 0
         ? ` · Pend.: ${it.impuestosPendientes.map((k) => rotuloImpuesto(k)).join(', ')}`
         : '';
       const label = `${prefijo} · ${prov} · ${totalTxt}`;
-      const hint = `${fechaTxt}${fechaTxt ? ' · ' : ''}📎 ${it.archivoNombre}${pendsTxt}`;
+      const hint = `${analista ? `👤 ${analista} · ` : ''}${fechaTxt}${fechaTxt ? ' · ' : ''}📎 ${it.archivoNombre}${pendsTxt}`;
       const keywords = [
         it.codigo,
         it.etiquetaTipo,
         it.docKind === 'servicio_directo' ? 'servicio' : it.docKind === 'compra_directa' ? 'compra directa' : 'oc orden',
         prov,
         it.proveedorRif || '',
+        analista,
         totalTxt,
         String(it.total ?? ''),
         fechaTxt,
@@ -1038,7 +1113,7 @@ export function RegistrarFacturaRetencion({ semilla: s = {}, actor, actorName, o
         keywords,
       };
     });
-  }, [origenesFiltrados]);
+  }, [origenesFiltrados, quien]);
 
   const opcionesBuzon = useMemo(() => {
     const candidatas = empresaId
@@ -1077,6 +1152,7 @@ export function RegistrarFacturaRetencion({ semilla: s = {}, actor, actorName, o
 
   function elegirProveedor(id: string) {
     marcarSucio();
+    setProveedorElegidoManualmente(Boolean(id));
     setProveedorId(id);
     const p = proveedores.find((x) => x.id === id);
     setContraparte(p?.razon_social ?? '');
@@ -1348,6 +1424,10 @@ export function RegistrarFacturaRetencion({ semilla: s = {}, actor, actorName, o
   }, [esManual, lineas, montoDe]);
 
   const totalRetenidoBs = enBolivares(totalRetenido, moneda, tasa);
+  const contrasteTesoreria = useMemo(
+    () => contrastarConTesoreria(referenciaOrden, totalRetenido, moneda === 'Bs' ? 'Bs' : 'USD', totalRetenidoBs),
+    [referenciaOrden, totalRetenido, moneda, totalRetenidoBs],
+  );
 
   const conceptosDeLinea = (l: LineaUI) => conceptos
     .filter((c) => c.tipo === l.tipo && (c.sujeto === l.sujeto || c.sujeto === 'todos'))
@@ -1948,7 +2028,7 @@ export function RegistrarFacturaRetencion({ semilla: s = {}, actor, actorName, o
                   className={`btn btn-sm ${modoOrigen === 'oc' ? 'btn-primary' : 'btn-ghost'}`}
                   onClick={() => { marcarSucio(); setModoOrigen('oc'); }}
                 >
-                  📄 Compras, Servicios y OC {comprasYServicios.length > 0 && `(${comprasYServicios.length})`}
+                  📄 Órdenes de Compra (OC) {comprasYServicios.length > 0 && `(${comprasYServicios.length})`}
                 </button>
               )}
               {buzonHabilitado && (
@@ -1974,14 +2054,14 @@ export function RegistrarFacturaRetencion({ semilla: s = {}, actor, actorName, o
             <div style={{ marginTop: '.35rem' }}>
               <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '.25rem' }}>
                 <label style={{ fontSize: '.82rem', fontWeight: 600, margin: 0 }}>
-                  🔍 Buscar y seleccionar OC, Compra o Servicio pendiente ({origenesFiltrados.length}):
+                  🔍 Buscar y seleccionar OC pendiente ({origenesFiltrados.length}):
                 </label>
                 {origenSeleccionadoId && (
                   <button
                     type="button"
                     className="btn btn-sm btn-ghost"
                     style={{ fontSize: '.72rem', padding: '1px 6px', color: 'var(--text-muted)' }}
-                    onClick={() => { marcarSucio(); setOrigenSeleccionadoId(''); setAdjuntoExistente(null); }}
+                    onClick={limpiarOrigenCompras}
                   >
                     ✕ Limpiar selección
                   </button>
@@ -1991,9 +2071,10 @@ export function RegistrarFacturaRetencion({ semilla: s = {}, actor, actorName, o
                 value={origenSeleccionado?.id ?? ''}
                 onChange={elegirOrigenCompras}
                 options={opcionesOrdenes}
-                placeholder="Escribe código (OC, CD, SD), servicio, proveedor o monto para buscar…"
+                placeholder="Escribe código (OC), proveedor, analista o monto para buscar…"
               />
               {origenSeleccionado ? (
+                <>
                 <div style={{
                   display: 'flex',
                   justifyContent: 'space-between',
@@ -2008,6 +2089,7 @@ export function RegistrarFacturaRetencion({ semilla: s = {}, actor, actorName, o
                 }}>
                   <small style={{ color: 'var(--success, #22c55e)', fontWeight: 600, fontSize: '.82rem' }}>
                     ✓ Vinculada a {origenSeleccionado.etiquetaTipo} · {origenSeleccionado.codigo} · {contraparte} · {money(totalFacturaNum, moneda)}
+                    {analistaOrigenSeleccionado ? ` · 👤 Analista: ${analistaOrigenSeleccionado}` : ''}
                   </small>
                   <small className="muted" style={{ fontSize: '.75rem' }}>
                     {origenSeleccionado.docKind === 'oc'
@@ -2015,9 +2097,83 @@ export function RegistrarFacturaRetencion({ semilla: s = {}, actor, actorName, o
                       : 'Al registrar, la factura quedará enlazada al documento de Compras.'}
                   </small>
                 </div>
+                {origenSeleccionado.docKind === 'oc' && referenciaOrden && (
+                  <div style={{
+                    marginTop: '.4rem',
+                    padding: '.45rem .65rem',
+                    borderRadius: '6px',
+                    background: 'rgba(148, 163, 184, 0.08)',
+                    border: '1px solid rgba(148, 163, 184, 0.25)',
+                    display: 'grid',
+                    gap: '.28rem',
+                    fontSize: '.77rem',
+                  }}>
+                    <div style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: '.4rem' }}>
+                      <strong style={{ color: 'var(--text-normal)' }}>
+                        📋 Referencia de Compras (borrador editable):
+                      </strong>
+                      {referenciaOrden.momento && (
+                        <span className="muted">
+                          {referenciaOrden.momento === 'antes' ? 'Antes de pagar' : 'Después de pagar'} ·
+                        </span>
+                      )}
+                      {referenciaOrden.impuestos.length > 0 ? (
+                        referenciaOrden.impuestos.map((imp) => (
+                          <span
+                            key={imp.tipo}
+                            className="mono"
+                            style={{
+                              padding: '1px 6px',
+                              borderRadius: '4px',
+                              background: 'rgba(255, 255, 255, 0.06)',
+                              border: '1px solid rgba(255, 255, 255, 0.12)',
+                            }}
+                          >
+                            {imp.etiqueta}{imp.pct != null ? ` ${imp.pct}%` : ''} · {money(imp.monto, imp.moneda)}
+                          </span>
+                        ))
+                      ) : (
+                        <span className="muted">Compras no indicó retenciones estimadas.</span>
+                      )}
+                    </div>
+                    {contrasteTesoreria?.estado === 'sin_pago' && (
+                      <div className="muted">
+                        💳 Tesorería: pago aún sin registrar (puedes emitir normalmente).
+                      </div>
+                    )}
+                    {contrasteTesoreria?.estado === 'pago_completo' && (
+                      <div style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: '.45rem', color: '#38bdf8' }}>
+                        <span>
+                          💳 Tesorería: pago registrado al 100% sin descuento de retención.
+                        </span>
+                        {modalidadLiquidacion !== 'espera_reintegro' && (
+                          <button
+                            type="button"
+                            className="btn btn-sm btn-ghost"
+                            style={{ fontSize: '.73rem', padding: '1px 8px', borderColor: 'rgba(56, 189, 248, 0.45)', color: '#38bdf8' }}
+                            onClick={() => { marcarSucio(); setModalidadLiquidacion('espera_reintegro'); }}
+                          >
+                            Usar «Espera reintegro»
+                          </button>
+                        )}
+                      </div>
+                    )}
+                    {contrasteTesoreria?.estado === 'coincide' && (
+                      <div style={{ color: 'var(--success, #22c55e)' }}>
+                        💳 Tesorería: descontó {money(contrasteTesoreria.descontado, contrasteTesoreria.moneda)} (coincide con el cálculo).
+                      </div>
+                    )}
+                    {contrasteTesoreria?.estado === 'difiere' && (
+                      <div style={{ color: 'var(--warning, #f59e0b)' }}>
+                        ⚠ Tesorería descontó {money(contrasteTesoreria.descontado, contrasteTesoreria.moneda)} y Retenciones calcula {money(contrasteTesoreria.calculado, contrasteTesoreria.moneda)} (dif. {contrasteTesoreria.diferencia > 0 ? '+' : ''}{money(contrasteTesoreria.diferencia, contrasteTesoreria.moneda)}). Puedes emitir igual y conciliar el ajuste.
+                      </div>
+                    )}
+                  </div>
+                )}
+                </>
               ) : (
                 <small className="hint muted" style={{ display: 'block', marginTop: '.25rem' }}>
-                  💡 Incluye Órdenes de Compra, Compras directas y Servicios directos con factura pendiente (sincronizado con «Por hacer»).
+                  💡 Incluye Órdenes de Compra (OC) con factura pendiente (sincronizado con «Por hacer»).
                 </small>
               )}
             </div>
@@ -2327,7 +2483,7 @@ export function RegistrarFacturaRetencion({ semilla: s = {}, actor, actorName, o
                       type="button"
                       className="btn btn-sm btn-ghost"
                       style={{ fontSize: '.72rem', padding: '1px 7px', color: 'var(--text-muted)' }}
-                      onClick={() => { setProveedorId(''); setContraparte(''); setRif(''); setEditandoProveedor(false); }}
+                      onClick={() => { setProveedorElegidoManualmente(false); setProveedorId(''); setContraparte(''); setRif(''); setEditandoProveedor(false); }}
                       title="Cambiar a otro proveedor"
                     >
                       🔄 Cambiar

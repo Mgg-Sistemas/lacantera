@@ -549,7 +549,9 @@ export interface RetencionPracticada {
   /** N° de licencia municipal o RIM del sujeto retenido (ISAE). */
   licenciaSujeto?: string | null;
   conceptoId: string | null;
+  conceptoCodigo?: string | null;
   conceptoNombre: string | null;
+  contraparteActividadCodigo?: string | null;
   moneda: string;
   tasa: number | null;
   baseImponible: number;
@@ -630,7 +632,9 @@ export function aRetencion(r: Record<string, unknown>): RetencionPracticada {
     numeroOrigen: r.numero_origen === 'sistema' || r.numero_origen === 'dado' ? r.numero_origen : null,
     operacionNumero: r.operacion_numero == null ? null : n(r.operacion_numero),
     conceptoId: r.concepto_codigo ? `${r.concepto_codigo}${(r.sujeto ?? doc?.sujeto) ? `:${r.sujeto ?? doc?.sujeto}` : ''}` : null,
+    conceptoCodigo: texto(r.concepto_codigo),
     conceptoNombre: texto(r.concepto),
+    contraparteActividadCodigo: texto(r.contraparte_actividad_codigo ?? doc?.contraparte_actividad_codigo),
     moneda: String(r.moneda ?? doc?.moneda ?? 'Bs'), tasa: (r.tasa ?? doc?.tasa) == null ? null : n(r.tasa ?? doc?.tasa),
     baseImponible: n(r.base),
     baseBs: r.base_bs == null ? null : n(r.base_bs),
