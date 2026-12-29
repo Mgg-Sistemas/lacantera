@@ -16,6 +16,7 @@ import { dinero, documento } from '@/lib/formato'
 import type { NotaEntrega } from '@/lib/api/ventas'
 import type { MaterialDespachado } from '@/lib/ficha/notasDeEntregaReportePdf'
 import {
+  calcularEquivalenciaPorUnidad,
   calcularResumenFinancieroCierre,
   estaCerradaPorCompensacion,
   nombreArchivoCierre,
@@ -67,6 +68,7 @@ export interface DatosActaCierreCompensacion {
   destinatarioRif?: string
   empresaGrupo: string
   empresaGrupoRif?: string
+  empresaGrupoDomicilio?: string
   referencia: string
   fechaPresupuesto?: string
   obraServicio?: string
@@ -74,6 +76,8 @@ export interface DatosActaCierreCompensacion {
   subtotal: number
   ivaPct: number
   incluirIva: boolean
+  precioReferenciaUnidad?: number
+  unidadReferencia?: string
   partidas?: PartidaPresupuestoCierre[]
   fechaCierre: string
   concepto: string
@@ -187,6 +191,7 @@ function pintarCajaParte(
   rif: string,
   notaPie: string,
   acento: string,
+  domicilio = '',
 ): void {
   doc.setFillColor('#faf8f6').setDrawColor('#d6d3d1').setLineWidth(0.28)
   doc.roundedRect(x, y, w, h, 1.3, 1.3, 'FD')
@@ -200,10 +205,16 @@ function pintarCajaParte(
   const lineasNombre = (doc.splitTextToSize(nombre || 'Por indicar', w - 6) as string[]).slice(0, 2)
   doc.text(lineasNombre, x + 3, y + 9.4, { lineHeightFactor: 1.25 })
 
-  const yRif = y + 9.4 + lineasNombre.length * 3.3
+  let yCursor = y + 9.4 + lineasNombre.length * 3.3
   if (rif) {
     doc.setFont('helvetica', 'normal').setFontSize(6.9).setTextColor(TINTA)
-    doc.text(ajustar(doc, `RIF: ${documento(rif)}`, w - 6), x + 3, Math.min(yRif, y + h - 5.2))
+    doc.text(ajustar(doc, `RIF: ${documento(rif)}`, w - 6), x + 3, Math.min(yCursor, y + h - 5.2))
+    yCursor += 3.1
+  }
+  if (domicilio.trim()) {
+    doc.setFont('helvetica', 'normal').setFontSize(5.5).setTextColor(GRIS)
+    const lineasDom = (doc.splitTextToSize(domicilio.trim().toUpperCase(), w - 6) as string[]).slice(0, 2)
+    doc.text(lineasDom, x + 3, Math.min(yCursor, y + h - 6.8), { lineHeightFactor: 1.2 })
   }
 
   doc.setFont('helvetica', 'italic').setFontSize(6.3).setTextColor(GRIS)
@@ -415,7 +426,8 @@ export async function armarActaCierreCompensacion(
   )
 
   const anchoParte = (ANCHO_UTIL - GAP * 2) / 3
-  const altoParte = 22
+  const hayDomicilioGrupo = Boolean(d.empresaGrupoDomicilio?.trim())
+  const altoParte = hayDomicilioGrupo ? 27 : 22
   pintarCajaParte(
     doc,
     IZQ,
@@ -439,6 +451,7 @@ export async function armarActaCierreCompensacion(
     d.empresaGrupoRif ?? '',
     'Mismo grupo / obligación compensada',
     ROTULO,
+    d.empresaGrupoDomicilio ?? '',
   )
   pintarCajaParte(
     doc,
@@ -605,6 +618,18 @@ export async function armarActaCierreCompensacion(
     }
 
     if (fin.subtotal > 0) {
+      const unidadRef = (d.unidadReferencia || 'M3').trim().toUpperCase()
+      const volDespachado =
+        resumen.volumenes.find((v) => v.unidad === unidadRef)?.cantidad ?? 0
+      const equiv =
+        d.precioReferenciaUnidad && d.precioReferenciaUnidad > 0
+          ? calcularEquivalenciaPorUnidad({
+              montoReferencia: fin.subtotal,
+              precioUnitario: d.precioReferenciaUnidad,
+              volumenDespachado: d.conMateriales ? volDespachado : 0,
+            })
+          : null
+
       const anchoTot = 88
       const xTot = DER - anchoTot
       const filasTot = [
@@ -621,6 +646,34 @@ export async function armarActaCierreCompensacion(
         },
       ]
       const altoTot = filasTot.length * 5.6 + 3
+
+      if (equiv) {
+        const anchoEq = ANCHO_UTIL - anchoTot - 4
+        doc.setFillColor('#fff7ed').setDrawColor('#fdba74').setLineWidth(0.28)
+        doc.roundedRect(IZQ, y, anchoEq, Math.max(altoTot, 19.8), 1.2, 1.2, 'FD')
+        doc.setFont('helvetica', 'bold').setFontSize(6.5).setTextColor('#9a3412')
+        doc.text(`EQUIVALENCIA REFERENCIAL (${unidadRef})`, IZQ + 3, y + 4.5)
+        doc.setFont('helvetica', 'bold').setFontSize(7.6).setTextColor('#1c1917')
+        doc.text(
+          `${dinero(d.moneda, equiv.montoReferencia)} ÷ ${dinero(d.moneda, equiv.precioUnitario)}/${unidadRef} = ${decimal2.format(equiv.volumenEquivalente)} ${unidadRef}`,
+          IZQ + 3,
+          y + 9.4,
+        )
+        doc.setFont('helvetica', 'normal').setFontSize(6.7).setTextColor(TINTA)
+        if (d.conMateriales && equiv.volumenDespachado > 0) {
+          const signo = equiv.diferenciaVolumen >= 0 ? '+' : '−'
+          doc.text(
+            `Despachado: ${cantidadLegible(equiv.volumenDespachado)} ${unidadRef} · Dif.: ${signo}${decimal2.format(Math.abs(equiv.diferenciaVolumen))} ${unidadRef} (${signo}${dinero(d.moneda, Math.abs(equiv.diferenciaMonto))})`,
+            IZQ + 3,
+            y + 13.7,
+          )
+        } else {
+          doc.text('Cálculo referencial sobre sub-total base (sin IVA).', IZQ + 3, y + 13.7)
+        }
+        doc.setFont('helvetica', 'italic').setFontSize(6).setTextColor(GRIS)
+        doc.text('Referencia informativa global; no asigna precios por nota.', IZQ + 3, y + 17.6)
+      }
+
       doc.setFillColor('#faf8f6').setDrawColor('#d6d3d1').setLineWidth(0.28)
       doc.roundedRect(xTot, y, anchoTot, altoTot, 1.2, 1.2, 'FD')
       let yT = y + 5

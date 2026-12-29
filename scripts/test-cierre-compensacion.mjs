@@ -7,6 +7,7 @@
 import assert from 'node:assert/strict'
 import {
   agregarMarcaCierre,
+  calcularEquivalenciaPorUnidad,
   calcularResumenFinancieroCierre,
   calcularTotalPartidas,
   construirMarcaCierre,
@@ -131,7 +132,22 @@ const totalPartidas = calcularTotalPartidas([
 ])
 assert.equal(totalPartidas, 4950)
 
-// 5. Nombre dinámico del PDF reflejando opciones apagadas
+// 5. Equivalencia referencial en volumen por precio unitario global
+const eq = calcularEquivalenciaPorUnidad({
+  montoReferencia: 10000,
+  precioUnitario: 20,
+  volumenDespachado: 515.5,
+})
+assert.ok(eq)
+assert.equal(eq.volumenEquivalente, 500)
+assert.equal(eq.diferenciaVolumen, 15.5)
+assert.equal(eq.diferenciaMonto, 310)
+assert.equal(
+  calcularEquivalenciaPorUnidad({ montoReferencia: 10000, precioUnitario: 0, volumenDespachado: 100 }),
+  null,
+)
+
+// 6. Nombre dinámico del PDF reflejando opciones apagadas
 assert.equal(
   nombreArchivoCierre({
     destinatario: 'Contratista Demo, C.A.',

@@ -308,6 +308,44 @@ export function calcularResumenFinancieroCierre(entrada: {
   }
 }
 
+export interface EquivalenciaVolumenCierre {
+  montoReferencia: number
+  precioUnitario: number
+  volumenEquivalente: number
+  volumenDespachado: number
+  diferenciaVolumen: number
+  diferenciaMonto: number
+}
+
+/**
+ * Calcula cuántos m³ (u otra unidad) equivalen a un monto de referencia dado
+ * un precio referencial global por unidad, y lo compara contra el volumen real
+ * despachado. No asigna precios a las notas ni modifica sus renglones.
+ */
+export function calcularEquivalenciaPorUnidad(entrada: {
+  montoReferencia: number
+  precioUnitario: number
+  volumenDespachado: number
+}): EquivalenciaVolumenCierre | null {
+  const montoReferencia = Math.max(0, redondear2(Number(entrada.montoReferencia) || 0))
+  const precioUnitario = Math.max(0, redondear2(Number(entrada.precioUnitario) || 0))
+  if (montoReferencia <= 0 || precioUnitario <= 0) return null
+
+  const volumenDespachado = Math.max(0, redondear2(Number(entrada.volumenDespachado) || 0))
+  const volumenEquivalente = redondear2(montoReferencia / precioUnitario)
+  const diferenciaVolumen = redondear2(volumenDespachado - volumenEquivalente)
+  const diferenciaMonto = redondear2(diferenciaVolumen * precioUnitario)
+
+  return {
+    montoReferencia,
+    precioUnitario,
+    volumenEquivalente,
+    volumenDespachado,
+    diferenciaVolumen,
+    diferenciaMonto,
+  }
+}
+
 /** Suma el importe de las partidas detalladas de un presupuesto u obra. */
 export function calcularTotalPartidas(
   partidas: ReadonlyArray<PartidaPresupuestoCierre>,

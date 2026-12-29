@@ -18,6 +18,7 @@ import type { MaterialDespachado } from '@/lib/ficha/notasDeEntregaReportePdf'
 import { armarActaCierreCompensacion } from '@/lib/ficha/cierreCompensacionPdf'
 import {
   agregarMarcaCierre,
+  calcularEquivalenciaPorUnidad,
   calcularResumenFinancieroCierre,
   calcularTotalPartidas,
   construirMarcaCierre,
@@ -111,6 +112,7 @@ export function ModalCierreCompensacion({
   const [destinatarioRif, setDestinatarioRif] = useState(primeraNota?.cliente_rif ?? '')
   const [empresaGrupo, setEmpresaGrupo] = useState('')
   const [empresaGrupoRif, setEmpresaGrupoRif] = useState('')
+  const [empresaGrupoDomicilio, setEmpresaGrupoDomicilio] = useState('')
   const [referencia, setReferencia] = useState('')
   const [fechaPresupuesto, setFechaPresupuesto] = useState('')
   const [obraServicio, setObraServicio] = useState('')
@@ -118,6 +120,8 @@ export function ModalCierreCompensacion({
   const [subtotalTexto, setSubtotalTexto] = useState('')
   const [ivaPctTexto, setIvaPctTexto] = useState('16')
   const [incluirIva, setIncluirIva] = useState(true)
+  const [precioRefTexto, setPrecioRefTexto] = useState('')
+  const [unidadRef, setUnidadRef] = useState('M3')
   const [fechaCierre, setFechaCierre] = useState(hoyCaracas)
   const [concepto, setConcepto] = useState(() =>
     textoConceptoSugerido({
@@ -169,6 +173,17 @@ export function ModalCierreCompensacion({
     [subtotalTexto, ivaPctTexto, incluirIva],
   )
 
+  const precioRefNumerico = numeroDeTexto(precioRefTexto)
+  const equivalencia = useMemo(
+    () =>
+      calcularEquivalenciaPorUnidad({
+        montoReferencia: resumenFin.subtotal,
+        precioUnitario: precioRefNumerico,
+        volumenDespachado: 0,
+      }),
+    [resumenFin.subtotal, precioRefNumerico],
+  )
+
   const notasAbiertas = useMemo(
     () => notasElegidas.filter((n) => !estaCerradaPorCompensacion(n) && n.cliente_id != null),
     [notasElegidas],
@@ -194,6 +209,7 @@ export function ModalCierreCompensacion({
       destinatarioRif: destinatarioRif.trim(),
       empresaGrupo: empresaGrupo.trim() || 'Por indicar',
       empresaGrupoRif: empresaGrupoRif.trim(),
+      empresaGrupoDomicilio: empresaGrupoDomicilio.trim(),
       referencia: referencia.trim(),
       fechaPresupuesto: fechaPresupuesto || undefined,
       obraServicio: obraServicio.trim(),
@@ -201,6 +217,8 @@ export function ModalCierreCompensacion({
       subtotal: resumenFin.subtotal,
       ivaPct: resumenFin.ivaPct,
       incluirIva,
+      precioReferenciaUnidad: precioRefNumerico > 0 ? precioRefNumerico : undefined,
+      unidadReferencia: unidadRef.trim() || 'M3',
       partidas: partidasNumericas,
       fechaCierre,
       concepto: concepto.trim(),
@@ -482,6 +500,16 @@ export function ModalCierreCompensacion({
               onChange={(e) => setEmpresaGrupoRif(e.target.value)}
               placeholder="Ej. J-00000000-0"
             />
+            <div className="sm:col-span-2">
+              <Textarea
+                label="Domicilio fiscal empresa del grupo (opcional)"
+                sinNormalizar
+                rows={2}
+                value={empresaGrupoDomicilio}
+                onChange={(e) => setEmpresaGrupoDomicilio(e.target.value)}
+                placeholder="Dirección fiscal según el comprobante RIF."
+              />
+            </div>
             <Input
               label="Código presupuesto / referencia"
               sinNormalizar
@@ -549,6 +577,36 @@ export function ModalCierreCompensacion({
                     : 'Puedes dejar el monto vacío si el cierre es únicamente descriptivo.'
                 }
               />
+            </div>
+
+            <div className="border-hairline mt-4 grid gap-3 border-t pt-3 sm:grid-cols-3">
+              <div className="sm:col-span-2">
+                <Input
+                  label="Precio referencial por unidad (opcional)"
+                  type="number"
+                  value={precioRefTexto}
+                  onChange={(e) => setPrecioRefTexto(e.target.value)}
+                  placeholder="Ej. 25,00"
+                  hint="Divide el sub-total base (sin IVA) para mostrar el volumen equivalente en el acta."
+                />
+              </div>
+              <Input
+                label="Unidad"
+                value={unidadRef}
+                onChange={(e) => setUnidadRef(e.target.value)}
+                placeholder="M3"
+              />
+              {equivalencia ? (
+                <p className="text-ink/80 sm:col-span-3 text-xs font-medium">
+                  Equivalencia: {dinero(moneda, equivalencia.montoReferencia)} ÷{' '}
+                  {dinero(moneda, equivalencia.precioUnitario)}/{(unidadRef || 'M3').toUpperCase()} ={' '}
+                  {equivalencia.volumenEquivalente.toLocaleString('es-VE', {
+                    minimumFractionDigits: 2,
+                    maximumFractionDigits: 2,
+                  })}{' '}
+                  {(unidadRef || 'M3').toUpperCase()}
+                </p>
+              ) : null}
             </div>
 
             {/* Partidas opcionales */}
