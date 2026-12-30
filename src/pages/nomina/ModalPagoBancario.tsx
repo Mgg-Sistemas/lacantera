@@ -82,8 +82,8 @@ export function ModalPagoBancario({
   const [pestana, setPestana] = useState<'emitir' | 'conciliar'>('emitir')
 
   const periodosConRecibos = useMemo(
-    () => (periodos ?? []).filter((p) => Number(p.recibos ?? 0) > 0),
-    [periodos],
+    () => (periodos ?? []).filter((p) => Number(p.recibos ?? 0) > 0 && (!soloFormatoAbonos || p.tipo === 'QUINCENAL')),
+    [periodos, soloFormatoAbonos],
   )
 
   const [periodoId, setPeriodoId] = useState<number | undefined>(undefined)
@@ -490,7 +490,7 @@ export function ModalPagoBancario({
         <div className="space-y-4">
           <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
             <Select
-              label="Período de nómina"
+              label={soloFormatoAbonos ? 'Quincena de nómina' : 'Período de nómina'}
               vacio="Seleccione período"
               value={periodoId ? String(periodoId) : ''}
               onChange={(e) => {
