@@ -28,3 +28,9 @@ it('deja el pago con observación si falta la cédula del titular', () => {
   expect(fila.abono).toBeNull()
   expect(fila.errores.join(' ')).toContain('titular')
 })
+
+it('prioriza Transferencia en Bs sobre el número anterior del empleado y conserva el neto', () => {
+  const tarjeta = { ...transferencia, cuenta: '01020000000000000002' }
+  const [fila] = construirFilasPagoMasivo([recibo], 1, false, new Map([[10, [tarjeta]]]), true)
+  expect(fila.abono).toEqual({ cuenta: tarjeta.cuenta, beneficiario: tarjeta.titular, tipoDocumento: 'V', numeroDocumento: '01234567', montoBs: recibo.neto })
+})
