@@ -703,11 +703,11 @@ export function ModalPagoBancario({
                               <Chip tone="danger">{f.errores[0]}</Chip>
                               <div>
                                 <Link
-                                  to={`/app/nomina/personal/${f.empleadoId}/editar`}
+                                  to={`/app/nomina/personal/${f.empleadoId}#datos-bancarios`}
                                   onClick={onCerrar}
                                   className="text-brand text-[11px] underline"
                                 >
-                                  Completar en ficha
+                                  Completar datos bancarios
                                 </Link>
                               </div>
                             </div>
