@@ -795,7 +795,7 @@ export default function App() {
       <AvisoVersion />
       <ToastHost />
 
-      <BrowserRouter>
+      <BrowserRouter useTransitions={false}>
         <Routes>
           {/* La portada es la única pantalla sin guardián: se ve con sesión y
               sin ella. Es la puerta de la calle, no una pantalla del sistema. */}
