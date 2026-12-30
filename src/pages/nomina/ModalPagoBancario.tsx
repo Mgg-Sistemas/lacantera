@@ -1,3 +1,6 @@
+import { SelectorTasaCsv, importeCsv, useTasaCsv } from './SelectorTasaCsv'
+import { useTasasCotizacion } from '@/lib/tasasCotizacion'
+
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { Link } from 'react-router'
 import { useQuery } from '@tanstack/react-query'
@@ -42,6 +45,11 @@ import { armarConciliacionBancoPdf } from '@/lib/ficha/cargaMasivaBancoPdf'
 import type { PdfArmado } from '@/lib/ficha/reciboPdf'
 import { generarArchivoAbonosNomina, generarExcelAbonosNomina } from './archivoAbonosNomina'
 import { listarCuentasPagoEmpleados } from './cuentasPagoEmpleado'
+
+function TasasArchivo({ estado }: { estado: ReturnType<typeof useTasaCsv> }) {
+  const { tasas } = useTasasCotizacion(true)
+  return <SelectorTasaCsv estado={estado} referencias={{ bcv: tasas.USD_BCV, euro: tasas.EUR_BCV, usdt: tasas.USDT }} />
+}
 
 interface Props {
   abierto: boolean
@@ -159,6 +167,12 @@ export function ModalPagoBancario({
   )
 
   const conErroresEnSeleccion = seleccionadas.filter((f) => f.errores.length > 0)
+  const cambio = useTasaCsv()
+  const { elegir, escribir } = cambio
+  useEffect(() => { elegir('original'); escribir('') }, [periodoId, abierto, modoCsv, elegir, escribir])
+  const csv = seleccionadas.flatMap(f => f.abono
+    ? [{ ...f.abono, montoBs: importeCsv(f.montoBs, f.montoUsd, cambio.tasa) }] : [])
+  const invalidoCsv = csv.length !== seleccionadas.length || csv.some(a => !(a.montoBs > 0))
   const totalBs = seleccionadas.reduce((s, f) => s + f.montoBs, 0)
   const totalUsd = seleccionadas.reduce((s, f) => s + f.montoUsd, 0)
 
@@ -205,7 +219,8 @@ export function ModalPagoBancario({
     setProcesando(true)
     try {
       if (conErroresEnSeleccion.length > 0) throw new Error('Revisa las cuentas y los documentos de los titulares seleccionados.')
-      const abonos = seleccionadas.flatMap(({ abono }) => abono ? [abono] : [])
+      if (formato === 'csv' && invalidoCsv) throw new Error('Revisa la tasa y los montos del CSV.')
+      const abonos = formato === 'csv' ? csv : seleccionadas.flatMap(({ abono }) => abono ? [abono] : [])
       const archivo = formato === 'xlsx' ? await generarExcelAbonosNomina(abonos)
         : generarArchivoAbonosNomina(abonos, formato)
       descargarBlob(archivo, `${nombreBaseArchivo}-abonos.${formato}`)
@@ -389,7 +404,7 @@ export function ModalPagoBancario({
             <Button
               variant={modoCsv === 'modelo' ? 'primary' : 'outline'}
               icon={<Download />}
-              disabled={procesando || seleccionadas.length === 0 || conErroresEnSeleccion.length > 0}
+              disabled={procesando || seleccionadas.length === 0 || conErroresEnSeleccion.length > 0 || (modoCsv === 'modelo' && invalidoCsv)}
               onClick={() => void exportarCsv()}
             >
               {modoCsv === 'modelo' ? 'CSV bancario para cargar al banco' : 'CSV (.csv)'}
@@ -520,6 +535,14 @@ export function ModalPagoBancario({
               ]}
             />
           </div>
+          {abierto && modoCsv === 'modelo' && <div>
+            <TasasArchivo estado={cambio} />
+            {cambio.tasa !== null && <strong role="status">
+              {invalidoCsv || conErroresEnSeleccion.length
+                ? 'CSV pendiente de validar tasa, netos y fichas bancarias.'
+                : 'Total CSV · ' + bolivares(csv.reduce((sum, a) => sum + Math.round(a.montoBs * 100), 0) / 100)}
+            </strong>}
+          </div>}
           {errorArchivo && <p role="alert" className="text-red-600">{errorArchivo}</p>}
 
           <div className="grid gap-3 sm:grid-cols-3">
@@ -680,6 +703,7 @@ export function ModalPagoBancario({
                         </td>
                         <td className="tabular px-2 py-2 text-right font-medium">
                           {bolivares(f.montoBs)}
+                          {modoCsv === 'modelo' && cambio.tasa !== null && <p>CSV · {importeCsv(f.montoBs, f.montoUsd, cambio.tasa) > 0 ? bolivares(importeCsv(f.montoBs, f.montoUsd, cambio.tasa)) : '—'}</p>}
                           <p className="text-ink/45 text-[10px] font-normal">
                             {dolares(f.montoUsd)}
                           </p>
