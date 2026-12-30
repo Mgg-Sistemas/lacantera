@@ -405,8 +405,8 @@ export function ReporteDinamicoPersonal({
     columnas.some((c) => clavesBancarias.has(c.clave) || c.clave === 'telefono_pago')
   const cargandoDatos = extra.isFetching || (requiereCuentas && cuentasPagoQ.isFetching)
 
-  async function exportar(formato: 'pdf' | 'xlsx' | 'csv' | 'txt', directorio = false) {
-    if (incluyeCuenta && !directorio && formato !== 'pdf') {
+  async function exportar(formato: 'pdf' | 'xlsx' | 'csv' | 'txt') {
+    if (incluyeCuenta && formato !== 'pdf') {
       setVerAbonos(true)
       return
     }
@@ -459,10 +459,6 @@ export function ReporteDinamicoPersonal({
             <Button variant="ghost" onClick={cerrar}>
               Cerrar
             </Button>
-            {incluyeCuenta && (
-              <Button variant="ghost" disabled={ocupado || !filas.length || cargandoDatos}
-                onClick={() => void exportar('csv', true)}>CSV del directorio para Excel</Button>
-            )}
             {(['txt', 'csv', 'xlsx', 'pdf'] as const).map((f) => (
               <Button
                 key={f}
@@ -470,7 +466,7 @@ export function ReporteDinamicoPersonal({
                 disabled={ocupado || !columnas.length || !filas.length || cargandoDatos || (requiereCuentas && cuentasPagoQ.isError)}
                 onClick={() => void exportar(f)}
               >
-                {f === 'xlsx' ? 'Excel' : f.toUpperCase()}
+                {f === 'csv' && incluyeCuenta ? 'CSV bancario' : f === 'xlsx' ? 'Excel' : f.toUpperCase()}
               </Button>
             ))}
           </>
