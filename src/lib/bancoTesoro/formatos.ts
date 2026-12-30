@@ -1,5 +1,7 @@
 import type { Empleado, Recibo } from '@/lib/api/nomina'
 import { BANCOS } from '@/lib/bancos'
+import { resolverTitularAbonoNomina, type AbonoNomina } from '@/pages/nomina/archivoAbonosNomina'
+import type { CuentaPago } from '@/pages/nomina/datosBancarios'
 import {
   ESTILO,
   armarLibro,
@@ -272,6 +274,7 @@ export interface FilaPagoMasivo {
   correlativoTexto: string // 0163000001
   ficha: string
   nombreMostrar: string
+  abono: AbonoNomina | null
   beneficiarioBanco: string
   cargo: string
   tipoDocLetra: 'V' | 'E' | 'P'
@@ -296,6 +299,8 @@ export function construirFilasPagoMasivo(
   recibos: Recibo[],
   correlativoInicial: number,
   exigirBancoTesoro: boolean,
+  cuentasPorEmpleado: ReadonlyMap<number, CuentaPago[]>,
+  formatoModelo: boolean,
 ): FilaPagoMasivo[] {
   const ordenados = [...recibos]
     .filter((r) => r.empleado)
@@ -309,15 +314,21 @@ export function construirFilasPagoMasivo(
   return ordenados.map((r, idx) => {
     const emp = r.empleado!
     const corrNum = Math.max(1, Math.floor(correlativoInicial || 1)) + idx
-    const doc = desarmarCedulaBanco(emp.cedula)
-    const cta = validarCuentaBancariaVe(emp.numero_cuenta, emp.banco, exigirBancoTesoro)
+    const { titular, error } = resolverTitularAbonoNomina(emp.numero_cuenta, cuentasPorEmpleado.get(r.empleado_id) ?? [])
+    const docTitular = titular ? `${titular.tipoDocumento}${titular.numeroDocumento}` : null
+    const doc = desarmarCedulaBanco(docTitular)
+    const banco = titular?.cuenta.slice(0, 4) ?? emp.banco
+    const cta = validarCuentaBancariaVe(titular?.cuenta ?? emp.numero_cuenta, banco, exigirBancoTesoro)
     const montoBs = Number(r.neto) || 0
     const montoUsd = Number(r.neto_usd ?? 0) || 0
 
     const errores = [...cta.errores]
     const advertencias = [...cta.advertencias]
 
-    if (!doc.valida) errores.push('Cédula inválida o incompleta')
+    if (error) errores.push(error)
+    if (!formatoModelo && titular && (!doc.valida || doc.letra !== titular.tipoDocumento)) {
+      errores.push('El documento del titular requiere el formato de abonos de nómina.')
+    }
     if (emp.forma_pago !== 'TRANSFERENCIA') {
       advertencias.push(`Forma de pago en ficha: ${emp.forma_pago}`)
     }
@@ -332,7 +343,8 @@ export function construirFilasPagoMasivo(
       correlativoTexto: formatearCorrelativoBanco(corrNum),
       ficha: emp.ficha,
       nombreMostrar: `${emp.apellidos}, ${emp.nombres}`.trim(),
-      beneficiarioBanco: limpiarTextoBanco(`${emp.nombres} ${emp.apellidos}`, 40),
+      abono: titular ? { ...titular, montoBs } : null,
+      beneficiarioBanco: limpiarTextoBanco(titular?.beneficiario, 40),
       cargo: emp.cargo,
       tipoDocLetra: doc.letra,
       tipoDocNombre: doc.nombreTipo,
@@ -340,7 +352,7 @@ export function construirFilasPagoMasivo(
       docLote10: doc.lote10,
       cedulaOriginal: emp.cedula,
       formaPago: emp.forma_pago,
-      banco: emp.banco,
+      banco,
       tipoCuenta: emp.tipo_cuenta,
       cuenta: cta.limpia,
       esTesoro: cta.esTesoro,

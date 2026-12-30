@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { Link } from 'react-router'
+import { useQuery } from '@tanstack/react-query'
 import {
   AlertTriangle,
   CheckCircle2,
@@ -40,6 +41,7 @@ import { armarPagoBancario } from '@/lib/ficha/nominaBancariaPdf'
 import { armarConciliacionBancoPdf } from '@/lib/ficha/cargaMasivaBancoPdf'
 import type { PdfArmado } from '@/lib/ficha/reciboPdf'
 import { generarArchivoAbonosNomina, generarCsvAbonosParaExcel, generarExcelAbonosNomina } from './archivoAbonosNomina'
+import { listarCuentasPagoEmpleados } from './cuentasPagoEmpleado'
 
 interface Props {
   abierto: boolean
@@ -111,33 +113,31 @@ export function ModalPagoBancario({
     setExcluidos(new Set())
   }, [abierto, configBt.correlativoSiguiente, configBt.cuentaOrdenante])
 
-  const recibosSegunAlcance = useMemo(() => {
+  const recibosIncluidos = useMemo(() => {
     const ids = empleadosIncluidos ? new Set(empleadosIncluidos) : null
-    const lista = (recibos ?? []).filter((r) => r.empleado && (!ids || ids.has(r.empleado_id)))
-    if (alcance === 'TESORO_0163') {
-      return lista.filter((r) => {
-        const cta = (r.empleado?.numero_cuenta ?? '').replace(/\D/g, '')
-        const bco = r.empleado?.banco ?? ''
-        return cta.startsWith('0163') || bco.startsWith('0163')
-      })
-    }
-    if (alcance === 'TRANSFERENCIAS') {
-      return lista.filter((r) => r.empleado?.forma_pago === 'TRANSFERENCIA')
-    }
-    return lista
-  }, [recibos, alcance, empleadosIncluidos])
+    return (recibos ?? []).filter((r) => r.empleado && (!ids || ids.has(r.empleado_id)))
+  }, [recibos, empleadosIncluidos])
+  const idsCuentas = useMemo(() => [...new Set(recibosIncluidos.map(r => r.empleado_id))], [recibosIncluidos])
+  const cuentasQ = useQuery({
+    queryKey: ['nomina', 'archivo-abonos', 'cuentas-pago', idsCuentas],
+    enabled: abierto && idsCuentas.length > 0,
+    queryFn: () => listarCuentasPagoEmpleados(idsCuentas),
+  })
 
   const corrNum = Math.max(1, Math.floor(Number(correlativoInicio) || 1))
 
   // Primero calculamos validación base y luego numeramos correlativos consecutivos solo a los incluidos
   const filasBase = useMemo(
-    () =>
-      construirFilasPagoMasivo(
-        recibosSegunAlcance,
+    () => cuentasQ.data
+      ? construirFilasPagoMasivo(
+        recibosIncluidos,
         corrNum,
         alcance === 'TESORO_0163',
-      ),
-    [recibosSegunAlcance, corrNum, alcance],
+        cuentasQ.data,
+        modoCsv === 'modelo',
+      ).filter(fila => alcance === 'TODOS' || (alcance === 'TESORO_0163'
+        ? fila.esTesoro || fila.banco?.startsWith('0163') : fila.formaPago === 'TRANSFERENCIA')) : [],
+    [recibosIncluidos, corrNum, alcance, cuentasQ.data, modoCsv],
   )
 
   const filasConCorrelativo = useMemo(() => {
@@ -204,13 +204,8 @@ export function ModalPagoBancario({
     setErrorArchivo('')
     setProcesando(true)
     try {
-      const abonos = seleccionadas.map((fila) => ({
-        tipoDocumento: fila.tipoDocLetra,
-        numeroDocumento: fila.nroDocumento,
-        cuenta: fila.cuenta,
-        beneficiario: fila.beneficiarioBanco,
-        montoBs: fila.montoBs,
-      }))
+      if (conErroresEnSeleccion.length > 0) throw new Error('Revisa las cuentas y los documentos de los titulares seleccionados.')
+      const abonos = seleccionadas.flatMap(({ abono }) => abono ? [abono] : [])
       const archivo = formato === 'xlsx' ? await generarExcelAbonosNomina(abonos)
         : formato === 'csv-excel' ? generarCsvAbonosParaExcel(abonos) : generarArchivoAbonosNomina(abonos, formato)
       descargarBlob(archivo, formato === 'csv-excel' ? `${nombreBaseArchivo}-abonos-excel.csv` : `${nombreBaseArchivo}-abonos.${formato}`)
@@ -386,7 +381,7 @@ export function ModalPagoBancario({
             <Button
               variant="outline"
               icon={<FileSpreadsheet />}
-              disabled={procesando || seleccionadas.length === 0 || (modoCsv === 'modelo' && conErroresEnSeleccion.length > 0)}
+              disabled={procesando || seleccionadas.length === 0 || conErroresEnSeleccion.length > 0}
               onClick={() => void exportarExcel()}
             >
               Excel (.xlsx)
@@ -406,7 +401,7 @@ export function ModalPagoBancario({
               disabled={
                 procesando ||
                 seleccionadas.length === 0 ||
-                (modoCsv !== 'correlativos' && conErroresEnSeleccion.length > 0)
+                conErroresEnSeleccion.length > 0
               }
               onClick={() => void exportarCsv()}
             >
@@ -608,8 +603,8 @@ export function ModalPagoBancario({
                   <strong>{conErroresEnSeleccion.length}</strong>{' '}
                   {conErroresEnSeleccion.length === 1
                     ? 'trabajador seleccionado tiene datos bancarios incompletos'
-                    : 'trabajadores seleccionados tienen datos bancarios incompletos'}{' '}
-                  (impide descargar TXT/CSV del portal para evitar rechazo del lote completo).
+                    : 'trabajadores seleccionados tienen datos bancarios incompletos'}
+                  . Completa la ficha del titular o desmarca esos pagos para descargar el archivo.
                 </span>
               </div>
               <Button size="sm" variant="outline" onClick={dejarSoloValidas}>
@@ -617,6 +612,7 @@ export function ModalPagoBancario({
               </Button>
             </div>
           ) : null}
+          {cuentasQ.isError && <p role="alert" className="text-danger text-sm">No se pudieron cargar los datos de los titulares de las cuentas.</p>}
 
           {/* Tabla de revisión línea por línea */}
           <div className="border-hairline max-h-80 overflow-auto rounded-lg border">
@@ -645,10 +641,10 @@ export function ModalPagoBancario({
                 </tr>
               </thead>
               <tbody>
-                {cargandoRecibos ? (
+                {cargandoRecibos || (idsCuentas.length > 0 && cuentasQ.isPending) ? (
                   <tr>
                     <td colSpan={6} className="text-ink/50 px-4 py-8 text-center">
-                      Cargando recibos del período…
+                      Cargando recibos y cuentas del período…
                     </td>
                   </tr>
                 ) : filasConCorrelativo.length === 0 ? (
@@ -685,6 +681,11 @@ export function ModalPagoBancario({
                           <p className="text-ink/45">
                             {documento(f.cedulaOriginal)} · Ficha {f.ficha}
                           </p>
+                          {f.abono && (
+                            <p className="text-ink/65 text-xs">
+                              Titular {f.abono.beneficiario} · {f.abono.tipoDocumento}-{f.abono.numeroDocumento}
+                            </p>
+                          )}
                         </td>
                         <td className="px-2 py-2 font-mono text-[11px]">
                           {f.cuenta || <span className="text-danger font-sans">Sin cuenta</span>}

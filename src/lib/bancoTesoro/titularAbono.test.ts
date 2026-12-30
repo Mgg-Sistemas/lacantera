@@ -1,0 +1,30 @@
+import { expect, it } from 'vitest'
+import type { Recibo } from '@/lib/api/nomina'
+import type { CuentaPago } from '@/pages/nomina/datosBancarios'
+import { textoAbonosNomina } from '@/pages/nomina/archivoAbonosNomina'
+import { construirFilasPagoMasivo } from './formatos'
+
+const cuenta = '01630000000000000001'
+const recibo = {
+  id: 1, empleado_id: 10, neto: 5000000,
+  empleado: {
+    ficha: '100', nombres: 'Persona', apellidos: 'Trabajadora', cedula: 'V-87654321',
+    forma_pago: 'TRANSFERENCIA', banco: '0163', numero_cuenta: cuenta, tipo_cuenta: 'CORRIENTE',
+  },
+} as Recibo
+const transferencia: CuentaPago = {
+  id: 'cuenta', tipo: 'transferencia', cuenta, titular: 'Titular de Prueba', cedula: 'V-01234567',
+}
+
+it('usa en el CSV la cédula y el nombre del titular registrados, con el neto del trabajador', () => {
+  const [fila] = construirFilasPagoMasivo([recibo], 1, true, new Map([[10, [transferencia]]]), true)
+  expect(fila.errores).toEqual([])
+  expect(fila.abono).toMatchObject({ numeroDocumento: '01234567', beneficiario: 'Titular de Prueba' })
+  expect(textoAbonosNomina([fila.abono!])).toContain('V;01234567;01630000000000000001;TITULAR DE PRUEBA;5.000.000,00')
+})
+
+it('deja el pago con observación si falta la cédula del titular', () => {
+  const [fila] = construirFilasPagoMasivo([recibo], 1, true, new Map([[10, [{ ...transferencia, cedula: null }]]]), true)
+  expect(fila.abono).toBeNull()
+  expect(fila.errores.join(' ')).toContain('titular')
+})

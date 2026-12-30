@@ -11,11 +11,11 @@ import { Input } from '@/components/ui/Input'
 import { Visor } from '@/components/Visor'
 import { edadEnAnios, type Empleado, type CargasDeEmpleado } from '@/lib/api/nomina'
 import { useTasaDeHoy } from '@/lib/api/tasas'
-import { rpc, desenvolver } from '@/lib/api/rpc'
+import { rpc } from '@/lib/api/rpc'
 import type { EmpresaPapel } from '@/lib/ficha/papel'
 import { dinero, fecha, fechaHora } from '@/lib/formato'
-import { supabase } from '@/lib/supabase'
-import { extraerDatosBinance, leerCuentas, type CuentaPago } from './datosBancarios'
+import { extraerDatosBinance } from './datosBancarios'
+import { listarCuentasPagoEmpleados } from './cuentasPagoEmpleado'
 import { cuentasReporteEmpleado } from './cuentasReporteEmpleado'
 import { COLUMNAS_CUENTAS_BANCARIAS, columnasDeCuentas, coincideBusquedaCuentas } from './reporteCuentasBancarias'
 import { SelectorColumnasRrhh } from './SelectorColumnasRrhh'
@@ -186,19 +186,7 @@ export function ReporteDinamicoPersonal({
   const cuentasPagoQ = useQuery({
     queryKey: ['nomina', 'reporte-dinamico', 'cuentas-pago', ids],
     enabled: puedeRRHH && ids.length > 0 && (ambito === 'directorio' || ambito === 'binance'),
-    queryFn: async () => {
-      const mapa = new Map<number, CuentaPago[]>()
-      for (let i = 0; i < ids.length; i += 100) {
-        const datos = desenvolver<{ empleado_id: number; cuentas: unknown }[]>(
-          await supabase
-            .from('empleado_cuentas_pago')
-            .select('empleado_id,cuentas')
-            .in('empleado_id', ids.slice(i, i + 100)),
-        )
-        for (const r of datos) mapa.set(r.empleado_id, leerCuentas({ cuentas: r.cuentas }))
-      }
-      return mapa
-    },
+    queryFn: () => listarCuentasPagoEmpleados(ids),
   })
   const datosBancarios = mostrarDatosBancarios
     ? new Map(genteBase.map((p) => [p.id, cuentasReporteEmpleado(p, cuentasPagoQ.data?.get(p.id))]))
