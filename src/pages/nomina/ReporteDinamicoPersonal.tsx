@@ -394,10 +394,6 @@ export function ReporteDinamicoPersonal({
   const cargandoDatos = extra.isFetching || (requiereCuentas && cuentasPagoQ.isFetching)
 
   async function exportar(formato: 'pdf' | 'xlsx' | 'csv' | 'txt') {
-    if (incluyeCuenta && formato !== 'pdf') {
-      setVerAbonos(true)
-      return
-    }
     setError(null)
     setOcupado(true)
     try {
@@ -447,6 +443,12 @@ export function ReporteDinamicoPersonal({
             <Button variant="ghost" onClick={cerrar}>
               Cerrar
             </Button>
+            {mostrarDatosBancarios && (
+              <Button variant="outline" onClick={() => setVerAbonos(true)}
+                disabled={ocupado || !gente.length || cargandoDatos || (requiereCuentas && cuentasPagoQ.isError)}>
+                CSV bancario
+              </Button>
+            )}
             {(['txt', 'csv', 'xlsx', 'pdf'] as const).map((f) => (
               <Button
                 key={f}
@@ -454,7 +456,7 @@ export function ReporteDinamicoPersonal({
                 disabled={ocupado || !columnas.length || !filas.length || cargandoDatos || (requiereCuentas && cuentasPagoQ.isError)}
                 onClick={() => void exportar(f)}
               >
-                {f === 'csv' && incluyeCuenta ? 'CSV bancario' : f === 'xlsx' ? 'Excel' : f.toUpperCase()}
+                {f === 'xlsx' ? 'Excel' : f.toUpperCase()}
               </Button>
             ))}
           </>
