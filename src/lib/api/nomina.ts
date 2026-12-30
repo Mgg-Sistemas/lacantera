@@ -582,6 +582,7 @@ export interface Recibo {
   total_aportes: string
   neto_usd: string
   empleado: {
+    activo: boolean
     ficha: string
     cedula: string
     nombres: string
@@ -620,7 +621,7 @@ export function useRecibos(periodoId: number | undefined) {
         await supabase
           .from('nomina_recibos')
           .select(
-            '*, empleado:empleados(ficha, cedula, nombres, apellidos, cargo, departamento, fecha_ingreso, fecha_egreso, motivo_egreso, forma_pago, banco, numero_cuenta, tipo_cuenta, telefono_pago), lineas:nomina_recibo_lineas(*)',
+            '*, empleado:empleados(activo, ficha, cedula, nombres, apellidos, cargo, departamento, fecha_ingreso, fecha_egreso, motivo_egreso, forma_pago, banco, numero_cuenta, tipo_cuenta, telefono_pago), lineas:nomina_recibo_lineas(*)',
           )
           .eq('periodo_id', periodoId!),
       ),

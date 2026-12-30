@@ -445,7 +445,7 @@ export function ReporteDinamicoPersonal({
             </Button>
             {mostrarDatosBancarios && (
               <Button variant="outline" onClick={() => setVerAbonos(true)}
-                disabled={ocupado || !gente.length || cargandoDatos || (requiereCuentas && cuentasPagoQ.isError)}>
+                disabled={ocupado || !activosCount || cargandoDatos || (requiereCuentas && cuentasPagoQ.isError)}>
                 CSV bancario
               </Button>
             )}
@@ -680,7 +680,7 @@ export function ReporteDinamicoPersonal({
           )}
         </div>
       </Modal>
-      {verAbonos && <ModalPagoBancario abierto soloFormatoAbonos empleadosIncluidos={gente.map(persona => persona.id)}
+      {verAbonos && <ModalPagoBancario abierto soloFormatoAbonos empleadosIncluidos={gente.filter(p => p.activo).map(persona => persona.id)}
         onCerrar={() => setVerAbonos(false)} onVerPdf={(vista) => setPdf(vista.blob)} />}
       {pdf && (
         <Visor

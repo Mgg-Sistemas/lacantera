@@ -1,6 +1,6 @@
 import type { Empleado, Recibo } from '@/lib/api/nomina'
 import { BANCOS } from '@/lib/bancos'
-import { resolverTitularAbonoNomina, type AbonoNomina } from '@/pages/nomina/archivoAbonosNomina'
+import { activoParaAbono, resolverTitularAbonoNomina, type AbonoNomina } from '@/pages/nomina/archivoAbonosNomina'
 import type { CuentaPago } from '@/pages/nomina/datosBancarios'
 import {
   ESTILO,
@@ -303,7 +303,7 @@ export function construirFilasPagoMasivo(
   formatoModelo: boolean,
 ): FilaPagoMasivo[] {
   const ordenados = [...recibos]
-    .filter((r) => r.empleado)
+    .filter((r) => r.empleado && (!formatoModelo || activoParaAbono(r.empleado)))
     .sort((a, b) =>
       `${a.empleado!.apellidos} ${a.empleado!.nombres}`.localeCompare(
         `${b.empleado!.apellidos} ${b.empleado!.nombres}`,

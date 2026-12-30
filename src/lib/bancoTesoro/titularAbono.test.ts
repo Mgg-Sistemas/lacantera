@@ -8,7 +8,7 @@ const cuenta = '01630000000000000001'
 const recibo = {
   id: 1, empleado_id: 10, neto: 5000000,
   empleado: {
-    ficha: '100', nombres: 'Persona', apellidos: 'Trabajadora', cedula: 'V-87654321',
+    activo: true, ficha: '100', nombres: 'Persona', apellidos: 'Trabajadora', cedula: 'V-87654321',
     forma_pago: 'TRANSFERENCIA', banco: '0163', numero_cuenta: cuenta, tipo_cuenta: 'CORRIENTE',
   },
 } as Recibo
@@ -33,4 +33,10 @@ it('prioriza Transferencia en Bs sobre el número anterior del empleado y conser
   const tarjeta = { ...transferencia, cuenta: '01020000000000000002' }
   const [fila] = construirFilasPagoMasivo([recibo], 1, false, new Map([[10, [tarjeta]]]), true)
   expect(fila.abono).toEqual({ cuenta: tarjeta.cuenta, beneficiario: tarjeta.titular, tipoDocumento: 'V', numeroDocumento: '01234567', montoBs: recibo.neto })
+})
+
+it('omite los recibos inactivos sin quitar al empleado activo', () => {
+  const baja = { ...recibo, id: 2, empleado: { ...recibo.empleado!, activo: false } }
+  const filas = construirFilasPagoMasivo([baja, recibo], 1, false, new Map([[10, [transferencia]]]), true)
+  expect(filas.map(f => f.reciboId)).toEqual([1])
 })
