@@ -27,6 +27,7 @@ import {
   tituloBloqueInventario,
   type TarjetaKpiInventario,
 } from '@/lib/ficha/inventarioPdfEjecutivo'
+import { celdaCuentaCsvExcel } from './reporteCuentasBancarias'
 
 export type ValorReporte = string | number
 export interface ColumnaReporte {
@@ -54,7 +55,12 @@ export function textoDelimitado(columnas: ColumnaReporte[], filas: FilaReporte[]
   }
   return [
     columnas.map((c) => campo(c.titulo)),
-    ...filas.map((f) => columnas.map((c) => campo(f.valores[c.clave]))),
+    ...filas.map((f) => columnas.map((c) => {
+      const valor = f.valores[c.clave]
+      const cuenta = separador === ';' && c.clave === 'numero_cuenta' && typeof valor === 'string'
+        ? celdaCuentaCsvExcel(valor) : null
+      return cuenta ?? campo(valor)
+    })),
   ]
     .map((fila) => fila.join(separador))
     .join('\r\n')

@@ -14,6 +14,13 @@ describe('exportación delimitada de RRHH', () => {
     expect(textoDelimitado([{ clave: 'a', titulo: 'Ficha' }, { clave: 'b', titulo: 'Monto' }],
       [{ grupo: '', valores: { a: '0012', b: -20 } }], '\t')).toBe('"Ficha"\t"Monto"\r\n"0012"\t"-20"')
   })
+
+  it('mantiene en texto una cuenta de 20 dígitos en Excel y deja los dígitos en TXT', () => {
+    const columnas = [{ clave: 'numero_cuenta', titulo: 'Número de cuenta' }]
+    const filas = [{ grupo: '', valores: { numero_cuenta: '01630000000000000002' } }]
+    expect(textoDelimitado(columnas, filas, ';')).toBe('"Número de cuenta"\r\n"=""01630000000000000002"""')
+    expect(textoDelimitado(columnas, filas, '\t')).toBe('"Número de cuenta"\r\n"01630000000000000002"')
+  })
 })
 
 it('genera PDF y Excel con los datos del reporte', async () => {
