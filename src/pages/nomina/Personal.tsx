@@ -1030,7 +1030,9 @@ export function Personal() {
       />
 
       {reporteAbierto && <ReporteDinamicoPersonal personal={filtrados} total={data?.length ?? 0}
-        cargas={cargaDe} empresa={empresaDelPapel(empresa).razonSocial} puedeRRHH={puedeGestionarNomina}
+        cargas={cargaDe} empresa={empresaDelPapel(empresa).razonSocial}
+        empresaDetalle={empresaDelPapel(empresa)} emitidoPor={nombre ?? ''}
+        puedeRRHH={puedeGestionarNomina}
         cerrar={() => setReporteAbierto(false)} abrirCarga={() => {
           setReporteAbierto(false)
           setCargaAbierta(true)
