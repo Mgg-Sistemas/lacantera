@@ -627,7 +627,7 @@ export function ReintegrosPendientesView({
         id={modalItem.id} proveedor={modalItem.proveedor} monto={bs(modalItem.montoBs)}
         onClose={() => setModalItem(null)} onSaved={() => { setModalItem(null); void cargarDatos(); }} />}
       {cobroItem && <MensajeCobroReintegroModal
-        cobro={{ empresa: empresaNombre || EMPRESA_NOMBRE, proveedor: cobroItem.proveedor,
+        cobro={{ empresa: empresaNombre || EMPRESA_NOMBRE, empresaIdFiscal: esMits ? 'empresa-mits' : cobroItem.empresaId, proveedor: cobroItem.proveedor,
           codigoOc: cobroItem.codigoOc, numeroComprobante: cobroItem.numeroComprobante, facturas: cobroItem.facturas,
           monto: bs(cobroItem.montoBs), diasEspera: cobroItem.diasEspera }}
         onClose={() => setCobroItem(null)} />}
