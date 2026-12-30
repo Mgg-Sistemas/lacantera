@@ -11,7 +11,7 @@ export interface ReintegroPendienteResumen {
 
 export async function cargarResumenReintegrosPendientes(): Promise<ReintegroPendienteResumen[]> {
   const data = await todasLasFilas((desde, hasta) => supabase.from('retencion_reintegros')
-    .select('id, datos, monto_bs').is('cancelado_en', null).is('movimiento_id', null).order('id').range(desde, hasta));
+    .select('id, datos, monto_bs').is('cancelado_en', null).is('fecha_reintegro', null).order('id').range(desde, hasta));
   return (data ?? []).map((r) => {
     const datos = r.datos as Partial<ReintegroItemFila> | null;
     return {

@@ -1,0 +1,10 @@
+{
+  "source": "Mgg-Sistemas/Golden-Touch-1127-CA",
+  "commit": "7455eed5cd5be063b688fbdca176d3d624bf57c6",
+  "assets": {
+    "src/modules/retenciones/SoportesReintegro.tsx": "8769c36d6ee2540c03e99763be10bf1c1c1a01da",
+    "src/modules/retenciones/MensajeCobroReintegroModal.tsx": "e9422014229e93c0ce229429e02c5dd2f9500727",
+    "src/modules/retenciones/reintegrosProveedoresPdf.ts": "cb8eed4ff2962848460c1b325dacef0fc9b51473",
+    "src/modules/pedidos/DescartarFaltanteModal.tsx": "f4c15f879530b3f552b888fd988db817358e4abd"
+  }
+}

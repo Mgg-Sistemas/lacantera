@@ -325,12 +325,12 @@ export function RetencionesPage() {
       facturasPorRegistrar().catch(() => [] as FacturaDeOrigen[]),
       cfg.buzonActivo !== false ? listFacturasBuzon().catch(() => [] as FacturaBuzon[]) : Promise.resolve([] as FacturaBuzon[]),
       cargarSoportesFisicos().catch(() => ({} as SoportesFisicosMap)),
-      supabase.from('retencion_reintegros').select('id, datos, movimiento_id').is('cancelado_en', null),
+      supabase.from('retencion_reintegros').select('id, datos, fecha_reintegro').is('cancelado_en', null),
     ]);
     if (!reintRes.error && Array.isArray(reintRes.data)) {
       setReintegrosRows(reintRes.data.map((row) => ({
         empresaId: (row.datos as { empresaId?: string | null } | null)?.empresaId ?? null,
-        pendiente: !row.movimiento_id,
+        pendiente: !row.fecha_reintegro,
       })));
     }
     const reg: Registradas = new Map();

@@ -11,6 +11,13 @@ import { useCallback, useEffect, useMemo, useState } from 'react';
 import { supabase } from '@/shared/lib/supabase';
 import { Modal } from '@/shared/ui/Modal';
 import { toast } from '@/shared/ui/Toast';
+import { EMPRESA_NOMBRE } from '@/shared/lib/empresa';
+import { todasLasFilas } from '@/shared/lib/todasLasFilas';
+import { useRealtime } from '@/shared/lib/useRealtime';
+import { RegistrarAvisoReintegroProveedor, VerAvisoReintegroProveedor, type AvisoReintegroProveedor } from './AvisoReintegroProveedor';
+import { MensajeCobroReintegroModal } from './MensajeCobroReintegroModal';
+import { descargarCsv, reporteExcel, type CabeceraReporte } from './reportesRetencionesArchivos';
+import type { TablaReporte } from './reportesRetenciones';
 
 export const bs = (n: number) =>
   'Bs ' + Number(n || 0).toLocaleString('es-VE', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
@@ -47,8 +54,7 @@ export interface ReintegroItemFila {
   montoUsd?: number | null;
   tipoRetencion: string;
   estado: 'esperando_reintegro' | 'reintegrado';
-  referencia?: string | null;
-  cuentaBanco?: string | null;
+  aviso?: AvisoReintegroProveedor | null;
   diasEspera: number;
   empresaId?: string | null;
 }
@@ -58,17 +64,21 @@ export interface ReintegrosPendientesViewProps {
   empresaNombre?: string;
   canWrite: boolean;
   actorName?: string | null;
+  desdeCompras?: boolean;
+  modoReporte?: boolean;
 }
 
 export function ReintegrosPendientesView({
   empresaId,
   empresaNombre,
   canWrite,
+  desdeCompras = false,
+  modoReporte = false,
 }: ReintegrosPendientesViewProps) {
   const [cargando, setCargando] = useState(true);
   const [filas, setFilas] = useState<ReintegroItemFila[]>([]);
   const [busqueda, setBusqueda] = useState('');
-  const [filtroEstado, setFiltroEstado] = useState<'esperando_reintegro' | 'reintegrado' | 'todas'>('esperando_reintegro');
+  const [filtroEstado, setFiltroEstado] = useState<'esperando_reintegro' | 'reintegrado' | 'todas'>(modoReporte ? 'todas' : 'esperando_reintegro');
   const [desde, setDesde] = useState('');
   const [hasta, setHasta] = useState('');
 
@@ -76,27 +86,22 @@ export function ReintegrosPendientesView({
   const [detalleId, setDetalleId] = useState<string | null>(null);
   const detalleItem = filas.find((r) => r.id === detalleId) ?? null;
   const [modalItem, setModalItem] = useState<ReintegroItemFila | null>(null);
-  const [regFecha, setRegFecha] = useState(new Date().toISOString().slice(0, 10));
-  const [regCuenta, setRegCuenta] = useState('');
-  const [cuentas, setCuentas] = useState<{id: number; nombre: string}[]>([]);
-  const [regRef, setRegRef] = useState('');
-  const [regMontoBs, setRegMontoBs] = useState('');
-  const [regNota, setRegNota] = useState('');
-  const [guardando, setGuardando] = useState(false);
+  const [cobroItem, setCobroItem] = useState<ReintegroItemFila | null>(null);
+  const [errorCarga, setErrorCarga] = useState('');
+  const [exportando, setExportando] = useState(false);
 
   const esMits = !empresaId || empresaId === 'empresa-mits' || empresaId === 'empresa-lacantera' || empresaId === 'empresa-golden-touch';
 
   const cargarDatos = useCallback(async () => {
     setCargando(true);
     try {
-      const [reintegros, cuentasDisponibles] = await Promise.all([
-        supabase.from('retencion_reintegros').select('id, datos, monto_bs, fecha_reintegro, referencia, cuenta_nombre, movimiento_id').is('cancelado_en', null).order('registrado_en', { ascending: false }),
-        supabase.rpc('retencion_cuentas_reintegro'),
-      ]);
-      if (reintegros.error) throw new Error(reintegros.error.message);
-      if (cuentasDisponibles.error) throw new Error(cuentasDisponibles.error.message);
-      setCuentas(cuentasDisponibles.data ?? []);
-      setFilas((reintegros.data ?? []).map((item): ReintegroItemFila => {
+      setErrorCarga('');
+      const reintegros = await todasLasFilas<{ registro: {
+        id: string; datos: Partial<ReintegroItemFila>; monto_bs: number;
+        fecha_reintegro: string | null; aviso_compras: AvisoReintegroProveedor | null;
+      } }>((inicio, fin) => supabase.rpc('listar_seguimiento_reintegros', { p_desde_compras: desdeCompras })
+        .order('registrado_en', { ascending: false }).order('id').range(inicio, fin));
+      setFilas(reintegros.map(({ registro: item }): ReintegroItemFila => {
         const datos = item.datos as Partial<ReintegroItemFila>;
         return {
           ...datos,
@@ -108,26 +113,25 @@ export function ReintegrosPendientesView({
           tipoRetencion: datos.tipoRetencion ?? 'Retención',
           montoBs: Number(item.monto_bs),
           fechaReintegro: item.fecha_reintegro,
-          referencia: item.referencia,
-          cuentaBanco: item.cuenta_nombre,
+          aviso: item.aviso_compras,
           diasEspera: calcularDiasEspera(datos.fechaEmision),
-          estado: item.movimiento_id ? 'reintegrado' : 'esperando_reintegro',
+          estado: item.fecha_reintegro ? 'reintegrado' : 'esperando_reintegro',
         };
       }));
     } catch (e) {
-      console.error('Error al cargar reintegros pendientes:', e);
-      toast('Error al consultar reintegros de proveedores', 'error');
+      setErrorCarga(e instanceof Error ? e.message : 'No se pudieron consultar los reintegros.');
     } finally {
       setCargando(false);
     }
-  }, []);
+  }, [desdeCompras]);
 
   useEffect(() => {
     void cargarDatos();
   }, [cargarDatos]);
+  useRealtime(['retencion_reintegros'], () => { void cargarDatos(); });
 
   // Filtrado por empresa actual + filtros de cabecera
-  const filtradas = useMemo(() => {
+  const coincidencias = useMemo(() => {
     return filas.filter((f) => {
       if (esMits) {
         if (f.empresaId && f.empresaId !== 'empresa-mits' && f.empresaId !== 'empresa-lacantera' && f.empresaId !== 'empresa-golden-touch') {
@@ -137,10 +141,6 @@ export function ReintegrosPendientesView({
         if (f.empresaId !== empresaId) {
           return false;
         }
-      }
-
-      if (filtroEstado !== 'todas' && f.estado !== filtroEstado) {
-        return false;
       }
 
       if (desde && f.fechaEmision && f.fechaEmision < desde) return false;
@@ -153,18 +153,18 @@ export function ReintegrosPendientesView({
         const enProv = f.proveedor.toLowerCase().includes(q);
         const enRif = (f.proveedorRif ?? '').toLowerCase().includes(q);
         const enFact = f.facturas.some((x) => x.toLowerCase().includes(q));
-        const enRef = (f.referencia ?? '').toLowerCase().includes(q);
-        if (!enOc && !enComp && !enProv && !enRif && !enFact && !enRef) return false;
+        if (!enOc && !enComp && !enProv && !enRif && !enFact) return false;
       }
 
       return true;
     });
-  }, [filas, esMits, empresaId, filtroEstado, desde, hasta, busqueda]);
+  }, [filas, esMits, empresaId, desde, hasta, busqueda]);
+  const filtradas = coincidencias.filter((fila) => filtroEstado === 'todas' || fila.estado === filtroEstado);
 
   // Indicadores de resumen
   const kpis = useMemo(() => {
-    const pendientes = filtradas.filter((f) => f.estado === 'esperando_reintegro');
-    const reintegradas = filtradas.filter((f) => f.estado === 'reintegrado');
+    const pendientes = coincidencias.filter((f) => f.estado === 'esperando_reintegro');
+    const reintegradas = coincidencias.filter((f) => f.estado === 'reintegrado');
 
     const totalBsPendiente = pendientes.reduce((acc, f) => acc + (f.montoBs || 0), 0);
     const totalUsdPendiente = pendientes.reduce((acc, f) => acc + (f.montoUsd || 0), 0);
@@ -185,72 +185,55 @@ export function ReintegrosPendientesView({
       totalUsdCobrado,
       promedioDias,
     };
-  }, [filtradas]);
+  }, [coincidencias]);
 
-  const abrirModal = (item: ReintegroItemFila) => {
-    setModalItem(item);
-    setRegFecha(item.fechaReintegro || new Date().toISOString().slice(0, 10));
-    setRegCuenta(String(cuentas[0]?.id ?? ''));
-    setRegRef(item.referencia || '');
-    setRegMontoBs(String(item.montoBs));
-    setRegNota('');
-  };
-
-  const handleGuardarReintegro = async (e: React.FormEvent) => {
-    e.preventDefault();
-    if (!modalItem) return;
-
-    const monto = Number(regMontoBs);
-    if (isNaN(monto) || monto <= 0) {
-      toast('Ingresa un monto válido para el reintegro', 'error');
-      return;
-    }
-    if (!regRef.trim()) {
-      toast('Ingresa el número de referencia bancaria o recibo', 'error');
-      return;
-    }
-
-    setGuardando(true);
+  async function exportar(tipo: 'pdf' | 'excel' | 'csv') {
+    setExportando(true);
     try {
-      const { error } = await supabase.rpc('retencion_recibir_reintegro', {
-        p_id: modalItem.id, p_cuenta: Number(regCuenta), p_fecha: regFecha,
-        p_referencia: regRef.trim(), p_nota: regNota.trim() || null,
-      });
-      if (error) throw new Error(error.message);
-
-      toast(`✅ Reintegro de ${modalItem.proveedor} registrado con éxito (${bs(monto)})`, 'success');
-      setModalItem(null);
-      await cargarDatos();
-    } catch (err) {
-      toast(err instanceof Error ? err.message : 'Error al guardar el reintegro', 'error');
+      const tabla: TablaReporte = {
+        encabezados: ['OC / SV', 'Comprobante', 'Proveedor', 'RIF / CI', 'Factura', 'Emisión', 'Recepción', 'Monto (Bs)', 'Estatus'],
+        filas: filtradas.map((r) => [
+          r.codigoOc || 'S/N', r.numeroComprobante || '—', r.proveedor, r.proveedorRif || '—',
+          r.facturas.join(', ') || '—', r.fechaEmision || '—', r.fechaReintegro || '—',
+          r.montoBs, r.estado === 'reintegrado' ? 'Reintegrado' : r.aviso?.recibido === false ? 'No recibido' : 'Pendiente',
+        ]),
+        numeros: [7], totales: [],
+      };
+      const hoy = new Intl.DateTimeFormat('sv-SE', { timeZone: 'America/Caracas' }).format(new Date());
+      const nombreEmpresa = empresaNombre || EMPRESA_NOMBRE;
+      const pendiente = filtradas.filter((fila) => fila.estado === 'esperando_reintegro');
+      const recibido = filtradas.filter((fila) => fila.estado === 'reintegrado');
+      const saldoPendiente = pendiente.reduce((total, fila) => total + fila.montoBs, 0);
+      const saldoRecibido = recibido.reduce((total, fila) => total + fila.montoBs, 0);
+      const cabecera: CabeceraReporte = {
+        orientacion: 'horizontal',
+        titulo: filtroEstado === 'reintegrado' ? 'Histórico de reintegros' : 'Reintegro de proveedores',
+        rango: { desde, hasta },
+        filtros: [filtroEstado === 'todas' ? 'Todos los estados' : filtroEstado === 'reintegrado' ? 'Reintegrados' : 'Pendientes', busqueda.trim()].filter(Boolean).join(' · '),
+        registros: filtradas.length,
+        totales: { retenidoBs: saldoPendiente + saldoRecibido, sinTasa: 0, porMoneda: [] },
+      };
+      if (tipo === 'excel') await reporteExcel(tabla, cabecera);
+      else if (tipo === 'csv') descargarCsv(tabla, cabecera);
+      else {
+        const { abrirPdfReintegros } = await import('./reintegrosProveedoresPdf');
+        await abrirPdfReintegros({
+          tabla, idxStatus: 8,
+          titulo: `${cabecera.titulo} · ${nombreEmpresa}`,
+          subtitulo: [desde && `Desde ${desde}`, hasta && `Hasta ${hasta}`, `${filtradas.length} registro(s)`, cabecera.filtros].filter(Boolean).join(' · '),
+          archivo: `reintegros-por-proveedores-${hoy}.pdf`,
+          totales: {
+            cantidad: filtradas.length, pendiente: pendiente.length, reintegrada: recibido.length,
+            total: bs(saldoPendiente + saldoRecibido), saldoPendiente: bs(saldoPendiente), saldoReintegrado: bs(saldoRecibido),
+          },
+        });
+      }
+    } catch {
+      toast('No se pudo generar el reporte de reintegros.', 'error');
     } finally {
-      setGuardando(false);
+      setExportando(false);
     }
-  };
-
-  const copiarMensajeCobro = (item: ReintegroItemFila) => {
-    const ordenDoc = item.codigoOc
-      ? `orden *${item.codigoOc}*`
-      : item.numeroComprobante
-      ? `retención con comprobante *N° ${item.numeroComprobante}*`
-      : `factura ${item.facturas.join(', ') || 'de compra'}`;
-
-    const txt = [
-      `*🔔 AVISO DE REINTEGRO PENDIENTE · ${empresaNombre || 'MINERIA INTERNACIONAL TS, C.A.'}*`,
-      `Estimado proveedor *${item.proveedor}*,`,
-      `Le informamos que tenemos pendiente el reembolso de la retención correspondiente a la ${ordenDoc}${item.facturas.length && item.codigoOc ? ` (Factura ${item.facturas.join(', ')})` : ''}.`,
-      item.numeroComprobante && item.codigoOc ? `Comprobante de retención emitido: *N° ${item.numeroComprobante}*` : '',
-      `*Monto por reintegrar:* ${bs(item.montoBs)}${item.montoUsd ? ` (${usd(item.montoUsd)})` : ''}`,
-      `Días transcurridos: *${item.diasEspera} día(s)*`,
-      `Favor realizar el reintegro a nuestras cuentas autorizadas y remitir el soporte correspondiente.`,
-    ].filter(Boolean).join('\n');
-
-    navigator.clipboard.writeText(txt).then(() => {
-      toast('📋 Mensaje de cobranza copiado al portapapeles para WhatsApp o correo.', 'success');
-    }).catch(() => {
-      toast('No se pudo copiar el texto', 'error');
-    });
-  };
+  }
 
   return (
     <div style={{ display: 'grid', gap: '1rem' }}>
@@ -272,7 +255,7 @@ export function ReintegrosPendientesView({
             Devoluciones pendientes de proveedores (Reintegros post-pago)
           </div>
           <div style={{ fontSize: '.82rem', color: '#cbd5e1', lineHeight: 1.45 }}>
-            Retenciones emitidas después de haber pagado la orden de compra o servicio al 100%. El proveedor debe reembolsar el monto retenido en banco o caja. Al recibir los fondos, pulse <strong>«Registrar reintegro»</strong> para cuadrar el libro fiscal.
+            Retenciones emitidas después de pagar la compra o servicio. Registra la recepción y sus soportes para dejar constancia en el historial.
           </div>
         </div>
       </div>
@@ -299,13 +282,13 @@ export function ReintegrosPendientesView({
 
         <div className="card" style={{ padding: '.85rem 1rem', borderLeft: '4px solid #22c55e', borderRadius: '6px' }}>
           <div className="muted" style={{ fontSize: '.76rem', fontWeight: 600, textTransform: 'uppercase' }}>
-            Reintegrados (Cobrados)
+            Reintegrados
           </div>
           <div style={{ fontSize: '1.25rem', fontWeight: 800, color: '#22c55e', marginTop: '.2rem' }}>
             {bs(kpis.totalBsCobrado)}
           </div>
           <div style={{ fontSize: '.74rem', color: '#94a3b8', marginTop: '.15rem' }}>
-            {kpis.reintegradasCount} reembolso(s) confirmados en banco
+            {kpis.reintegradasCount} reembolso(s) registrados
           </div>
         </div>
 
@@ -357,7 +340,7 @@ export function ReintegrosPendientesView({
               className={filtroEstado === 'reintegrado' ? 'active' : ''}
               onClick={() => setFiltroEstado('reintegrado')}
             >
-              Reintegrados ({kpis.reintegradasCount})
+              Histórico de reintegrados ({kpis.reintegradasCount})
             </button>
             <button
               type="button"
@@ -444,6 +427,15 @@ export function ReintegrosPendientesView({
       </div>
 
       {/* ── Tabla de Reintegros ── */}
+      {errorCarga && <p role="alert">{errorCarga} <button type="button" className="btn btn-ghost" onClick={() => void cargarDatos()}>Reintentar</button></p>}
+      {!cargando && !errorCarga && (modoReporte || filtroEstado === 'reintegrado') && (
+        <div style={{ display: 'flex', flexWrap: 'wrap', gap: '.5rem', justifyContent: 'flex-end' }}>
+          {(modoReporte ? ['pdf', 'excel', 'csv'] as const : ['pdf'] as const).map((tipo) => <button key={tipo}
+            type="button" className="btn btn-primary" onClick={() => void exportar(tipo)} disabled={exportando}>
+            {exportando ? 'Generando…' : tipo === 'pdf' && filtroEstado === 'reintegrado' ? 'PDF del histórico' : tipo.toUpperCase()}
+          </button>)}
+        </div>
+      )}
       {cargando ? (
         <div className="card text-center" style={{ padding: '2.5rem', borderRadius: '6px' }}>
           <p className="muted">Consultando reintegros de retenciones post-pago…</p>
@@ -493,7 +485,7 @@ export function ReintegrosPendientesView({
                   <tr key={item.id} style={{ borderBottom: '1px solid var(--border)', background: !esPendiente ? 'rgba(34, 197, 94, 0.02)' : 'transparent' }}>
                     <td style={{ padding: '.65rem .85rem', verticalAlign: 'middle' }}>
                       <div className="mono font-semibold" style={{ color: 'var(--text)' }}>
-                        {item.codigoOc || 'S/N'}
+                        {item.ordenId && item.codigoOc ? <a href={`#/app/pedidos?detalle=${encodeURIComponent(item.ordenId)}`} target="_blank" rel="noopener noreferrer">{item.codigoOc}</a> : item.codigoOc || 'S/N'}
                       </div>
                       {item.numeroComprobante && (
                         <div style={{ fontSize: '.72rem', color: '#94a3b8' }}>
@@ -559,32 +551,29 @@ export function ReintegrosPendientesView({
                     <td style={{ padding: '.65rem .85rem', textAlign: 'center', verticalAlign: 'middle' }}>
                       {esPendiente ? (
                         <span style={{ fontSize: '.74rem', color: '#d97706', background: 'rgba(217, 119, 6, 0.1)', padding: '2px 8px', borderRadius: '4px', fontWeight: 600 }}>
-                          Esperando
+                          {item.aviso?.recibido === false ? 'No recibido' : 'Esperando'}
                         </span>
                       ) : (
                         <div>
                           <span style={{ fontSize: '.74rem', color: '#22c55e', background: 'rgba(34, 197, 94, 0.1)', padding: '2px 8px', borderRadius: '4px', fontWeight: 600 }}>
                             Reintegrado
                           </span>
-                          {item.referencia && (
-                            <div style={{ fontSize: '.68rem', color: '#94a3b8', marginTop: '.2rem' }}>
-                              Ref: <span className="mono">{item.referencia}</span>
-                            </div>
-                          )}
+                          {item.fechaReintegro && <small className="muted">{item.fechaReintegro}</small>}
                         </div>
                       )}
                     </td>
 
                     <td style={{ padding: '.65rem .85rem', textAlign: 'right', verticalAlign: 'middle' }}>
                       <div style={{ display: 'flex', gap: '.35rem', justifyContent: 'flex-end', flexWrap: 'wrap' }}>
-                        {canWrite && esPendiente && (
+                        {item.aviso && <VerAvisoReintegroProveedor aviso={item.aviso} />}
+                        {!modoReporte && canWrite && esPendiente && (
                           <button
                             type="button"
                             className="btn btn-xs btn-primary"
-                            onClick={() => abrirModal(item)}
-                            title="Registrar devolución bancaria o en caja"
+                            onClick={() => setModalItem(item)}
+                            title="Registrar recepción del reintegro"
                           >
-                            ✏️ Registrar reintegro
+                            Registrar recepción
                           </button>
                         )}
 
@@ -599,8 +588,9 @@ export function ReintegrosPendientesView({
                         <button
                           type="button"
                           className="btn btn-xs btn-ghost"
-                          onClick={() => copiarMensajeCobro(item)}
-                          title="Copiar texto de reclamo para WhatsApp / Correo"
+                          onClick={() => setCobroItem(item)}
+                          disabled={!esPendiente || modoReporte}
+                          title="Vista previa del mensaje de cobro"
                         >
                           💬 Cobro
                         </button>
@@ -622,143 +612,25 @@ export function ReintegrosPendientesView({
         >
           <p><strong>{detalleItem.proveedor}</strong> {detalleItem.proveedorRif}</p>
           <dl style={{ display: 'grid', gridTemplateColumns: 'minmax(100px, 1fr) 2fr', gap: '.65rem' }}>
-            <dt>Estado</dt><dd>{detalleItem.estado === 'reintegrado' ? 'Reintegro recibido en Tesorería' : 'Pendiente de recibir reintegro'}</dd>
+            <dt>Estado</dt><dd>{detalleItem.estado === 'reintegrado' ? 'Reintegro recibido' : 'Pendiente de recibir reintegro'}</dd>
             <dt>Factura(s)</dt><dd>{detalleItem.facturas.join(', ') || 'Sin número'}</dd>
             <dt>Comprobante fiscal</dt><dd>{detalleItem.numeroComprobante || 'Sin número'}</dd>
             <dt>Emisión</dt><dd>{detalleItem.fechaEmision || '—'}</dd>
             <dt>Importe por recuperar</dt><dd>{bs(detalleItem.montoBs)}{detalleItem.montoUsd ? ` · ${usd(detalleItem.montoUsd)}` : ''}</dd>
             <dt>Fecha del ingreso</dt><dd>{detalleItem.fechaReintegro || 'Todavía sin ingreso confirmado'}</dd>
-            <dt>Cuenta</dt><dd>{detalleItem.cuentaBanco || '—'}</dd>
-            <dt>Referencia</dt><dd>{detalleItem.referencia || '—'}</dd>
           </dl>
-          <p className="muted">Esta consulta muestra el detalle del reintegro sin modificar movimientos ni registrar ingresos.</p>
+          {detalleItem.aviso && <VerAvisoReintegroProveedor aviso={detalleItem.aviso} />}
         </Modal>
       )}
 
-      {/* ── Modal para Registrar Reintegro ── */}
-      {modalItem && (
-        <Modal
-          title="Registrar Reintegro de Proveedor"
-          onClose={() => setModalItem(null)}
-        >
-          <form onSubmit={handleGuardarReintegro} style={{ display: 'grid', gap: '.85rem' }}>
-            <div
-              style={{
-                background: 'rgba(34, 197, 94, 0.08)',
-                border: '1px solid rgba(34, 197, 94, 0.3)',
-                padding: '.8rem',
-                borderRadius: '6px',
-                fontSize: '.82rem',
-              }}
-            >
-              <div style={{ fontWeight: 700, color: '#22c55e', marginBottom: '.2rem' }}>
-                Ingreso por devolución de retención post-pago
-              </div>
-              <div className="muted" style={{ lineHeight: 1.4 }}>
-                El proveedor <strong>{modalItem.proveedor}</strong> reembolsa los fondos correspondientes a la retención de la orden <strong>{modalItem.codigoOc || 'S/N'}</strong>.
-              </div>
-            </div>
-
-            <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '.6rem' }}>
-              <div>
-                <label style={{ display: 'block', fontSize: '.8rem', fontWeight: 600, marginBottom: '.2rem' }}>
-                  Cuenta Receptora *
-                </label>
-                <select
-                  className="input"
-                  style={{ width: '100%', borderRadius: '6px' }}
-                  value={regCuenta}
-                  onChange={(e) => setRegCuenta(e.target.value)}
-                  required
-                >
-                  {!cuentas.length && <option value="">Sin cuentas activas en bolívares</option>}
-                  {cuentas.map((c) => (
-                    <option key={c.id} value={c.id}>{c.nombre}</option>
-                  ))}
-                </select>
-              </div>
-
-              <div>
-                <label style={{ display: 'block', fontSize: '.8rem', fontWeight: 600, marginBottom: '.2rem' }}>
-                  Monto Reintegrado (Bs) *
-                </label>
-                <input
-                  className="input mono"
-                  type="number"
-                  step="0.01"
-                  min="0.01"
-                  style={{ width: '100%', borderRadius: '6px' }}
-                  value={regMontoBs}
-                  readOnly
-                  required
-                />
-              </div>
-            </div>
-
-            <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '.6rem' }}>
-              <div>
-                <label style={{ display: 'block', fontSize: '.8rem', fontWeight: 600, marginBottom: '.2rem' }}>
-                  Fecha del Reintegro *
-                </label>
-                <input
-                  className="input"
-                  type="date"
-                  style={{ width: '100%', borderRadius: '6px' }}
-                  value={regFecha}
-                  onChange={(e) => setRegFecha(e.target.value)}
-                  required
-                />
-              </div>
-
-              <div>
-                <label style={{ display: 'block', fontSize: '.8rem', fontWeight: 600, marginBottom: '.2rem' }}>
-                  N° Referencia Bancaria / Recibo *
-                </label>
-                <input
-                  className="input mono"
-                  type="text"
-                  style={{ width: '100%', borderRadius: '6px' }}
-                  value={regRef}
-                  onChange={(e) => setRegRef(e.target.value)}
-                  placeholder="Ej. REF-09823412"
-                  required
-                />
-              </div>
-            </div>
-
-            <div>
-              <label style={{ display: 'block', fontSize: '.8rem', fontWeight: 600, marginBottom: '.2rem' }}>
-                Nota u Observación (opcional)
-              </label>
-              <textarea
-                className="input"
-                style={{ width: '100%', minHeight: '60px', borderRadius: '6px' }}
-                value={regNota}
-                onChange={(e) => setRegNota(e.target.value)}
-                placeholder="Detalle adicional del reintegro o comprobante de depósito…"
-              />
-            </div>
-
-            <div style={{ display: 'flex', gap: '.5rem', justifyContent: 'flex-end', marginTop: '.5rem' }}>
-              <button
-                type="button"
-                className="btn"
-                onClick={() => setModalItem(null)}
-                disabled={guardando}
-              >
-                Cancelar
-              </button>
-              <button
-                type="submit"
-                className="btn btn-primary"
-                disabled={guardando}
-              >
-                {guardando ? 'Guardando…' : 'Confirmar Reintegro'}
-              </button>
-            </div>
-          </form>
-        </Modal>
-      )}
+      {modalItem && <RegistrarAvisoReintegroProveedor
+        id={modalItem.id} proveedor={modalItem.proveedor} monto={bs(modalItem.montoBs)}
+        onClose={() => setModalItem(null)} onSaved={() => { setModalItem(null); void cargarDatos(); }} />}
+      {cobroItem && <MensajeCobroReintegroModal
+        cobro={{ empresa: empresaNombre || EMPRESA_NOMBRE, proveedor: cobroItem.proveedor,
+          codigoOc: cobroItem.codigoOc, numeroComprobante: cobroItem.numeroComprobante, facturas: cobroItem.facturas,
+          monto: bs(cobroItem.montoBs), diasEspera: cobroItem.diasEspera }}
+        onClose={() => setCobroItem(null)} />}
     </div>
   );
 }

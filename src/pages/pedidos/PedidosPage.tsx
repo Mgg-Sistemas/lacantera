@@ -1,3 +1,4 @@
+import { ReintegrosProveedoresModal } from './ReintegrosProveedoresModal'
 import { memo, useCallback, useEffect, useMemo, useState } from 'react'
 import { Link, useNavigate, useSearchParams } from 'react-router'
 import { PageHeader } from '@/components/PageHeader'
@@ -161,6 +162,7 @@ type ModalKind =
   | { kind: 'mercado' }
   | { kind: 'categorias' }
   | { kind: 'reporte' }
+  | { kind: 'reintegros' }
   | { kind: 'cierre' }
   | { kind: 'edit'; orden: Orden }
   | { kind: 'approve'; orden: Orden }
@@ -448,6 +450,9 @@ function Pagina({ permisos, pedidos }: { permisos: PermisosPedidos; pedidos: Ret
               <Button variant="outline" onClick={() => setModal({ kind: 'reporte' })}>
                 📄 Reporte
               </Button>
+              {puedeModulo('COMPRAS', 'LECTURA') && <Button variant="outline" onClick={() => setModal({ kind: 'reintegros' })}>
+                Gestión · Reintegros
+              </Button>}
               <Button variant="ghost" onClick={() => setModal({ kind: 'cierre' })}>
                 📆 Cierre diario
               </Button>
@@ -681,6 +686,10 @@ function Pagina({ permisos, pedidos }: { permisos: PermisosPedidos; pedidos: Ret
 
       {modal.kind === 'categorias' ? <CategoriasModal onClose={() => setModal({ kind: 'none' })} /> : null}
 
+      {modal.kind === 'reintegros' && puedeModulo('COMPRAS', 'LECTURA') && (
+        <ReintegrosProveedoresModal ordenes={ordenes} canWrite={puedeModulo('COMPRAS', 'ESCRITURA')}
+          onClose={() => setModal({ kind: 'none' })} />
+      )}
       {modal.kind === 'reporte' ? (
         <ReporteComprasModal
           ordenes={ordenes}
