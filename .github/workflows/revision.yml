@@ -43,6 +43,7 @@ jobs:
       # el lock y el package.json no concuerdan. Eso es justo lo que se quiere
       # detectar aquí.
       - run: npm ci
+      - run: node scripts/rrhh-compartido.mjs
 
       # Primero lo barato. El lint tarda segundos y atrapa los descuidos, así
       # que si algo va a fallar que falle rápido y con un mensaje claro.

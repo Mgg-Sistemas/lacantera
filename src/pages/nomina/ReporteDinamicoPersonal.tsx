@@ -14,8 +14,10 @@ import { rpc, desenvolver } from '@/lib/api/rpc'
 import type { EmpresaPapel } from '@/lib/ficha/papel'
 import { dinero, fecha, fechaHora } from '@/lib/formato'
 import { supabase } from '@/lib/supabase'
-import { labelBanco } from '@/shared/lib/bancos'
 import { extraerDatosBinance, leerCuentas, type CuentaPago } from './datosBancarios'
+import { cuentasReporteEmpleado } from './cuentasReporteEmpleado'
+import { COLUMNAS_CUENTAS_BANCARIAS, FILTRO_CUENTAS_VACIO, FiltrosCuentasBancarias, columnasDeCuentas, filtrarCuentasReporte } from './reporteCuentasBancarias'
+import { SelectorColumnasRrhh } from './SelectorColumnasRrhh'
 import {
   exportarReportePersonal,
   type ColumnaReporte,
@@ -52,12 +54,15 @@ const columnasDirectorio: ColumnaReporte[] = [
   { clave: 'pago', titulo: 'Método de pago', sensible: true },
   { clave: 'banco', titulo: 'Banco', sensible: true },
   { clave: 'tipo_cuenta', titulo: 'Tipo de cuenta', sensible: true },
-  { clave: 'numero_cuenta', titulo: 'N° de cuenta', sensible: true },
+  { clave: 'numero_cuenta', titulo: 'Número de cuenta', sensible: true },
+  { clave: 'titular_cuenta', titulo: 'Titular de la cuenta', sensible: true },
   { clave: 'telefono_pago', titulo: 'Pago Móvil', sensible: true },
 ]
 
 const principales = ['persona', 'cedula', 'rif', 'cargo', 'estado', 'antiguedad', 'sueldo', 'familia']
-const presetBancario = ['ficha', 'persona', 'cedula', 'cargo', 'departamento', 'estado', 'banco', 'tipo_cuenta', 'numero_cuenta']
+const clavesBancarias = new Set<string>(COLUMNAS_CUENTAS_BANCARIAS.map((c) => c.clave === 'banco_cuenta' ? 'banco' : c.clave))
+const presetBancario = ['ficha', 'persona', 'cedula', 'cargo', 'departamento', 'estado', ...clavesBancarias]
+const estiloControlesReporte = '[--border:var(--color-hairline)] [&_input.input]:w-full [&_input.input]:rounded-lg [&_input.input]:border [&_input.input]:border-hairline [&_input.input]:px-3 [&_input.input]:py-2'
 
 const columnasBinance = [
   { clave: 'persona', titulo: 'Trabajador' },
@@ -112,46 +117,6 @@ const opciones = (valores: (string | null)[]) =>
     .sort((a, b) => a.localeCompare(b, 'es'))
     .map((valor) => ({ valor, etiqueta: valor }))
 
-const soloDigitos = (s: string | null | undefined) => (s ?? '').replace(/\D/g, '')
-
-function formatearTipoCuenta(v: string | null | undefined): string {
-  const s = (v ?? '').trim().toUpperCase()
-  if (s === 'CORRIENTE') return 'Corriente'
-  if (s === 'AHORRO') return 'Ahorro'
-  return ''
-}
-
-function resolverBancoTexto(banco: string | null | undefined, numeroCuenta: string): string {
-  const limpio = (banco ?? '').trim()
-  if (limpio) {
-    if (/^\d{4}$/.test(limpio)) return labelBanco(limpio)
-    return limpio
-  }
-  const dig = soloDigitos(numeroCuenta)
-  if (dig.length >= 4) {
-    const et = labelBanco(dig.slice(0, 4))
-    return et === dig.slice(0, 4) ? '' : et
-  }
-  return ''
-}
-
-function resolverDatosBancarios(p: Empleado, cuentasExtra?: CuentaPago[]) {
-  const extras = cuentasExtra ?? []
-  const transf =
-    extras.find((c) => c.tipo === 'transferencia' && c.principal && soloDigitos(c.cuenta)) ??
-    extras.find((c) => c.tipo === 'transferencia' && soloDigitos(c.cuenta))
-  const pm =
-    extras.find((c) => c.tipo === 'pago_movil' && c.principal && c.telefono) ??
-    extras.find((c) => c.tipo === 'pago_movil' && c.telefono)
-
-  const numeroCuenta = soloDigitos(p.numero_cuenta) || soloDigitos(transf?.cuenta)
-  const banco = resolverBancoTexto(p.banco || transf?.banco || pm?.banco, numeroCuenta)
-  const tipoCuenta = formatearTipoCuenta(p.tipo_cuenta) || formatearTipoCuenta(transf?.tipo_cuenta)
-  const telefonoPago = (p.telefono_pago ?? '').trim() || (pm?.telefono ?? '').trim()
-
-  return { banco, tipoCuenta, numeroCuenta, telefonoPago }
-}
-
 export function ReporteDinamicoPersonal({
   personal,
   total,
@@ -182,6 +147,7 @@ export function ReporteDinamicoPersonal({
   const [estado, setEstado] = useState('activo')
   const [genero, setGenero] = useState('')
   const [familia, setFamilia] = useState('')
+  const [filtroCuentas, setFiltroCuentas] = useState(FILTRO_CUENTAS_VACIO)
   const [marcadas, setMarcadas] = useState(principales)
   const [fichas, setFichas] = useState(false)
   const [horizontal, setHorizontal] = useState(true)
@@ -189,7 +155,7 @@ export function ReporteDinamicoPersonal({
   const [error, setError] = useState<Error | null>(null)
   const [pdf, setPdf] = useState<Blob | null>(null)
 
-  const gente = personal.filter(
+  const genteBase = personal.filter(
     (p) =>
       (!departamento || p.departamento === departamento) &&
       (!cargo || p.cargo === cargo) &&
@@ -197,7 +163,7 @@ export function ReporteDinamicoPersonal({
       (!genero || (p.genero ?? 'SIN') === genero) &&
       (!familia || Boolean(cargas.get(p.id)?.tiene_carga_familiar) === (familia === 'si')),
   )
-  gente.sort(
+  genteBase.sort(
     (a, b) =>
       (orden === 'sueldo' && a.moneda_salario === b.moneda_salario
         ? Number(b.salario_base) - Number(a.salario_base)
@@ -209,7 +175,9 @@ export function ReporteDinamicoPersonal({
       a.apellidos.localeCompare(b.apellidos, 'es') ||
       a.nombres.localeCompare(b.nombres, 'es'),
   )
-  const ids = gente.map((p) => p.id)
+  const ids = genteBase.map((p) => p.id)
+  const usarFiltrosBancarios = puedeRRHH && ambito === 'directorio'
+  const filtrarPorCuenta = usarFiltrosBancarios && Object.values(filtroCuentas).some((valor) => valor.trim())
 
   // Cargar cuentas adicionales de pago cuando el usuario tiene permiso RRHH (aplica a Directorio y Binance).
   const cuentasPagoQ = useQuery({
@@ -229,6 +197,12 @@ export function ReporteDinamicoPersonal({
       return mapa
     },
   })
+  const datosBancarios = usarFiltrosBancarios
+    ? new Map(genteBase.map((p) => [p.id, cuentasReporteEmpleado(p, cuentasPagoQ.data?.get(p.id))]))
+    : new Map<number, ReturnType<typeof cuentasReporteEmpleado>>()
+  const gente = filtrarPorCuenta
+    ? genteBase.filter((p) => filtrarCuentasReporte(datosBancarios.get(p.id)?.cuentas ?? [], filtroCuentas).length > 0)
+    : genteBase
 
   const extra = useQuery({
     queryKey: ['nomina', 'reporte-dinamico', ambito, ids],
@@ -289,7 +263,8 @@ export function ReporteDinamicoPersonal({
                     ? Number(p.salario_base) * Number(tasa.data?.tasa)
                     : null
             const c = cargas.get(p.id)
-            const bank = resolverDatosBancarios(p, cuentasPagoQ.data?.get(p.id))
+            const bank = datosBancarios.get(p.id)
+            const { banco_cuenta, ...valoresCuenta } = columnasDeCuentas(bank?.cuentas ?? [])
             const valores = {
               ficha: p.ficha,
               persona: p.nombres + ' ' + p.apellidos,
@@ -326,10 +301,9 @@ export function ReporteDinamicoPersonal({
               correo: p.correo ?? '',
               direccion: p.direccion ?? '',
               pago: p.forma_pago,
-              banco: bank.banco,
-              tipo_cuenta: bank.tipoCuenta,
-              numero_cuenta: bank.numeroCuenta,
-              telefono_pago: bank.telefonoPago,
+              ...valoresCuenta,
+              banco: banco_cuenta,
+              telefono_pago: bank?.telefonoPago ?? '',
             }
             return {
               grupo:
@@ -349,7 +323,7 @@ export function ReporteDinamicoPersonal({
   const filas: FilaReporte[] =
     ambito === 'directorio' ? filasDirectorio : ambito === 'binance' ? filasBinance : ids.length ? (extra.data ?? []) : []
 
-  const incluyeCuenta = columnas.some((c) => c.clave === 'numero_cuenta' || c.clave === 'banco')
+  const incluyeCuenta = columnas.some((c) => clavesBancarias.has(c.clave))
   const tituloBase = ambitos.find((a) => a.id === ambito)?.label ?? 'Reporte de personal'
   const titulo =
     ambito === 'directorio' && incluyeCuenta ? 'Directorio de Personal y Cuentas Bancarias' : tituloBase
@@ -365,6 +339,7 @@ export function ReporteDinamicoPersonal({
       estado ? `Estado: ${estado === 'activo' ? 'Solo activos' : 'Solo inactivos'}` : null,
       genero ? `Género: ${genero === 'SIN' ? 'Sin indicar' : genero}` : null,
       familia ? `Carga familiar: ${familia === 'si' ? 'Con carga' : 'Sin carga'}` : null,
+      filtrarPorCuenta ? 'Filtro bancario aplicado' : null,
     ]
       .filter(Boolean)
       .join(' · ') || null
@@ -422,7 +397,9 @@ export function ReporteDinamicoPersonal({
           },
         ]
 
-  const cargandoDatos = extra.isFetching || (ambito === 'binance' && cuentasPagoQ.isFetching)
+  const requiereCuentas = ambito === 'binance' || filtrarPorCuenta ||
+    columnas.some((c) => clavesBancarias.has(c.clave) || c.clave === 'telefono_pago')
+  const cargandoDatos = extra.isFetching || (requiereCuentas && cuentasPagoQ.isFetching)
 
   async function exportar(formato: 'pdf' | 'xlsx' | 'csv' | 'txt') {
     setError(null)
@@ -469,7 +446,7 @@ export function ReporteDinamicoPersonal({
         acciones={
           <>
             <span className="mr-auto text-sm">
-              {filas.length} registros · {gente.length} de {total} personas
+              {cargandoDatos ? 'Cargando datos…' : `${filas.length} registros · ${gente.length} de ${total} personas`}
             </span>
             <Button variant="ghost" onClick={cerrar}>
               Cerrar
@@ -478,7 +455,7 @@ export function ReporteDinamicoPersonal({
               <Button
                 key={f}
                 variant={f === 'pdf' ? 'primary' : 'outline'}
-                disabled={ocupado || !columnas.length || !filas.length || cargandoDatos}
+                disabled={ocupado || !columnas.length || !filas.length || cargandoDatos || (requiereCuentas && cuentasPagoQ.isError)}
                 onClick={() => void exportar(f)}
               >
                 {f === 'xlsx' ? 'Excel' : f.toUpperCase()}
@@ -584,7 +561,13 @@ export function ReporteDinamicoPersonal({
               ]}
             />
           </Card>
-          <Card className="grid gap-3">
+          {usarFiltrosBancarios && (
+            <Card className={`grid gap-2 ${estiloControlesReporte}`}>
+              <strong>Filtrar por datos bancarios</strong>
+              <FiltrosCuentasBancarias value={filtroCuentas} onChange={setFiltroCuentas} />
+            </Card>
+          )}
+          <Card className={`grid gap-3 ${estiloControlesReporte}`}>
             <div className="flex flex-wrap items-center gap-2">
               <strong className="mr-auto">Columnas y datos a mostrar ({columnas.length})</strong>
               {ambito === 'directorio' && (
@@ -619,23 +602,16 @@ export function ReporteDinamicoPersonal({
                 {tasa.data
                   ? `Conversión de sueldo mensual en USD · BCV ${fecha(tasa.data.fecha)} · ${dinero('VES', tasa.data.tasa)} por USD`
                   : 'Sin tasa BCV disponible para convertir sueldos en USD.'}
-                {incluyeCuenta ? ` · ${conCuentaCount} de ${gente.length} personas con N° de cuenta registrado.` : ''}
+                {incluyeCuenta && !cargandoDatos && !cuentasPagoQ.isError ? ` · ${conCuentaCount} de ${gente.length} personas con N° de cuenta registrado.` : ''}
               </p>
             )}
-            <div className="grid gap-2 sm:grid-cols-3 xl:grid-cols-5">
-              {disponibles.map((c) => (
-                <label key={c.clave} className="flex items-center gap-2 text-sm">
-                  <input
-                    type="checkbox"
-                    checked={marcadas.includes(c.clave)}
-                    onChange={() =>
-                      setMarcadas((a) => (a.includes(c.clave) ? a.filter((k) => k !== c.clave) : [...a, c.clave]))
-                    }
-                  />
-                  {c.titulo}
-                </label>
-              ))}
-            </div>
+            <SelectorColumnasRrhh
+              key={ambito}
+              columnas={disponibles.map(({ clave, titulo }) => ({ clave, etiqueta: titulo }))}
+              seleccionadas={marcadas}
+              alternar={(clave) => setMarcadas((actual) =>
+                actual.includes(clave) ? actual.filter((c) => c !== clave) : [...actual, clave])}
+            />
           </Card>
           <Card className="flex flex-wrap items-end gap-3">
             <Select

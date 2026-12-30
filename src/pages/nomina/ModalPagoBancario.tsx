@@ -39,6 +39,7 @@ import {
 import { armarPagoBancario } from '@/lib/ficha/nominaBancariaPdf'
 import { armarConciliacionBancoPdf } from '@/lib/ficha/cargaMasivaBancoPdf'
 import type { PdfArmado } from '@/lib/ficha/reciboPdf'
+import { generarArchivoAbonosNomina } from './archivoAbonosNomina'
 
 interface Props {
   abierto: boolean
@@ -88,26 +89,13 @@ export function ModalPagoBancario({
   const periodo = periodosConRecibos.find((p) => p.id === periodoId) ?? null
   const { data: recibos, isPending: cargandoRecibos } = useRecibos(periodo?.id)
 
-  const [alcance, setAlcance] = useState<AlcancePago>('TESORO_0163')
-  const [alcanceInicializado, setAlcanceInicializado] = useState(false)
-
-  useEffect(() => {
-    if (!abierto) {
-      setAlcanceInicializado(false)
-      return
-    }
-    if (alcanceInicializado || !recibos || recibos.length === 0) return
-    const hayTesoro = recibos.some((r) =>
-      (r.empleado?.numero_cuenta ?? '').replace(/\D/g, '').startsWith('0163'),
-    )
-    setAlcance(hayTesoro ? 'TESORO_0163' : 'TRANSFERENCIAS')
-    setAlcanceInicializado(true)
-  }, [abierto, recibos, alcanceInicializado])
+  const [alcance, setAlcance] = useState<AlcancePago>('TRANSFERENCIAS')
 
   const [correlativoInicio, setCorrelativoInicio] = useState('1')
   const [cuentaOrdenante, setCuentaOrdenante] = useState('')
   const [fechaValor, setFechaValor] = useState(() => hoyEnCaracas())
-  const [modoCsv, setModoCsv] = useState<'portal' | 'correlativos'>('portal')
+  const [modoCsv, setModoCsv] = useState<'modelo' | 'portal' | 'correlativos'>('modelo')
+  const [errorArchivo, setErrorArchivo] = useState('')
   const [avanzarAlExportar, setAvanzarAlExportar] = useState(true)
   const [excluidos, setExcluidos] = useState<Set<number>>(new Set())
   const [procesando, setProcesando] = useState(false)
@@ -207,8 +195,25 @@ export function ModalPagoBancario({
     ? `nomina-bt-${periodo.numero.replace(/\s+/g, '-').toLowerCase()}`
     : 'nomina-bt'
 
+  const exportarModelo = (formato: 'csv' | 'txt') => {
+    setErrorArchivo('')
+    try {
+      const archivo = generarArchivoAbonosNomina(seleccionadas.map((fila) => ({
+        tipoDocumento: fila.tipoDocLetra,
+        numeroDocumento: fila.nroDocumento,
+        cuenta: fila.cuenta,
+        beneficiario: fila.beneficiarioBanco,
+        montoBs: fila.montoBs,
+      })), formato)
+      descargarBlob(archivo, `${nombreBaseArchivo}-abonos.${formato}`)
+    } catch (error) {
+      setErrorArchivo(error instanceof Error ? error.message : 'No se pudo generar el archivo bancario.')
+    }
+  }
+
   const exportarTxt = async () => {
     if (seleccionadas.length === 0) return
+    if (modoCsv === 'modelo') return exportarModelo('txt')
     setProcesando(true)
     try {
       const blob = generarPagoMasivoTxt(seleccionadas)
@@ -221,6 +226,7 @@ export function ModalPagoBancario({
 
   const exportarCsv = async () => {
     if (seleccionadas.length === 0) return
+    if (modoCsv === 'modelo') return exportarModelo('csv')
     setProcesando(true)
     try {
       const blob = generarPagoMasivoCsv(seleccionadas, modoCsv)
@@ -382,7 +388,7 @@ export function ModalPagoBancario({
               disabled={
                 procesando ||
                 seleccionadas.length === 0 ||
-                (modoCsv === 'portal' && conErroresEnSeleccion.length > 0)
+                (modoCsv !== 'correlativos' && conErroresEnSeleccion.length > 0)
               }
               onClick={() => void exportarCsv()}
             >
@@ -503,15 +509,17 @@ export function ModalPagoBancario({
               hint={`Genera ${formatearCorrelativoBanco(corrNum)}`}
             />
             <Select
-              label="Formato del botón CSV"
+              label="Formato de descarga bancaria"
               value={modoCsv}
-              onChange={(e) => setModoCsv(e.target.value as 'portal' | 'correlativos')}
+              onChange={(e) => { setModoCsv(e.target.value as typeof modoCsv); setErrorArchivo('') }}
               opciones={[
+                { valor: 'modelo', etiqueta: 'Abonos de nómina (CSV y TXT)' },
                 { valor: 'portal', etiqueta: 'Portal Tesoro en Línea (5 col.)' },
                 { valor: 'correlativos', etiqueta: 'CSV con correlativos (0163...)' },
               ]}
             />
           </div>
+          {errorArchivo && <p role="alert" className="text-red-600">{errorArchivo}</p>}
 
           <div className="grid gap-3 sm:grid-cols-3">
             <Input
@@ -533,7 +541,8 @@ export function ModalPagoBancario({
               <label className="text-ink/75 flex cursor-pointer items-center gap-2 text-xs select-none">
                 <input
                   type="checkbox"
-                  checked={avanzarAlExportar}
+                  checked={modoCsv !== 'modelo' && avanzarAlExportar}
+                  disabled={modoCsv === 'modelo'}
                   onChange={(e) => setAvanzarAlExportar(e.target.checked)}
                   className="accent-brand size-4 rounded"
                 />
