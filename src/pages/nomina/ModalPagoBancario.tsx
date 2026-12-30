@@ -40,7 +40,7 @@ import {
 import { armarPagoBancario } from '@/lib/ficha/nominaBancariaPdf'
 import { armarConciliacionBancoPdf } from '@/lib/ficha/cargaMasivaBancoPdf'
 import type { PdfArmado } from '@/lib/ficha/reciboPdf'
-import { generarArchivoAbonosNomina, generarCsvAbonosParaExcel, generarExcelAbonosNomina } from './archivoAbonosNomina'
+import { generarArchivoAbonosNomina, generarExcelAbonosNomina } from './archivoAbonosNomina'
 import { listarCuentasPagoEmpleados } from './cuentasPagoEmpleado'
 
 interface Props {
@@ -200,15 +200,15 @@ export function ModalPagoBancario({
     ? `nomina-bt-${periodo.numero.replace(/\s+/g, '-').toLowerCase()}`
     : 'nomina-bt'
 
-  const exportarModelo = async (formato: 'csv' | 'csv-excel' | 'txt' | 'xlsx') => {
+  const exportarModelo = async (formato: 'csv' | 'txt' | 'xlsx') => {
     setErrorArchivo('')
     setProcesando(true)
     try {
       if (conErroresEnSeleccion.length > 0) throw new Error('Revisa las cuentas y los documentos de los titulares seleccionados.')
       const abonos = seleccionadas.flatMap(({ abono }) => abono ? [abono] : [])
       const archivo = formato === 'xlsx' ? await generarExcelAbonosNomina(abonos)
-        : formato === 'csv-excel' ? generarCsvAbonosParaExcel(abonos) : generarArchivoAbonosNomina(abonos, formato)
-      descargarBlob(archivo, formato === 'csv-excel' ? `${nombreBaseArchivo}-abonos-excel.csv` : `${nombreBaseArchivo}-abonos.${formato}`)
+        : generarArchivoAbonosNomina(abonos, formato)
+      descargarBlob(archivo, `${nombreBaseArchivo}-abonos.${formato}`)
     } catch (error) {
       setErrorArchivo(error instanceof Error ? error.message : 'No se pudo generar el archivo bancario.')
     } finally { setProcesando(false) }
@@ -386,26 +386,13 @@ export function ModalPagoBancario({
             >
               Excel (.xlsx)
             </Button>
-            {modoCsv === 'modelo' && (
-              <Button
-                icon={<FileSpreadsheet />}
-                disabled={procesando || seleccionadas.length === 0 || conErroresEnSeleccion.length > 0}
-                onClick={() => void exportarModelo('csv-excel')}
-              >
-                CSV para abrir en Excel
-              </Button>
-            )}
             <Button
-              variant="outline"
+              variant={modoCsv === 'modelo' ? 'primary' : 'outline'}
               icon={<Download />}
-              disabled={
-                procesando ||
-                seleccionadas.length === 0 ||
-                conErroresEnSeleccion.length > 0
-              }
+              disabled={procesando || seleccionadas.length === 0 || conErroresEnSeleccion.length > 0}
               onClick={() => void exportarCsv()}
             >
-              {modoCsv === 'modelo' ? 'CSV para cargar al banco' : 'CSV (.csv)'}
+              {modoCsv === 'modelo' ? 'CSV bancario para cargar al banco' : 'CSV (.csv)'}
             </Button>
             <Button
               variant="outline"
