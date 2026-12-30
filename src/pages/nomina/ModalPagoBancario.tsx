@@ -39,12 +39,14 @@ import {
 import { armarPagoBancario } from '@/lib/ficha/nominaBancariaPdf'
 import { armarConciliacionBancoPdf } from '@/lib/ficha/cargaMasivaBancoPdf'
 import type { PdfArmado } from '@/lib/ficha/reciboPdf'
-import { generarArchivoAbonosNomina } from './archivoAbonosNomina'
+import { generarArchivoAbonosNomina, generarExcelAbonosNomina } from './archivoAbonosNomina'
 
 interface Props {
   abierto: boolean
   onCerrar: () => void
   periodoInicialId?: number | null
+  empleadosIncluidos?: number[]
+  soloFormatoAbonos?: boolean
   onVerPdf: (pdf: PdfArmado & { titulo: string; descripcion: string }) => void
 }
 
@@ -54,6 +56,8 @@ export function ModalPagoBancario({
   abierto,
   onCerrar,
   periodoInicialId,
+  empleadosIncluidos,
+  soloFormatoAbonos = false,
   onVerPdf,
 }: Props) {
   const { nombre: usuarioNombre } = useSesion()
@@ -108,7 +112,8 @@ export function ModalPagoBancario({
   }, [abierto, configBt.correlativoSiguiente, configBt.cuentaOrdenante])
 
   const recibosSegunAlcance = useMemo(() => {
-    const lista = (recibos ?? []).filter((r) => r.empleado)
+    const ids = empleadosIncluidos ? new Set(empleadosIncluidos) : null
+    const lista = (recibos ?? []).filter((r) => r.empleado && (!ids || ids.has(r.empleado_id)))
     if (alcance === 'TESORO_0163') {
       return lista.filter((r) => {
         const cta = (r.empleado?.numero_cuenta ?? '').replace(/\D/g, '')
@@ -120,7 +125,7 @@ export function ModalPagoBancario({
       return lista.filter((r) => r.empleado?.forma_pago === 'TRANSFERENCIA')
     }
     return lista
-  }, [recibos, alcance])
+  }, [recibos, alcance, empleadosIncluidos])
 
   const corrNum = Math.max(1, Math.floor(Number(correlativoInicio) || 1))
 
@@ -195,20 +200,22 @@ export function ModalPagoBancario({
     ? `nomina-bt-${periodo.numero.replace(/\s+/g, '-').toLowerCase()}`
     : 'nomina-bt'
 
-  const exportarModelo = (formato: 'csv' | 'txt') => {
+  const exportarModelo = async (formato: 'csv' | 'txt' | 'xlsx') => {
     setErrorArchivo('')
+    setProcesando(true)
     try {
-      const archivo = generarArchivoAbonosNomina(seleccionadas.map((fila) => ({
+      const abonos = seleccionadas.map((fila) => ({
         tipoDocumento: fila.tipoDocLetra,
         numeroDocumento: fila.nroDocumento,
         cuenta: fila.cuenta,
         beneficiario: fila.beneficiarioBanco,
         montoBs: fila.montoBs,
-      })), formato)
+      }))
+      const archivo = formato === 'xlsx' ? await generarExcelAbonosNomina(abonos) : generarArchivoAbonosNomina(abonos, formato)
       descargarBlob(archivo, `${nombreBaseArchivo}-abonos.${formato}`)
     } catch (error) {
       setErrorArchivo(error instanceof Error ? error.message : 'No se pudo generar el archivo bancario.')
-    }
+    } finally { setProcesando(false) }
   }
 
   const exportarTxt = async () => {
@@ -240,6 +247,7 @@ export function ModalPagoBancario({
 
   const exportarExcel = async () => {
     if (!periodo || seleccionadas.length === 0) return
+    if (modoCsv === 'modelo') return exportarModelo('xlsx')
     setProcesando(true)
     try {
       const papel = empresaDelPapel(empresa)
@@ -377,7 +385,7 @@ export function ModalPagoBancario({
             <Button
               variant="outline"
               icon={<FileSpreadsheet />}
-              disabled={procesando || seleccionadas.length === 0}
+              disabled={procesando || seleccionadas.length === 0 || (modoCsv === 'modelo' && conErroresEnSeleccion.length > 0)}
               onClick={() => void exportarExcel()}
             >
               Excel (.xlsx)
@@ -511,6 +519,7 @@ export function ModalPagoBancario({
             <Select
               label="Formato de descarga bancaria"
               value={modoCsv}
+              disabled={soloFormatoAbonos}
               onChange={(e) => { setModoCsv(e.target.value as typeof modoCsv); setErrorArchivo('') }}
               opciones={[
                 { valor: 'modelo', etiqueta: 'Abonos de nómina (CSV y TXT)' },

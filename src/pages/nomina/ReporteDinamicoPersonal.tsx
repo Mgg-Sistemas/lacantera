@@ -19,6 +19,7 @@ import { extraerDatosBinance, leerCuentas, type CuentaPago } from './datosBancar
 import { cuentasReporteEmpleado } from './cuentasReporteEmpleado'
 import { COLUMNAS_CUENTAS_BANCARIAS, columnasDeCuentas, coincideBusquedaCuentas } from './reporteCuentasBancarias'
 import { SelectorColumnasRrhh } from './SelectorColumnasRrhh'
+import { ModalPagoBancario } from './ModalPagoBancario'
 import {
   exportarReportePersonal,
   type ColumnaReporte,
@@ -155,6 +156,7 @@ export function ReporteDinamicoPersonal({
   const [ocupado, setOcupado] = useState(false)
   const [error, setError] = useState<Error | null>(null)
   const [pdf, setPdf] = useState<Blob | null>(null)
+  const [verAbonos, setVerAbonos] = useState(false)
 
   const genteBase = personal.filter(
     (p) =>
@@ -403,7 +405,11 @@ export function ReporteDinamicoPersonal({
     columnas.some((c) => clavesBancarias.has(c.clave) || c.clave === 'telefono_pago')
   const cargandoDatos = extra.isFetching || (requiereCuentas && cuentasPagoQ.isFetching)
 
-  async function exportar(formato: 'pdf' | 'xlsx' | 'csv' | 'txt') {
+  async function exportar(formato: 'pdf' | 'xlsx' | 'csv' | 'txt', directorio = false) {
+    if (incluyeCuenta && !directorio && formato !== 'pdf') {
+      setVerAbonos(true)
+      return
+    }
     setError(null)
     setOcupado(true)
     try {
@@ -453,6 +459,10 @@ export function ReporteDinamicoPersonal({
             <Button variant="ghost" onClick={cerrar}>
               Cerrar
             </Button>
+            {incluyeCuenta && (
+              <Button variant="ghost" disabled={ocupado || !filas.length || cargandoDatos}
+                onClick={() => void exportar('csv', true)}>CSV del directorio para Excel</Button>
+            )}
             {(['txt', 'csv', 'xlsx', 'pdf'] as const).map((f) => (
               <Button
                 key={f}
@@ -684,6 +694,8 @@ export function ReporteDinamicoPersonal({
           )}
         </div>
       </Modal>
+      {verAbonos && <ModalPagoBancario abierto soloFormatoAbonos empleadosIncluidos={gente.map(persona => persona.id)}
+        onCerrar={() => setVerAbonos(false)} onVerPdf={(vista) => setPdf(vista.blob)} />}
       {pdf && (
         <Visor
           abierto
