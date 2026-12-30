@@ -1,3 +1,4 @@
+import { conLimiteDeEspera } from '@/lib/conLimiteDeEspera'
 import { createElement, type ComponentType } from 'react'
 import { PantallaQueNoLlego } from '@/components/PantallaQueNoLlego'
 import { revisarVersionAhora, versionPublicada } from '@/lib/version'
@@ -37,7 +38,7 @@ export function conAvisoSiNoLlega<T extends { default: ComponentType<any> }>(
 ): () => Promise<T> {
   return async () => {
     try {
-      return await importar()
+      return await conLimiteDeEspera(importar(), 12_000, 'La pantalla tardó demasiado en responder.')
     } catch (primero) {
       /*
         UN SEGUNDO INTENTO ANTES DE RENDIRSE (07-nov)
@@ -51,7 +52,7 @@ export function conAvisoSiNoLlega<T extends { default: ComponentType<any> }>(
       console.error('La pantalla no llegó; se reintenta', primero)
       await new Promise((r) => setTimeout(r, 1500))
       try {
-        return await importar()
+        return await conLimiteDeEspera(importar(), 12_000, 'La pantalla tardó demasiado en responder.')
       } catch (segundo) {
         console.error('La pantalla no llegó tampoco al reintentar', segundo)
       }

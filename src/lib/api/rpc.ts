@@ -84,8 +84,11 @@ function contarElFallo(nombre: string, args: Record<string, unknown>, error: Pos
 export async function rpc<T = unknown>(
   nombre: string,
   args: Record<string, unknown> = {},
+  signal?: AbortSignal,
 ): Promise<T> {
-  const { data, error } = await supabase.rpc(nombre, args)
+  const llamada = supabase.rpc(nombre, args)
+  const { data, error } = await (signal ? llamada.abortSignal(signal) : llamada)
+  if (signal?.aborted) throw signal.reason
   if (error) {
     contarElFallo(nombre, args, error)
     throw new Error(traducir(error), { cause: error })

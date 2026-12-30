@@ -188,6 +188,7 @@ export function PedidosPage() {
     return (
       <Card className="border-danger mt-6 border">
         <strong>Error:</strong> {mensajeDe(permisosQ.error, 'Error al cargar pedidos')}
+        <Button variant="outline" size="sm" className="ml-2" onClick={() => void permisosQ.refetch()}>Reintentar</Button>
       </Card>
     )
   }
@@ -536,6 +537,7 @@ function Pagina({ permisos, pedidos }: { permisos: PermisosPedidos; pedidos: Ret
       {pedidos.error && !enVistaAlmacen ? (
         <Card className="border-danger mb-4 border">
           <strong>Error:</strong> {mensajeDe(pedidos.error, 'Error al cargar pedidos')}
+        <Button variant="outline" size="sm" className="ml-2" onClick={() => void pedidos.refetch()}>Reintentar</Button>
         </Card>
       ) : null}
 

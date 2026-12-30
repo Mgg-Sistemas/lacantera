@@ -37,7 +37,7 @@ export async function versionPublicada(): Promise<string | null> {
     // `no-store` en la petición además de la cabecera del servidor: si el
     // archivo llegara de la caché, diría lo mismo que ya tenemos y no
     // detectaría nada. Es el único sitio donde la caché no puede opinar.
-    const r = await fetch(`/version.json`, { cache: 'no-store' })
+    const r = await fetch(`/version.json`, { cache: 'no-store', signal: AbortSignal.timeout(4000) })
     if (!r.ok) return null
     const cuerpo: unknown = await r.json()
     const v = (cuerpo as { version?: unknown })?.version

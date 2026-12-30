@@ -1,3 +1,4 @@
+import { conLimiteDeEspera } from '@/lib/conLimiteDeEspera'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { supabase } from '@/lib/supabase'
 import { desenvolver, rpc } from './rpc'
@@ -369,7 +370,11 @@ export const BUCKET_RECEPCIONES = 'compras-recepciones'
 export function usePermisosPedidos() {
   return useQuery({
     queryKey: ['pedidos', 'permisos'],
-    queryFn: () => rpc<PermisosPedidos>('compras_mis_permisos_de_pedidos'),
+    retry: 1,
+    queryFn: () => conLimiteDeEspera(
+      rpc<PermisosPedidos>('compras_mis_permisos_de_pedidos', {}, AbortSignal.timeout(12_000)),
+      12_500, 'No se pudieron cargar los permisos de Compras a tiempo.',
+    ),
     refetchOnWindowFocus: 'always',
     refetchInterval: 30_000,
   })
@@ -379,7 +384,11 @@ export function usePermisosPedidos() {
 export function usePedidos() {
   return useQuery({
     queryKey: ['pedidos', 'lista'],
-    queryFn: () => rpc<Orden[]>('compras_ordenes_visibles', { p_vista: 'todas' }),
+    retry: 1,
+    queryFn: () => conLimiteDeEspera(
+      rpc<Orden[]>('compras_ordenes_visibles', { p_vista: 'todas' }, AbortSignal.timeout(12_000)),
+      12_500, 'Las órdenes de Compras tardaron demasiado en responder.',
+    ),
     refetchOnWindowFocus: true,
     // El canal en vivo de la tabla solo llega a Compras; los demás refrescan solos.
     refetchInterval: 60_000,
