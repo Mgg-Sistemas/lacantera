@@ -303,7 +303,7 @@ export function construirFilasPagoMasivo(
   formatoModelo: boolean,
 ): FilaPagoMasivo[] {
   const ordenados = [...recibos]
-    .filter((r) => r.empleado && (!formatoModelo || activoParaAbono(r.empleado)))
+    .filter((r) => activoParaAbono(r.empleado))
     .sort((a, b) =>
       `${a.empleado!.apellidos} ${a.empleado!.nombres}`.localeCompare(
         `${b.empleado!.apellidos} ${b.empleado!.nombres}`,

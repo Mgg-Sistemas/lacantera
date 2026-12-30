@@ -35,8 +35,8 @@ it('prioriza Transferencia en Bs sobre el número anterior del empleado y conser
   expect(fila.abono).toEqual({ cuenta: tarjeta.cuenta, beneficiario: tarjeta.titular, tipoDocumento: 'V', numeroDocumento: '01234567', montoBs: recibo.neto })
 })
 
-it('omite los recibos inactivos sin quitar al empleado activo', () => {
+it.each([true, false])('omite inactivos también al cambiar de formato bancario (modelo %s)', (modelo) => {
   const baja = { ...recibo, id: 2, empleado: { ...recibo.empleado!, activo: false } }
-  const filas = construirFilasPagoMasivo([baja, recibo], 1, false, new Map([[10, [transferencia]]]), true)
+  const filas = construirFilasPagoMasivo([baja, recibo], 1, false, new Map([[10, [transferencia]]]), modelo)
   expect(filas.map(f => f.reciboId)).toEqual([1])
 })
