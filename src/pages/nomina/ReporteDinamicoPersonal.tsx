@@ -7,6 +7,7 @@ import { Card } from '@/components/ui/Card'
 import { ErrorDeCarga } from '@/components/ui/Estado'
 import { Modal } from '@/components/ui/Modal'
 import { Select } from '@/components/ui/Select'
+import { Input } from '@/components/ui/Input'
 import { Visor } from '@/components/Visor'
 import { edadEnAnios, type Empleado, type CargasDeEmpleado } from '@/lib/api/nomina'
 import { useTasaDeHoy } from '@/lib/api/tasas'
@@ -16,7 +17,7 @@ import { dinero, fecha, fechaHora } from '@/lib/formato'
 import { supabase } from '@/lib/supabase'
 import { extraerDatosBinance, leerCuentas, type CuentaPago } from './datosBancarios'
 import { cuentasReporteEmpleado } from './cuentasReporteEmpleado'
-import { COLUMNAS_CUENTAS_BANCARIAS, FILTRO_CUENTAS_VACIO, FiltrosCuentasBancarias, columnasDeCuentas, filtrarCuentasReporte } from './reporteCuentasBancarias'
+import { COLUMNAS_CUENTAS_BANCARIAS, columnasDeCuentas, coincideBusquedaCuentas } from './reporteCuentasBancarias'
 import { SelectorColumnasRrhh } from './SelectorColumnasRrhh'
 import {
   exportarReportePersonal,
@@ -147,7 +148,7 @@ export function ReporteDinamicoPersonal({
   const [estado, setEstado] = useState('activo')
   const [genero, setGenero] = useState('')
   const [familia, setFamilia] = useState('')
-  const [filtroCuentas, setFiltroCuentas] = useState(FILTRO_CUENTAS_VACIO)
+  const [busqueda, setBusqueda] = useState('')
   const [marcadas, setMarcadas] = useState(principales)
   const [fichas, setFichas] = useState(false)
   const [horizontal, setHorizontal] = useState(true)
@@ -176,8 +177,8 @@ export function ReporteDinamicoPersonal({
       a.nombres.localeCompare(b.nombres, 'es'),
   )
   const ids = genteBase.map((p) => p.id)
-  const usarFiltrosBancarios = puedeRRHH && ambito === 'directorio'
-  const filtrarPorCuenta = usarFiltrosBancarios && Object.values(filtroCuentas).some((valor) => valor.trim())
+  const mostrarDatosBancarios = puedeRRHH && ambito === 'directorio'
+  const texto = ambito === 'directorio' ? busqueda.trim().toLowerCase() : ''
 
   // Cargar cuentas adicionales de pago cuando el usuario tiene permiso RRHH (aplica a Directorio y Binance).
   const cuentasPagoQ = useQuery({
@@ -197,11 +198,12 @@ export function ReporteDinamicoPersonal({
       return mapa
     },
   })
-  const datosBancarios = usarFiltrosBancarios
+  const datosBancarios = mostrarDatosBancarios
     ? new Map(genteBase.map((p) => [p.id, cuentasReporteEmpleado(p, cuentasPagoQ.data?.get(p.id))]))
     : new Map<number, ReturnType<typeof cuentasReporteEmpleado>>()
-  const gente = filtrarPorCuenta
-    ? genteBase.filter((p) => filtrarCuentasReporte(datosBancarios.get(p.id)?.cuentas ?? [], filtroCuentas).length > 0)
+  const gente = texto
+    ? genteBase.filter((p) => [`${p.nombres} ${p.apellidos}`, p.cedula, p.cargo].some((dato) => dato.toLowerCase().includes(texto)) ||
+        coincideBusquedaCuentas(datosBancarios.get(p.id)?.cuentas ?? [], texto))
     : genteBase
 
   const extra = useQuery({
@@ -339,7 +341,7 @@ export function ReporteDinamicoPersonal({
       estado ? `Estado: ${estado === 'activo' ? 'Solo activos' : 'Solo inactivos'}` : null,
       genero ? `Género: ${genero === 'SIN' ? 'Sin indicar' : genero}` : null,
       familia ? `Carga familiar: ${familia === 'si' ? 'Con carga' : 'Sin carga'}` : null,
-      filtrarPorCuenta ? 'Filtro bancario aplicado' : null,
+      texto ? 'Búsqueda aplicada' : null,
     ]
       .filter(Boolean)
       .join(' · ') || null
@@ -397,7 +399,7 @@ export function ReporteDinamicoPersonal({
           },
         ]
 
-  const requiereCuentas = ambito === 'binance' || filtrarPorCuenta ||
+  const requiereCuentas = ambito === 'binance' || (mostrarDatosBancarios && Boolean(texto)) ||
     columnas.some((c) => clavesBancarias.has(c.clave) || c.clave === 'telefono_pago')
   const cargandoDatos = extra.isFetching || (requiereCuentas && cuentasPagoQ.isFetching)
 
@@ -560,13 +562,10 @@ export function ReporteDinamicoPersonal({
                 { valor: 'no', etiqueta: 'Sin carga' },
               ]}
             />
+            {ambito === 'directorio' && <Input type="search" label="Buscar personal" sinNormalizar
+              placeholder={puedeRRHH ? 'Nombre, cédula, banco o cuenta…' : 'Nombre, cédula o cargo…'}
+              value={busqueda} onChange={(evento) => setBusqueda(evento.target.value)} />}
           </Card>
-          {usarFiltrosBancarios && (
-            <Card className={`grid gap-2 ${estiloControlesReporte}`}>
-              <strong>Filtrar por datos bancarios</strong>
-              <FiltrosCuentasBancarias value={filtroCuentas} onChange={setFiltroCuentas} />
-            </Card>
-          )}
           <Card className={`grid gap-3 ${estiloControlesReporte}`}>
             <div className="flex flex-wrap items-center gap-2">
               <strong className="mr-auto">Columnas y datos a mostrar ({columnas.length})</strong>
