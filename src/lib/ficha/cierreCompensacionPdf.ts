@@ -78,8 +78,8 @@ export interface DatosActaCierreCompensacion {
   obraServicio?: string
   moneda: string
   subtotal: number
-  ivaPct: number
-  incluirIva: boolean
+  ivaPct?: number
+  incluirIva?: boolean
   precioReferenciaUnidad?: number
   unidadReferencia?: string
   partidas?: PartidaPresupuestoCierre[]
@@ -293,8 +293,8 @@ export async function armarActaCierreCompensacion(
   const resumen = resumirNotasParaCierre(vigentes, d.conMateriales ? (d.materiales ?? []) : [])
   const fin = calcularResumenFinancieroCierre({
     subtotal: d.subtotal,
-    ivaPct: d.ivaPct,
-    incluirIva: d.incluirIva,
+    ivaPct: d.incluirIva ? (d.ivaPct ?? 0) : 0,
+    incluirIva: Boolean(d.incluirIva),
   })
   const partidasValidas = (d.partidas ?? []).filter(
     (p) => p.descripcion.trim() && p.cantidad > 0 && p.precioUnitario > 0,
@@ -449,7 +449,7 @@ export async function armarActaCierreCompensacion(
           acento: VERDE_ACENTO,
           titulo: 'MONTO COMPENSADO',
           valor: dinero(d.moneda, fin.montoCierre),
-          linea1: fin.incluirIva ? `Incluye IVA (${decimal2.format(fin.ivaPct)}%)` : 'Base sin IVA',
+          linea1: fin.incluirIva ? `Incluye IVA (${decimal2.format(fin.ivaPct)}%)` : 'Monto compensado del convenio',
           linea2: `Saldo final: ${dinero(d.moneda, 0)} · SALDADA`,
           colorValor: VERDE,
         }
@@ -712,25 +712,34 @@ export async function armarActaCierreCompensacion(
 
       const anchoTot = 88
       const xTot = DER - anchoTot
-      const filasTot = [
-        { etiqueta: 'Sub-total base', valor: dinero(d.moneda, fin.subtotal), destacado: false },
-        {
-          etiqueta: `IVA (${decimal2.format(fin.ivaPct)}%)${fin.incluirIva ? '' : ' (referencial, no incluido)'}`,
-          valor: dinero(d.moneda, fin.ivaMonto),
-          destacado: false,
-        },
-        {
-          etiqueta: fin.incluirIva ? 'Total soporte con IVA' : 'Monto aplicado (sin IVA)',
-          valor: dinero(d.moneda, fin.montoCierre),
-          destacado: true,
-        },
-      ]
+      const filasTot = fin.incluirIva
+        ? [
+            { etiqueta: 'Sub-total base', valor: dinero(d.moneda, fin.subtotal), destacado: false },
+            {
+              etiqueta: `IVA (${decimal2.format(fin.ivaPct)}%)`,
+              valor: dinero(d.moneda, fin.ivaMonto),
+              destacado: false,
+            },
+            {
+              etiqueta: 'Total soporte con IVA',
+              valor: dinero(d.moneda, fin.montoCierre),
+              destacado: true,
+            },
+          ]
+        : [
+            {
+              etiqueta: 'Monto compensado',
+              valor: dinero(d.moneda, fin.montoCierre),
+              destacado: true,
+            },
+          ]
       const altoTot = filasTot.length * 5.6 + 3
+      const altoBloqueTot = equiv ? Math.max(altoTot, 19.8) : altoTot
 
       if (equiv) {
         const anchoEq = ANCHO_UTIL - anchoTot - 4
         doc.setFillColor('#fff7ed').setDrawColor('#fdba74').setLineWidth(0.28)
-        doc.roundedRect(IZQ, y, anchoEq, Math.max(altoTot, 19.8), 1.2, 1.2, 'FD')
+        doc.roundedRect(IZQ, y, anchoEq, altoBloqueTot, 1.2, 1.2, 'FD')
         doc.setFont('helvetica', 'bold').setFontSize(6.5).setTextColor('#9a3412')
         doc.text(`EQUIVALENCIA REFERENCIAL (${unidadRef})`, IZQ + 3, y + 4.5)
         doc.setFont('helvetica', 'bold').setFontSize(7.6).setTextColor('#1c1917')
@@ -748,29 +757,32 @@ export async function armarActaCierreCompensacion(
             y + 13.7,
           )
         } else {
-          doc.text('Cálculo referencial sobre sub-total base (sin IVA).', IZQ + 3, y + 13.7)
+          doc.text('Cálculo referencial sobre el monto del soporte.', IZQ + 3, y + 13.7)
         }
         doc.setFont('helvetica', 'italic').setFontSize(6).setTextColor(GRIS)
         doc.text('Referencia informativa global; no asigna precios por nota.', IZQ + 3, y + 17.6)
       }
 
       doc.setFillColor('#faf8f6').setDrawColor('#d6d3d1').setLineWidth(0.28)
-      doc.roundedRect(xTot, y, anchoTot, altoTot, 1.2, 1.2, 'FD')
-      let yT = y + 5
+      doc.roundedRect(xTot, y, anchoTot, altoBloqueTot, 1.2, 1.2, 'FD')
+      let yT =
+        filasTot.length === 1
+          ? y + altoBloqueTot / 2 + 1.2
+          : y + 5
       filasTot.forEach((ft, idx) => {
-        if (idx === filasTot.length - 1) {
+        if (idx > 0 && idx === filasTot.length - 1) {
           doc.setDrawColor(MARCA).setLineWidth(0.35)
           doc.line(xTot + 3, yT - 3.6, DER - 3, yT - 3.6)
         }
         doc.setFont('helvetica', ft.destacado ? 'bold' : 'normal')
-        doc.setFontSize(ft.destacado ? 8 : 7.3)
+        doc.setFontSize(ft.destacado ? (filasTot.length === 1 ? 8.6 : 8) : 7.3)
         doc.setTextColor(ft.destacado ? MARCA : GRIS)
         doc.text(ft.etiqueta, xTot + 3, yT)
         doc.setTextColor(ft.destacado ? '#111111' : TINTA)
         doc.text(ft.valor, DER - 3, yT, { align: 'right' })
         yT += 5.6
       })
-      y += altoTot + 5.5
+      y += altoBloqueTot + 5.5
     } else {
       y += 3
     }

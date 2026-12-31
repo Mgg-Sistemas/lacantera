@@ -49,8 +49,6 @@ interface BorradorCierreGuardado {
   obraServicio: string
   moneda: string
   subtotalTexto: string
-  ivaPctTexto: string
-  incluirIva: boolean
   precioRefTexto: string
   unidadRef: string
   hastaFechaNotas?: string
@@ -303,8 +301,6 @@ export function ModalCierreCompensacion({
   const [obraServicio, setObraServicio] = useState('')
   const [moneda, setMoneda] = useState('USD')
   const [subtotalTexto, setSubtotalTexto] = useState('')
-  const [ivaPctTexto, setIvaPctTexto] = useState('16')
-  const [incluirIva, setIncluirIva] = useState(true)
   const [precioRefTexto, setPrecioRefTexto] = useState('')
   const [unidadRef, setUnidadRef] = useState('M3')
   const [fechaCierre, setFechaCierre] = useState(hoyCaracas)
@@ -351,10 +347,6 @@ export function ModalCierreCompensacion({
       setSubtotalTexto(
         configBase.subtotal != null ? String(configBase.subtotal).replace('.', ',') : '',
       )
-      setIvaPctTexto(
-        configBase.iva_pct != null ? String(configBase.iva_pct).replace('.', ',') : '16',
-      )
-      setIncluirIva(configBase.incluir_iva ?? true)
       setPrecioRefTexto(
         configBase.precio_ref_unidad != null
           ? String(configBase.precio_ref_unidad).replace('.', ',')
@@ -389,8 +381,6 @@ export function ModalCierreCompensacion({
       setObraServicio(borrador.obraServicio ?? '')
       setMoneda(borrador.moneda || 'USD')
       setSubtotalTexto(borrador.subtotalTexto ?? '')
-      setIvaPctTexto(borrador.ivaPctTexto || '16')
-      setIncluirIva(borrador.incluirIva ?? true)
       setPrecioRefTexto(borrador.precioRefTexto ?? '')
       setUnidadRef(borrador.unidadRef || 'M3')
       setHastaFechaNotas(borrador.hastaFechaNotas ?? '')
@@ -432,8 +422,6 @@ export function ModalCierreCompensacion({
         obraServicio,
         moneda,
         subtotalTexto,
-        ivaPctTexto,
-        incluirIva,
         precioRefTexto,
         unidadRef,
         hastaFechaNotas,
@@ -451,8 +439,6 @@ export function ModalCierreCompensacion({
     obraServicio,
     moneda,
     subtotalTexto,
-    ivaPctTexto,
-    incluirIva,
     precioRefTexto,
     unidadRef,
     hastaFechaNotas,
@@ -518,10 +504,10 @@ export function ModalCierreCompensacion({
     () =>
       calcularResumenFinancieroCierre({
         subtotal: numeroDeTexto(subtotalTexto),
-        ivaPct: numeroDeTexto(ivaPctTexto),
-        incluirIva,
+        ivaPct: 0,
+        incluirIva: false,
       }),
-    [subtotalTexto, ivaPctTexto, incluirIva],
+    [subtotalTexto],
   )
 
   const precioRefNumerico = numeroDeTexto(precioRefTexto)
@@ -615,8 +601,8 @@ export function ModalCierreCompensacion({
       obraServicio: obraServicio.trim(),
       moneda,
       subtotal: resumenFin.subtotal,
-      ivaPct: resumenFin.ivaPct,
-      incluirIva,
+      ivaPct: 0,
+      incluirIva: false,
       precioReferenciaUnidad: precioRefNumerico > 0 ? precioRefNumerico : undefined,
       unidadReferencia: unidadRef.trim() || 'M3',
       soportePresupuesto: soportes,
@@ -1122,35 +1108,14 @@ export function ModalCierreCompensacion({
           {/* Montos */}
           <div className="border-hairline rounded-[8px] border p-3.5">
             <p className="text-ink/80 mb-3 text-sm font-medium">Referencia económica (opcional)</p>
-            <div className="grid gap-3 sm:grid-cols-2">
-              <Input
-                label="Sub-total base"
-                type="number"
-                value={subtotalTexto}
-                onChange={(e) => setSubtotalTexto(e.target.value)}
-                placeholder="0,00"
-                hint="Acepta punto o coma decimal."
-              />
-              <Input
-                label="IVA (%)"
-                type="number"
-                value={ivaPctTexto}
-                onChange={(e) => setIvaPctTexto(e.target.value)}
-                placeholder="16"
-              />
-            </div>
-            <div className="mt-3">
-              <Interruptor
-                encendido={incluirIva}
-                onCambio={setIncluirIva}
-                etiqueta="Incluir IVA en el monto total compensado"
-                detalle={
-                  resumenFin.subtotal > 0
-                    ? `Sub-total: ${dinero(moneda, resumenFin.subtotal)} · IVA: ${dinero(moneda, resumenFin.ivaMonto)} · Total: ${dinero(moneda, resumenFin.total)}`
-                    : 'Puedes dejar el monto vacío si el cierre es únicamente descriptivo.'
-                }
-              />
-            </div>
+            <Input
+              label="Monto del soporte"
+              type="number"
+              value={subtotalTexto}
+              onChange={(e) => setSubtotalTexto(e.target.value)}
+              placeholder="0,00"
+              hint="Acepta punto o coma decimal. Puedes dejarlo vacío si el cierre es únicamente descriptivo."
+            />
 
             <div className="border-hairline mt-4 grid gap-3 border-t pt-3 sm:grid-cols-3">
               <div className="sm:col-span-2">
@@ -1160,7 +1125,7 @@ export function ModalCierreCompensacion({
                   value={precioRefTexto}
                   onChange={(e) => setPrecioRefTexto(e.target.value)}
                   placeholder="Ej. 25,00"
-                  hint="Divide el sub-total base (sin IVA) para mostrar el volumen equivalente en el acta."
+                  hint="Divide el monto del soporte para mostrar el volumen equivalente en el acta."
                 />
               </div>
               <Input
